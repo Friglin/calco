@@ -110,26 +110,21 @@ export function resample(src, w, h, W, H) {
  * Per una fascia di raggio r da' h = sqrt(r^2 - x^2): esattamente un cilindro, cioe' un arto.
  * Dove il corpo esce dall'inquadratura la superficie prosegue piatta (Neumann).
  */
-export function inflate(mask, w, h) {
-  const n = w * h; let u = new Float32Array(n), ins = 0;
-  const idx = [];
-  for (let i = 0; i < n; i++) if (mask[i] > .5) { idx.push(i); ins++; }
-  if (!ins) return u;
-  const red = idx.filter(i => ((i % w) + ((i / w) | 0)) & 1), blk = idx.filter(i => !(((i % w) + ((i / w) | 0)) & 1));
-  const om = 2 / (1 + Math.sin(Math.PI / (Math.max(w, h) * 1.1)));
-  const iters = Math.round(Math.max(w, h) * 2.2);
+export function inflate(mask, w, h, lab = null, D = null) {
+  const n = w * h, u = new Float32Array(n + 1), sets = [[], []];
+  for (let i = 0; i < n; i++) if (mask[i] > .5) sets[((i % w) + ((i / w) | 0)) & 1].push(i);
+  // vicini: fuori dalla pelle vale 0 (cella n); dove un'altra parte copre questa, la superficie prosegue piatta
+  const nb = sets.map(set => { const N = new Int32Array(set.length * 4); set.forEach((i, q) => { const x = i % w; [[x ? i - 1 : i + 1], [x < w - 1 ? i + 1 : i - 1], [i >= w ? i - w : i + w], [i < n - w ? i + w : i - w]].forEach(([j], k) => { N[q * 4 + k] = mask[j] <= .5 ? n : lab && lab[j] !== lab[i] ? (D[i] < D[j] ? i : n) : j; }); }); return N; });
+  const om = 2 / (1 + Math.sin(Math.PI / (Math.max(w, h) * 1.1))), iters = Math.round(Math.max(w, h) * 2.2), top = (Math.max(w, h) / 2) ** 2;
   for (let t = 0; t < iters; t++) {
     let delta = 0, peak = 0;
-    for (const set of [red, blk]) for (let q = 0; q < set.length; q++) {
-      const i = set[q], x = i % w;
-      const l = x ? u[i - 1] : u[i + 1], r = x < w - 1 ? u[i + 1] : u[i - 1], a = i >= w ? u[i - w] : u[i + w], b = i < n - w ? u[i + w] : u[i - w];
-      const d = om * ((l + r + a + b + 2) / 4 - u[i]); u[i] += d;
+    for (let c = 0; c < 2; c++) { const set = sets[c], N = nb[c]; for (let q = 0; q < set.length; q++) {
+      const i = set[q], k = q * 4, d = om * ((u[N[k]] + u[N[k + 1]] + u[N[k + 2]] + u[N[k + 3]] + 2) / 4 - u[i]); u[i] = Math.min(top, u[i] + d);
       if (d > delta) delta = d; else if (-d > delta) delta = -d; if (u[i] > peak) peak = u[i];
-    }
+    } }
     if (t > 30 && delta < peak * 2e-6) break;
   }
-  for (let i = 0; i < n; i++) u[i] = u[i] > 0 ? Math.sqrt(u[i]) : 0;
-  return u;
+  return u.subarray(0, n).map(v => v > 0 ? Math.sqrt(v) : 0);
 }
 
 /** Rilievo fine (muscoli, scapole, solchi) dalle ombre a media frequenza, in unita' di griglia. */
@@ -280,4 +275,64 @@ export function wand(even, mask, w, h, sx, sy, tol, add) {
   // chiude puntini e la sottile cucitura verso la zona gia' scelta
   const f = blur(hit, w, h, 2, 2); for (let i = 0; i < n; i++) if (hit[i] || (f[i] > .3 && mask[i] === want)) out[i] = add ? 1 : 0;
   return out;
+}
+
+/** Ridimensiona una mappa continua con interpolazione bilineare. */
+export function bilinear(src, w, h, W, H) {
+  const o = new Float32Array(W * H);
+  for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) {
+    const x = Math.min(w - 1, Math.max(0, (X + .5) * w / W - .5)), y = Math.min(h - 1, Math.max(0, (Y + .5) * h / H - .5)), a = x | 0, b = y | 0, c = Math.min(w - 1, a + 1), d = Math.min(h - 1, b + 1), f = x - a, g = y - b;
+    o[Y * W + X] = (src[b * w + a] * (1 - f) + src[b * w + c] * f) * (1 - g) + (src[d * w + a] * (1 - f) + src[d * w + c] * f) * g;
+  }
+  return o;
+}
+
+/**
+ * Separa le parti del corpo che si sovrappongono (mano davanti al viso, dita sul palmo)
+ * dove la profondita' stimata fa un salto. D: piu' grande = piu' vicino.
+ * Ritorna un'etichetta per cella: 0 fuori dalla pelle, 1..n le parti.
+ */
+export function splitParts(mask, D, w, h, jump = .06) {
+  const n = w * h, lab = new Int32Array(n), edge = new Uint8Array(n); let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < n; i++) { if (D[i] < lo) lo = D[i]; if (D[i] > hi) hi = D[i]; } const T = (hi - lo) * jump, r = 2;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (!mask[i]) continue;
+    for (const [dx, dy] of [[r, 0], [0, r], [r, r], [r, -r]]) { const a = [x - dx, y - dy], b = [x + dx, y + dy]; if (Math.min(a[0], b[0], a[1], b[1]) < 0 || Math.max(a[0], b[0]) >= w || Math.max(a[1], b[1]) >= h) continue; const p = a[1] * w + a[0], q = b[1] * w + b[0]; if (!mask[p] || !mask[q]) continue; const J = Math.abs(D[p] - D[q]); if (J < T) continue;
+      // un salto vero e' piu' ripido di cio' che ha attorno; una superficie che curva via no
+      const far = (X, Y, o) => X < 0 || Y < 0 || X >= w || Y >= h || !mask[Y * w + X] ? J * .6 : Math.abs(D[Y * w + X] - D[o]); if (J - (far(x - 3 * dx, y - 3 * dy, p) + far(x + 3 * dx, y + 3 * dy, q)) * .6 > T * .6) { edge[i] = 1; break; } } }
+  let k = 0; const st = []; const small = Math.max(40, n * .0012);
+  for (let s = 0; s < n; s++) { if (!mask[s] || edge[s] || lab[s]) continue; k++; const seen = [s]; lab[s] = k; st.push(s);
+    while (st.length) { const i = st.pop(), x = i % w; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < n && mask[j] && !edge[j] && !lab[j]) { lab[j] = k; seen.push(j); st.push(j); } }
+    // scarta anche le strisce sottili lungo i bordi: servono celle con spazio attorno
+    let core = 0; for (const i of seen) { const x = i % w; if (x > 2 && x < w - 3 && i >= 3 * w && i < n - 3 * w && lab[i - 3] === k && lab[i + 3] === k && lab[i - 3 * w] === k && lab[i + 3 * w] === k) core++; }
+    if (seen.length < small || core < 12) { for (const i of seen) { lab[i] = 0; edge[i] = 1; } k--; } }
+  if (!k) { for (let i = 0; i < n; i++) lab[i] = mask[i] ? 1 : 0; return lab; }
+  // le celle di confine vanno alla parte vicina con la profondita' piu' simile
+  for (let t = 0; t < Math.max(w, h); t++) { const add = []; for (let i = 0; i < n; i++) { if (!mask[i] || lab[i]) continue; const x = i % w; let b = Infinity, l = 0; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < n && lab[j]) { const d = Math.abs(D[i] - D[j]); if (d < b) { b = d; l = lab[j]; } } if (l) add.push(i, l); } if (!add.length) break; for (let q = 0; q < add.length; q += 2) lab[add[q]] = add[q + 1]; }
+  for (let i = 0; i < n; i++) if (mask[i] && !lab[i]) lab[i] = ++k;
+  return lab;
+}
+
+/**
+ * Unisce il volume dal contorno (h0, che ha le proporzioni giuste) con la forma vista dall'AI.
+ * La profondita' stimata non ha unita': per ogni parte la scala si ricava da h0, una volta tolta l'inclinazione.
+ * w = 0 solo contorno, 1 solo AI. Vicino al bordo resta il contorno, dove la pelle gira via.
+ * Ritorna anche lo scostamento fra le parti, che serve solo alla vista 3D.
+ */
+export function shapeFromDepth(h0, D, lab, w, h, amount) {
+  const n = w * h, out = Float32Array.from(h0), d = blur(D, w, h, 1, 2), r = Math.max(2, Math.round(Math.max(w, h) / 40)); let k = 0; for (let i = 0; i < n; i++) if (lab[i] > k) k = lab[i];
+  const parts = [], offset = new Float32Array(k + 1);
+  for (let l = 1; l <= k; l++) {
+    const m = new Float32Array(n), id = []; for (let i = 0; i < n; i++) if (lab[i] === l) { m[i] = 1; id.push(i); } if (id.length < 30) continue;
+    const e = blur(m, w, h, r, 2); for (const i of id) { const t = Math.min(1, Math.max(0, (e[i] - .55) / .4)); e[i] = t * t * (3 - 2 * t); }
+    // minimi quadrati pesati: h0 e d contro un piano
+    const S = new Float64Array(6), P = [new Float64Array(3), new Float64Array(3)]; let W = 0, cx = 0, cy = 0; for (const i of id) { W += e[i]; cx += e[i] * (i % w); cy += e[i] * ((i / w) | 0); } if (W < 20) continue; cx /= W; cy /= W;
+    for (const i of id) { const x = i % w - cx, y = ((i / w) | 0) - cy, q = e[i]; S[0] += q * x * x; S[1] += q * x * y; S[2] += q * y * y; [h0, d].forEach((f, j) => { P[j][0] += q * f[i]; P[j][1] += q * x * f[i]; P[j][2] += q * y * f[i]; }); }
+    const det = S[0] * S[2] - S[1] * S[1] + 1e-6, pl = P.map(p => [p[0] / W, (p[1] * S[2] - p[2] * S[1]) / det, (p[2] * S[0] - p[1] * S[1]) / det]); let hh = 0, dd = 0, hd = 0;
+    for (const i of id) { const x = i % w - cx, y = ((i / w) | 0) - cy, a = h0[i] - pl[0][0] - pl[0][1] * x - pl[0][2] * y, b = d[i] - pl[1][0] - pl[1][1] * x - pl[1][2] * y; hh += e[i] * a * a; dd += e[i] * b * b; hd += e[i] * a * b; }
+    if (dd < 1e-12 || hh < 1e-9) continue; const corr = hd / Math.sqrt(hh * dd); let s = Math.sqrt(hh / dd) * Math.min(1, Math.max(.35, corr));
+    const tilt = s * Math.hypot(pl[1][1], pl[1][2]); if (tilt > .9) s *= .9 / tilt; // inclinazioni oltre ~42 gradi non sono credibili
+    parts.push({ l, s, mean: pl[1][0], corr, area: id.length }); for (const i of id) { const q = amount * e[i]; out[i] = Math.max(.01, h0[i] * (1 - q) + q * (s * (d[i] - pl[1][0]) + pl[0][0])); }
+  }
+  if (parts.length > 1) { const s = parts.map(p => p.s).sort((a, b) => a - b)[parts.length >> 1], lo = Math.min(...parts.map(p => p.mean)); for (const p of parts) offset[p.l] = Math.min(s * (p.mean - lo), Math.max(w, h) * .35) * amount; }
+  return { H: out, offset, parts };
 }

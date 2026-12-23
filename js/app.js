@@ -1,16 +1,18 @@
 import * as G from './geometry.js';
 import { Renderer } from './render.js';
 import { aiSkin } from './skin-ai.js';
+import { aiDepth } from './depth-ai.js';
 import { SAMPLES, clean, canvas } from './designs.js';
 
 const $ = id => document.getElementById(id), view = $('view'), stage = $('stage');
 const GRID = 384, SEG = 1024, WORK = 1800;
 const nf = (v, d = 1) => v.toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d });
-// larghezza tipica in cm e rotondita' del volume rispetto a un cilindro
-const PARTS = { avambraccio: ['Avambraccio', 8.5, 1], braccio: ['Braccio', 11, 1], spalla: ['Spalla', 15, .9], mano: ['Mano', 8.5, .45], schiena: ['Schiena', 40, .4], petto: ['Petto', 34, .45], addome: ['Addome', 30, .5], fianco: ['Fianco e costole', 24, .75], coscia: ['Coscia', 18, 1], polpaccio: ['Polpaccio', 12, 1], piede: ['Piede', 9.5, .7], collo: ['Collo', 12, 1] };
+// larghezza tipica in cm, rotondita' rispetto a un cilindro, peso della profondita' AI.
+// Su arti distesi il contorno e' gia' piu' preciso dell'AI (misurato: circa 1% contro 2%); sul tronco no.
+const PARTS = { avambraccio: ['Avambraccio', 8.5, 1, .2], braccio: ['Braccio', 11, 1, .2], spalla: ['Spalla', 15, .9, .6], mano: ['Mano', 8.5, .45, .6], schiena: ['Schiena', 40, .4, .8], petto: ['Petto', 34, .45, .8], addome: ['Addome', 30, .5, .8], fianco: ['Fianco e costole', 24, .75, .7], coscia: ['Coscia', 18, 1, .2], polpaccio: ['Polpaccio', 12, 1, .2], piede: ['Piede', 9.5, .7, .6], collo: ['Collo', 12, 1, .4] };
 const AGES = [['Fresco', { fresh: 1, age: 0, spread: .008 }], ['Guarito', { fresh: 0, age: 0, spread: .022 }], ['5 anni', { fresh: 0, age: .45, spread: .034 }], ['15 anni', { fresh: 0, age: 1, spread: .052 }]];
 
-let R; const S = { layers: [], sel: -1, age: 1, part: 'avambraccio', depth: 1, rel: 1, cm: null, tool: '', add: true, bs: 36, wt: 40, lock: true, view: { x: 0, y: 0, s: 1 }, v3: false, rx: -.12, ry: .5, z3: 1, grid: false, before: false };
+let R; const S = { layers: [], sel: -1, age: 1, part: 'avambraccio', depth: 1, rel: 1, ai: .2, cm: null, tool: '', add: true, bs: 36, wt: 40, lock: true, view: { x: 0, y: 0, s: 1 }, v3: false, rx: -.12, ry: .5, z3: 1, grid: false, before: false };
 const g = { grid: [1, 1], perCm: 1, skin: [.4, .25, .18] };
 let ph = null, nid = 1; const arts = new Map(); // disegni caricati: id -> {src, cut, canvas, tex}
 const sel = () => S.layers[S.sel];
@@ -25,7 +27,14 @@ async function setPhoto(im, ai) {
   const lab = G.toLab(sg.getContext('2d').getImageData(0, 0, w, h).data, w * h), k = Math.min(1, GRID / Math.max(w, h));
   ph = { W: work.width, H: work.height, w, h, lab, px: sg.getContext('2d').getImageData(0, 0, w, h).data, sg, even: G.evenChroma(lab, w, h) };
   g.grid = [Math.round(w * k), Math.round(h * k)]; S.cm = null; $('ruler').setAttribute('hidden', ''); $('cal').hidden = true;
-  ph.mask = colorScan(); ph.how = 'Pelle riconosciuta dal colore.'; volume(); fitView(); if (ai) await aiScan();
+  ph.mask = colorScan(); ph.how = 'Pelle riconosciuta dal colore.'; volume(); fitView(); if (ai) { const d = depthScan(); await aiScan(); await d; }
+}
+/** Profondita' AI: arriva quando e' pronta e aggiorna il volume senza bloccare la pagina. */
+async function depthScan() {
+  const me = ph; ph.deep = 'in calcolo…'; ui();
+  try { const r = await aiDepth(me.sg, p => { if (ph === me) { me.deep = p < 1 ? `scarico ${Math.round(p * 100)}%` : 'in calcolo…'; ui(); } }); if (ph !== me) return; me.D = G.bilinear(r.d, r.w, r.h, ...g.grid); me.deep = 'attiva'; if (S.tool !== 'mask') volume(); }
+  catch (x) { console.warn('AI profondita non disponibile', x); me.deep = 'non disponibile'; }
+  ui();
 }
 const colorScan = () => G.segment(ph.lab, ph.w, ph.h, ...G.autoSeed(ph.lab, ph.w, ph.h));
 /** Rete neurale sul dispositivo; se manca o non vede pelle resta il metodo a colori. */
@@ -39,15 +48,18 @@ async function aiScan() {
 function volume() { // maschera -> volume
   const [w, h] = g.grid; ph.soft = G.blur(ph.mask, ph.w, ph.h, 1, 2); R.setMask(ph.soft, ph.w, ph.h);
   ph.gm = G.resample(ph.mask, ph.w, ph.h, w, h).map(v => v > .5 ? 1 : 0);
-  ph.base = G.inflate(ph.gm, w, h); ph.rel = G.relief(G.resample(ph.lab.L, ph.w, ph.h, w, h), ph.gm, w, h);
+  ph.split = !!ph.D && S.ai > 0; ph.parts = ph.split ? G.splitParts(ph.gm, ph.D, w, h) : Int32Array.from(ph.gm);
+  ph.base = G.inflate(ph.gm, w, h, ph.split ? ph.parts : null, ph.D); ph.rel = G.relief(G.resample(ph.lab.L, ph.w, ph.h, w, h), ph.gm, w, h);
   let c = 0, s = [0, 0, 0]; for (let i = 0; i < ph.mask.length; i += 3) if (ph.mask[i]) { c++; for (let j = 0; j < 3; j++) s[j] += Math.pow(ph.px[i * 4 + j] / 255, 2.2); }
   g.skin = s.map(v => Math.max(.01, v / Math.max(c, 1))); ph.r = ph.base.reduce((a, b) => Math.max(a, b), 0);
   if (c < 60) hint('Non riconosco la pelle: premi "Correggi zona di pelle" e toccala con la bacchetta.', true);
   surface();
 }
 function surface() {
-  ph.vol = ph.base.map((v, i) => ph.gm[i] ? Math.max(.01, v * S.depth + ph.rel[i] * S.rel) : 0); R.setMesh(G.blur(ph.vol.map(v => v * v), ...g.grid, 1, 3).map(v => v > .02 ? Math.sqrt(v) : 0), ...g.grid);
-  { const [w, h] = g.grid, W = Math.round(w / 2), H = Math.round(h / 2); ph.lo = { grid: [W, H], m: G.resample(ph.gm, w, h, W, H).map(v => v > .5 ? 1 : 0), v: G.resample(ph.vol, w, h, W, H).map(v => v / 2) }; }
+  const round = ph.base.map(v => v * S.depth), f = ph.split ? G.shapeFromDepth(round, ph.D, ph.parts, ...g.grid, S.ai) : { H: round, offset: new Float32Array(ph.parts.reduce((a, b) => Math.max(a, b), 0) + 1), parts: [] }, rel = S.rel * (1 - .5 * (ph.split ? S.ai : 0));
+  ph.fit = f.parts; ph.vol = f.H.map((v, i) => ph.gm[i] ? Math.max(.01, v + ph.rel[i] * rel) : 0);
+  R.setMesh(G.blur(ph.vol.map(v => v * v), ...g.grid, 1, 3).map((v, i) => (v > .02 ? Math.sqrt(v) : 0) + f.offset[ph.parts[i]]), ...g.grid, ph.parts, f.offset);
+  { const [w, h] = g.grid, W = Math.round(w / 2), H = Math.round(h / 2); ph.lo = { grid: [W, H], m: new Int32Array(W * H), v: new Float32Array(W * H) }; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = Math.min(h - 1, y * 2) * w + Math.min(w - 1, x * 2), o = y * W + x; ph.lo.m[o] = ph.parts[i]; ph.lo.v[o] = ph.vol[i] / 2; } }
   g.perCm = S.cm ? S.cm * g.grid[0] / ph.W : Math.max(ph.r, 4) * 2 / PARTS[S.part][1]; S.layers.forEach(l => l.uvT && keepOnSkin(l)); S.layers.forEach(l => (l.dirty = true)); ui(); draw();
 }
 const onSkin = (x, y) => { const [w, h] = g.grid, X = Math.floor(x * w), Y = Math.floor(y * h); return X >= 0 && Y >= 0 && X < w && Y < h && ph.gm[Y * w + X] > 0; };
@@ -57,7 +69,8 @@ let fast = false, fastT = 0; const settle = () => { clearTimeout(fastT); if (fas
 function wrap(l) {
   // mentre si trascina basta mezza risoluzione; al rilascio si ricalcola fine
   const lo = fast && ph.lo, [w, h] = l.grid = lo ? lo.grid : g.grid, k = lo ? 2 : 1, need = Math.hypot(l.w, l.h) / 2 * g.perCm * 1.12 * (S.reach || 1) + 14;
-  l.uv = G.extend(G.expMap(lo ? lo.v : ph.vol, lo ? lo.m : ph.gm, w, h, l.x * w - .5, l.y * h - .5, S.grid ? 1e4 : need / k), w, h); if (lo) for (let i = 0; i < l.uv.length; i++) l.uv[i] *= 2;
+  const P = lo ? lo.m : ph.parts, me = ph.parts[Math.floor(l.y * g.grid[1]) * g.grid[0] + Math.floor(l.x * g.grid[0])]; // il tatuaggio resta sulla parte del corpo toccata
+  l.uv = G.extend(G.expMap(lo ? lo.v : ph.vol, P.map(v => v === me ? 1 : 0), w, h, l.x * w - .5, l.y * h - .5, S.grid ? 1e4 : need / k), w, h); if (lo) for (let i = 0; i < l.uv.length; i++) l.uv[i] *= 2;
   l.reach = S.grid ? 1e4 : need; l.uvT = R.uvTexture(l.uv, w, h, l.uvT); l.dirty = false;
 }
 
@@ -199,7 +212,7 @@ const thumb = c => { const k = 96 / Math.max(c.width, c.height), t = canvas(c.wi
 let shown = ''; function ui() {
   const l = sel(); $('edit').hidden = !l; $('op').disabled = !l; $('undo').disabled = !past.length; $('redo').disabled = !next.length;
   if (l) { $('dims').textContent = `${nf(l.w)} cm`; $('hgt').value = W2S(l.h); if (document.activeElement !== $('hgt-cm')) $('hgt-cm').value = l.h.toFixed(1); { const q = arts.get(l.art).canvas, k = l.h / l.w * q.width / q.height; $('stretch-o').textContent = nf(l.h) + ' cm' + (Math.abs(k - 1) > .01 ? `, ${k > 1 ? 'allungato' : 'schiacciato'} ${Math.round(Math.abs(k - 1) * 100)}%` : ''); $('ratio').hidden = Math.abs(k - 1) <= .01; } $('size').value = W2S(l.w); if (document.activeElement !== $('size-cm')) $('size-cm').value = l.w.toFixed(1); const d = Math.round(l.rot * 180 / Math.PI); $('rot').value = d; $('rot-o').textContent = d + '°'; $('op').value = l.opacity; $('op-o').textContent = Math.round(l.opacity * 100) + '%'; const c = arts.get(l.art).cut; $('cut').value = c; $('cut-o').textContent = Math.round(c * 200) + '%'; }
-  $('depth').value = S.depth; $('depth-o').textContent = Math.round(S.depth * 100) + '%'; $('rel').value = S.rel; $('rel-o').textContent = Math.round(S.rel * 100) + '%'; $('how').textContent = ph ? ph.how : ''; $('part').value = S.part;
+  $('depth').value = S.depth; $('depth-o').textContent = Math.round(S.depth * 100) + '%'; $('rel').value = S.rel; $('rel-o').textContent = Math.round(S.rel * 100) + '%'; $('ai').value = S.ai; $('ai').disabled = !(ph && ph.D); $('ai-o').textContent = ph && ph.D ? Math.round(S.ai * 100) + '%' : ph && ph.deep || 'solo sulle tue foto'; $('how').textContent = ph ? ph.how : ''; $('part').value = S.part;
   if (ph) $('scale-o').textContent = S.cm ? 'misurata' : `stimata, largo ${nf(PARTS[S.part][1])} cm`;
   [...$('age').children].forEach((b, i) => b.setAttribute('aria-pressed', i === S.age)); for (const t of ['ruler', 'mask']) $('t-' + t).setAttribute('aria-pressed', S.tool === t);
   $('grid').setAttribute('aria-pressed', S.grid); $('v3d').setAttribute('aria-pressed', S.v3); view.classList.toggle('tool', !!S.tool);
@@ -218,8 +231,8 @@ const side = (k, v) => { const l = sel(); if (!l || !(v > 0)) return; if (S.lock
 live('size', v => side('w', S2W(v))); live('size-cm', v => side('w', v)); live('hgt', v => side('h', S2W(v))); live('hgt-cm', v => side('h', v)); $('lock').onchange = e => (S.lock = e.target.checked);
 $('ratio').onclick = () => { const l = sel(), c = arts.get(l.art).canvas; mark(); l.h = lim(l.w * c.height / c.width); ui(); draw(); }; live('rot', v => sel() && (sel().rot = v * Math.PI / 180)); live('op', v => sel() && (sel().opacity = v));
 $('cut').addEventListener('input', () => { const l = sel(), a = l && arts.get(l.art), v = +$('cut').value; if (!a) return; const c = clean(a.src, a.src.naturalWidth || a.src.width, a.src.naturalHeight || a.src.height, v); if (!c) return; const old = a.canvas.height / a.canvas.width; a.cut = v; a.canvas = c; R.del(a.tex); a.tex = R.tex(c, { mip: true, premul: true }); S.layers.forEach(q => { if (q.art === l.art) q.h *= c.height / c.width / old; }); ui(); draw(); });
-$('depth').oninput = e => { S.depth = +e.target.value; surface(); }; $('rel').oninput = e => { S.rel = +e.target.value; surface(); };
-$('part').append(...Object.entries(PARTS).map(([k, v]) => new Option(v[0], k))); $('part').onchange = e => { S.part = e.target.value; S.depth = PARTS[S.part][2]; S.cm = null; surface(); };
+$('depth').oninput = e => { S.depth = +e.target.value; surface(); }; $('ai').oninput = e => { const was = S.ai > 0; S.ai = +e.target.value; was !== S.ai > 0 ? volume() : surface(); }; $('rel').oninput = e => { S.rel = +e.target.value; surface(); };
+$('part').append(...Object.entries(PARTS).map(([k, v]) => new Option(v[0], k))); $('part').onchange = e => { S.part = e.target.value; [, , S.depth, S.ai] = PARTS[S.part]; volume(); };
 $('age').append(...AGES.map(([n], i) => { const b = document.createElement('button'); b.textContent = n; b.onclick = () => { mark(); S.age = i; ui(); draw(); }; return b; }));
 $('undo').onclick = () => step(past, next); $('redo').onclick = () => step(next, past);
 $('flip').onclick = () => { mark(); sel().flip = !sel().flip; draw(); }; $('del').onclick = () => { if (!sel()) return; mark(); R.del(sel().uvT); S.layers.splice(S.sel, 1); S.sel = S.layers.length - 1; ui(); draw(); };

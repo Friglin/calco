@@ -140,11 +140,11 @@ export class Renderer {
     const t = old || gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, d);
     for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); return t;
   }
-  setMesh(H, w, h) {
+  setMesh(H, w, h, lab, base) {
     const gl = this.gl, v = new Float32Array(w * h * 3); let top = 0;
     for (let i = 0; i < w * h; i++) { v[i * 3] = i % w; v[i * 3 + 1] = (i / w) | 0; v[i * 3 + 2] = H[i]; if (H[i] > top) top = H[i]; }
     const id = new Uint32Array((w - 1) * (h - 1) * 6); let k = 0;
-    for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) { const a = y * w + x; if (!(H[a] || H[a + 1] || H[a + w] || H[a + w + 1])) continue; id.set([a, a + 1, a + w, a + 1, a + w + 1, a + w], k); k += 6; }
+    for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) { const a = y * w + x; const c = [a, a + 1, a + w, a + w + 1], on = c.filter(j => lab[j]); if (!on.length || on.some(j => lab[j] !== lab[on[0]])) continue; for (const j of c) if (!lab[j]) v[j * 3 + 2] = Math.max(v[j * 3 + 2], base[lab[on[0]]]); id.set([a, a + 1, a + w, a + 1, a + w + 1, a + w], k); k += 6; }
     if (!this.mv) { this.mv = gl.createVertexArray(); this.mb = gl.createBuffer(); this.mi = gl.createBuffer(); }
     gl.bindVertexArray(this.mv); gl.bindBuffer(gl.ARRAY_BUFFER, this.mb); gl.bufferData(gl.ARRAY_BUFFER, v, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.mi); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, id.subarray(0, k), gl.DYNAMIC_DRAW); this.mn = k; this.mtop = top; gl.bindVertexArray(null);

@@ -62,3 +62,18 @@ test('bacchetta: un tocco aggiunge la pelle mancante e non lo sfondo; un tocco l
   let bad = 0; for (let i = 0; i < m.length; i++) bad += g[i] !== m[i]; assert.ok(bad / m.length < .03, `errati ${bad}`);
   const z = wand(ev, m, W, H, 130, 130, 40, false); assert.ok(z.reduce((a, b) => a + b, 0) < m.reduce((a, b) => a + b, 0) * .06);
 });
+
+test('parti sovrapposte: un braccio davanti al busto resta separato, il busto da solo no', async () => {
+  const { splitParts } = await import('../js/geometry.js'), m = new Uint8Array(W * H).fill(1), D = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) D[y * W + x] = Math.abs(y - 130) < 30 ? 3 + .3 * Math.sqrt(1 - ((y - 130) / 30) ** 2) : 1 + .5 * Math.sqrt(1 - ((x - 130) / 131) ** 2);
+  const l = splitParts(m, D, W, H), at = (x, y) => l[y * W + x]; assert.notEqual(at(130, 130), at(130, 40)); assert.notEqual(at(130, 130), at(130, 220)); assert.equal(at(20, 130), at(240, 130));
+  const one = splitParts(m, D.map((v, i) => 1 + .5 * Math.sqrt(1 - ((i % W - 130) / 131) ** 2)), W, H); assert.ok(one.every(v => v === 1));
+});
+
+test('profondita\' AI: si avvicina alla forma vera piu\' del solo contorno', async () => {
+  const { shapeFromDepth } = await import('../js/geometry.js'), m = strip(0), h0 = inflate(m, W, H).map(v => v * .45), z = new Float32Array(W * H); // schiena: scapole e solco della spina
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const s = (x - 130) / R; if (Math.abs(s) < 1) z[y * W + x] = R * (.4 * Math.sqrt(1 - s ** 4) - .09 * Math.exp(-((s / .13) ** 2)) + .07 * Math.exp(-(((Math.abs(s) - .5) / .2) ** 2)) * Math.exp(-(((y - 100) / 50) ** 2))); }
+  const { H: f } = shapeFromDepth(h0, z.map(v => .02 * v + 5), Int32Array.from(m), W, H, 1);
+  const err = q => { let a = 0, c = 0, o = 0; for (let y = 30; y < 230; y++) for (let x = 75; x < 185; x++) { o += q[y * W + x] - z[y * W + x]; c++; } o /= c; for (let y = 30; y < 230; y++) for (let x = 75; x < 185; x++) a += (q[y * W + x] - z[y * W + x] - o) ** 2; return Math.sqrt(a / c); };
+  assert.ok(err(f) < err(h0) * .6, `contorno ${err(h0).toFixed(2)}, con AI ${err(f).toFixed(2)}`);
+});
