@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"><title>Prova tatuaggio</title>
+<meta name="claude:search" content="Strumento per tatuatori: si carica la foto di una parte del corpo e un disegno, e il tatuaggio viene avvolto sulla pelle seguendo il volume e i centimetri reali. Si sposta, ingrandisce e ruota sulla foto, con griglia della superficie, vista 3D, inchiostro fresco o guarito ed esportazione. Schermo scuro con pannello di controlli; simulatore di tatuaggi, tattoo preview, try-on.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..110,400..700&display=swap">
+<link rel="stylesheet" href="css/style.css"></head><body>
+<main id="stage"><canvas id="view" tabindex="0" aria-label="Foto con il tatuaggio. Trascina per spostarlo, frecce per ritocchi fini."></canvas>
+  <button id="handle" class="handle" aria-label="Trascina per ingrandire e ruotare"></button>
+  <svg id="ruler" hidden><line/><circle r="7"/><circle r="7"/></svg>
+  <p id="hint" role="status"></p>
+  <div class="bar top"><button id="undo" title="Annulla">Annulla</button><button id="redo" title="Ripeti">Ripeti</button></div>
+  <div class="bar bottom"><button id="zout" aria-label="Riduci vista">−</button><button id="fit">Adatta</button><button id="zin" aria-label="Ingrandisci vista">+</button><button id="before">Prima</button><button id="grid" aria-pressed="false">Griglia 1 cm</button><button id="v3d" aria-pressed="false">Vista 3D</button></div>
+</main>
+<aside><header><h1>Prova tatuaggio</h1><button id="save" class="main">Salva foto</button></header>
+<section><h2>Cliente</h2><label class="file">Carica foto<input id="photo-file" type="file" accept="image/*"></label>
+  <label for="part">Parte del corpo</label><select id="part"></select><p class="note">La foto resta su questo dispositivo: non viene inviata a nessuno.</p></section>
+<section><h2>Tatuaggio</h2><div id="lib"></div><label class="file">Carica disegno<input id="tattoo-file" type="file" accept="image/*"></label>
+  <div id="placed"></div></section>
+<section id="edit"><h2>Posizione e misura</h2>
+  <div class="row"><label for="size">Larghezza</label><output id="dims"></output></div><div class="pair"><input id="size" type="range" min="0" max="1" step=".001"><input id="size-cm" type="number" min=".5" max="80" step=".1" aria-label="Larghezza in cm"></div>
+  <div class="row"><label for="rot">Rotazione</label><output id="rot-o"></output></div><input id="rot" type="range" min="-180" max="180" step="1">
+  <div class="acts"><button id="flip">Specchia</button><button id="dup">Duplica</button><button id="del">Rimuovi</button></div>
+  <div class="row"><label for="cut">Pulizia dello sfondo</label><output id="cut-o"></output></div><input id="cut" type="range" min="0" max=".5" step=".01"></section>
+<section><h2>Inchiostro</h2><div class="seg" id="age" role="group" aria-label="Età del tatuaggio"></div>
+  <div class="row"><label for="op">Intensità</label><output id="op-o"></output></div><input id="op" type="range" min=".2" max="1" step=".01"></section>
+<section><h2>Scansione del corpo</h2>
+  <div class="row"><span>Scala</span><output id="scale-o"></output></div>
+  <button id="t-ruler" class="tool">Misura un tratto reale</button><form id="cal" hidden><label for="cal-cm">Il tratto misura</label><input id="cal-cm" type="number" min=".5" max="200" step=".1"><span>cm</span><button>Applica</button></form>
+  <div class="row"><label for="depth">Rotondità</label><output id="depth-o"></output></div><input id="depth" type="range" min="0" max="1.5" step=".05">
+  <div class="row"><label for="rel">Rilievo dei muscoli</label><output id="rel-o"></output></div><input id="rel" type="range" min="0" max="2" step=".05">
+  <p class="sub">Zona di pelle riconosciuta</p><div class="acts"><button id="t-pick" class="tool">Tocca la pelle</button><button id="t-add" class="tool">Aggiungi</button><button id="t-erase" class="tool">Togli</button></div>
+  <div class="row"><label for="tol">Sensibilità</label><output id="tol-o"></output></div><input id="tol" type="range" min=".5" max="2" step=".05" value="1"></section>
+</aside><script type="module" src="js/app.js"></script></body></html>
