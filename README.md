@@ -24,6 +24,12 @@ Ogni progetto ha cliente, note, stato, appuntamento, zone (automatiche o scelte)
 - File di progetto e backup sono JSON. L'importazione controlla i campi e non sovrascrive mai: se il progetto esiste ed è diverso crea una copia.
 - `js/menu.js` è la barra dei menu, `js/info.js` contiene i testi dei pulsanti "i".
 
+## Pelle coperta e proporzioni
+- `covered`: dove la pelle finisce sotto elastico, manica o maglia il volume prosegue dritto. Il profilo vero si riconosce dal salto indietro nella profondità.
+- `bodyWidth`: la scala usa le corde da profilo a profilo, quindi non si riduce quando i vestiti coprono una parte. Un busto senza collo, spalle o braccia attaccate vale come addome o zona lombare, circa 30 cm.
+- Mani e braccia davanti al busto si separano con i salti di profondità (`parts` in `bodyParts`), perché il colore è lo stesso.
+- `aiSkinFine` ripassa la foto a riquadri per trovare le mani piccole.
+
 ## Limiti
 - L'archivio sta in un solo browser, senza password né sincronizzazione: cancellare i dati del sito cancella i progetti. Serve il backup.
 - La rete delle parti non distingue schiena e petto: senza un viso nella foto si suppone la schiena. Sui primi piani di un arto spesso sbaglia, e l'app avvisa.

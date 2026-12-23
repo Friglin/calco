@@ -108,3 +108,24 @@ test('il solco della spina resta poco profondo, la curva della schiena non cambi
   const { softenDetail } = await import('../js/geometry.js'), w = 160, h = 120, c = 3, m = new Uint8Array(w * h).fill(1), f = g => Float32Array.from(m, (_, i) => { const x = (i % w) - 80; return 40 * Math.sqrt(1 - (x / 100) ** 2) - g * Math.exp(-((x / 2) ** 2)); });
   const a = softenDetail(f(6), m, w, h, c), b = f(0), r = 60 * w; assert.ok((b[r + 80] - a[r + 80]) / c < .7, `solco di 2 cm ridotto a ${(b[r + 80] - a[r + 80]) / c} cm`); assert.ok(Math.abs(a[r + 50] - b[r + 50]) < 1.2);
 });
+
+test('sotto un vestito il corpo continua: niente curva finta all\'elastico, larghezza giusta anche con poca pelle scoperta', async () => {
+  const { covered, thickness, bodyWidth } = await import('../js/geometry.js'), w = 200, h = 160, m = new Float32Array(w * h), D = new Float32Array(w * h).fill(0);
+  // tronco largo 120 celle che attraversa la foto; pelle scoperta solo fra le righe 50 e 110, sopra e sotto c'e' stoffa
+  for (let y = 0; y < h; y++) for (let x = 40; x < 160; x++) { const X = (x - 99.5) / 60; D[y * w + x] = 3 + 1.5 * Math.sqrt(1 - X * X); if (y >= 50 && y < 110) m[y * w + x] = 1; }
+  const r = thickness(m, w, h).reduce((a, b) => Math.max(a, b), 0), pad = covered(m, D, w, h, r); assert.ok(pad[114 * w + 100] && pad[45 * w + 100], 'stoffa sopra e sotto'); assert.ok(!pad[80 * w + 37] && !pad[80 * w + 163], 'i fianchi sono profilo vero');
+  const a = inflate(m, w, h), b = inflate(m, w, h, null, null, pad), at = (H, y) => H[y * w + 100]; assert.ok(at(a, 109) < .35 * at(a, 80)); assert.ok(at(b, 109) > .97 * at(b, 80), `${at(b, 109)} / ${at(b, 80)}`); assert.ok(Math.abs(at(b, 80) - 60) < 3, String(at(b, 80)));
+  assert.ok(2 * r < 70); assert.ok(Math.abs(bodyWidth(m, m, pad, w, h) - 120) < 6, String(bodyWidth(m, m, pad, w, h)));
+});
+test('una pancia senza viso non diventa testa, e il busto senza spalle e\' addome', async () => {
+  const { bodyParts, thickness, frontView, KINDS } = await import('../js/geometry.js'), w = 160, h = 160, n = w * h, m = new Float32Array(n), P = [...Array(8)].map(() => new Float32Array(n).fill(.1));
+  for (let y = 0; y < 130; y++) for (let x = 25; x < 135; x++) { const i = y * w + x; m[i] = 1; P[4][i] = .95; P[0][i] = y < 66 ? .97 : .9; }
+  const t = thickness(m, w, h), names = k => [...new Set([...k].filter((v, i) => m[i]).map(v => KINDS[v]))].join(); const r = bodyParts(P, m, t, w, h, new Float32Array(n)); assert.equal(names(r.kind), 'schiena'); assert.equal(names(frontView(r.kind, m, w, h)), 'addome');
+  const face = new Float32Array(n); for (let y = 10; y < 60; y++) for (let x = 60; x < 100; x++) face[y * w + x] = 1; assert.match(names(bodyParts(P, m, t, w, h, face).kind), /testa/);
+});
+test('una mano davanti alla pancia resta mano e non trasforma la pancia in avambraccio', async () => {
+  const { bodyParts, thickness, frontView, KINDS } = await import('../js/geometry.js'), w = 160, h = 160, n = w * h, m = new Float32Array(n), parts = new Int32Array(n), P = [...Array(8)].map(() => new Float32Array(n).fill(.1));
+  for (let y = 0; y < 130; y++) for (let x = 25; x < 135; x++) { const i = y * w + x, hand = x > 80 && x < 105 && y < 45, side = x < 45 && y > 95; m[i] = 1; parts[i] = hand ? 2 : side ? 3 : 1; P[4][i] = .95; P[2][i] = .5; if (hand || side) { P[3][i] = .92; P[2][i] = .8; } if (side) P[3][i] = .97; }
+  for (let y = 100; y < 135; y++) for (let x = 8; x < 25; x++) { const i = y * w + x; m[i] = 1; parts[i] = 3; P[3][i] = .97; P[2][i] = .7; P[4][i] = .5; }
+  const r = bodyParts(P, m, thickness(m, w, h), w, h, new Float32Array(n), parts), k = frontView(r.kind, m, w, h), at = (x, y) => KINDS[k[y * w + x]]; assert.deepEqual([at(90, 20), at(15, 115), at(35, 110), at(80, 90), at(50, 20)], ['mano', 'mano', 'mano', 'addome', 'addome']);
+});
