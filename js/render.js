@@ -183,8 +183,8 @@ export class Renderer {
     gl.bindVertexArray(this.mv); gl.drawElements(gl.TRIANGLES, this.mn, gl.UNSIGNED_INT, 0); gl.bindVertexArray(null);
   }
   /** Immagine finale a piena risoluzione. */
-  export(layers, g, look) {
-    const gl = this.gl, r = this.compose(layers, g, look, true), d = new Uint8ClampedArray(r.w * r.h * 4); let f = r.dst && r.dst.f, tmp;
+  export(layers, g, look, big = true) {
+    const gl = this.gl, r = this.compose(layers, g, look, big), d = new Uint8ClampedArray(r.w * r.h * 4); let f = r.dst && r.dst.f, tmp;
     if (!f) { tmp = f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, r.tex, 0); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.readPixels(0, 0, r.w, r.h, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     if (r.fb) for (const o of r.fb) { gl.deleteTexture(o.t); gl.deleteFramebuffer(o.f); } if (tmp) gl.deleteFramebuffer(tmp);

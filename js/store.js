@@ -1,0 +1,69 @@
+// Archivio dei progetti: IndexedDB, solo in questo browser. Due tabelle: schede leggere per l'elenco, contenuti pesanti a parte.
+// blobs: "<id>/photo" foto originale, "<id>/scan" pelle, zone e profondita', "<id>/art/<n>" stencil caricati.
+let db = null, mem = null; const wait = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+/** Ritorna true se i dati restano salvati, false se il browser li tiene solo finche' la pagina e' aperta. */
+export async function openStore(name = 'prova-tatuaggio') {
+  try {
+    const r = indexedDB.open(name, 1); r.onupgradeneeded = () => { r.result.createObjectStore('projects', { keyPath: 'id' }); r.result.createObjectStore('blobs'); };
+    db = await Promise.race([wait(r), new Promise((_, no) => setTimeout(no, 6000, new Error('archivio non risponde')))]); return true;
+  } catch (x) { console.warn('Archivio non disponibile', x); mem = { projects: new Map(), blobs: new Map() }; return false; }
+}
+const table = (n, m) => db.transaction(n, m).objectStore(n);
+export const all = async () => mem ? [...mem.projects.values()] : wait(table('projects').getAll());
+export const get = async id => mem ? structuredClone(mem.projects.get(id)) : wait(table('projects').get(id));
+export const blob = async key => mem ? mem.blobs.get(key) : wait(table('blobs').get(key));
+const range = id => IDBKeyRange.bound(id + '/', id + '/\uffff');
+export const keys = async id => mem ? [...mem.blobs.keys()].filter(k => k.startsWith(id + '/')) : wait(table('blobs').getAllKeys(range(id)));
+/** Scrive scheda e contenuti insieme: o tutto o niente. Un contenuto null viene cancellato. */
+export function write(p, blobs = {}) {
+  if (mem) { mem.projects.set(p.id, structuredClone(p)); for (const [k, v] of Object.entries(blobs)) v === null ? mem.blobs.delete(k) : mem.blobs.set(k, v); return Promise.resolve(); }
+  return new Promise((ok, no) => { const t = db.transaction(['projects', 'blobs'], 'readwrite'); t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error || new Error('scrittura annullata')); t.objectStore('projects').put(p); const b = t.objectStore('blobs'); for (const [k, v] of Object.entries(blobs)) v === null ? b.delete(k) : b.put(v, k); });
+}
+export function remove(id) {
+  if (mem) { mem.projects.delete(id); for (const k of [...mem.blobs.keys()]) if (k.startsWith(id + '/')) mem.blobs.delete(k); return Promise.resolve(); }
+  return new Promise((ok, no) => { const t = db.transaction(['projects', 'blobs'], 'readwrite'); t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error); t.objectStore('projects').delete(id); t.objectStore('blobs').delete(range(id)); });
+}
+
+/* ---------- file di progetto e backup: JSON, con immagini e mappe in base64 ---------- */
+const ARR = { Uint8Array, Float32Array };
+function b64(bytes) { let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s); }
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+export async function pack(v) {
+  if (v instanceof Blob) return { $: 'Blob', type: v.type, d: b64(new Uint8Array(await v.arrayBuffer())) };
+  if (ArrayBuffer.isView(v)) return { $: v.constructor.name, d: b64(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)) };
+  if (Array.isArray(v)) return Promise.all(v.map(pack)); if (v && typeof v === 'object') { const o = {}; for (const k of Object.keys(v)) o[k] = await pack(v[k]); return o; } return v;
+}
+export function unpack(v) {
+  if (Array.isArray(v)) return v.map(unpack); if (!v || typeof v !== 'object') return v;
+  if (v.$ === 'Blob') { if (!/^image\//.test(v.type)) throw new Error('contenuto non ammesso'); return new Blob([unb64(v.d)], { type: v.type }); }
+  if (ARR[v.$]) return new ARR[v.$](unb64(v.d).buffer); return Object.fromEntries(Object.entries(v).filter(([k]) => k !== '__proto__').map(([k, q]) => [k, unpack(q)]));
+}
+/** File con uno o piu' progetti. */
+export async function exportFile(ids) {
+  const out = ['{"app":"prova-tatuaggio","v":1,"projects":['];
+  for (const [i, id] of ids.entries()) { const p = await get(id), b = {}; if (!p) continue; for (const k of await keys(id)) b[k.slice(id.length + 1)] = await blob(k); out.push((i ? ',' : '') + JSON.stringify(await pack({ p, b }))); }
+  return new Blob([...out, ']}'], { type: 'application/json' });
+}
+export const newId = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const str = (v, n = 4000) => typeof v === 'string' ? v.slice(0, n) : '', num = (v, d = 0) => Number.isFinite(v) ? v : d;
+/** Porta una scheda letta da file alla forma attesa: il file puo' venire da chiunque. */
+export function tidyProject(q, parts) {
+  const c = q.client || {}, arts = (Array.isArray(q.arts) ? q.arts : []).filter(a => a && Number.isInteger(a.id) && a.id > 0).map(a => ({ id: a.id, cut: Math.min(.5, Math.max(0, num(a.cut, .08))), name: str(a.name, 200), ...(Number.isInteger(a.sample) && a.sample >= 0 && a.sample < 4 ? { sample: a.sample } : {}) })), has = new Set(arts.map(a => a.id));
+  const work = w => { if (!w || typeof w !== 'object') return null; const P = w.params || {}; return { age: [0, 1, 2, 3].includes(w.age) ? w.age : 1, sel: Number.isInteger(w.sel) ? w.sel : -1, layers: (Array.isArray(w.layers) ? w.layers : []).filter(l => l && has.has(l.art) && [l.x, l.y, l.w, l.h, l.rot].every(Number.isFinite)).map(l => ({ art: l.art, x: l.x, y: l.y, w: Math.min(80, Math.max(.5, l.w)), h: Math.min(80, Math.max(.5, l.h)), rot: l.rot, flip: !!l.flip, opacity: Math.min(1, Math.max(.2, num(l.opacity, .94))) })), ...(w.params ? { params: { part: parts.includes(P.part) ? P.part : 'avambraccio', depth: num(P.depth, 1), rel: num(P.rel, 1), ai: num(P.ai, .2), cm: P.cm > 0 ? P.cm : null } } : {}) }; };
+  const zones = Array.isArray(q.zones) ? q.zones.filter(z => parts.includes(z)) : null;
+  return { id: str(q.id, 60), title: str(q.title, 200), desc: str(q.desc), notes: str(q.notes), state: str(q.state, 40), date: /^\d{4}-\d\d-\d\d$/.test(q.date) ? q.date : '', zones: zones && zones.length ? zones : null, found: str(q.found, 200), client: { first: str(c.first, 100), last: str(c.last, 100), phone: str(c.phone, 60), mail: str(c.mail, 200) },
+    created: num(q.created, Date.now()), updated: num(q.updated, Date.now()), arts, work: work(q.work), versions: (Array.isArray(q.versions) ? q.versions : []).map(v => ({ id: str(v.id, 60) || newId(), name: str(v.name, 200), at: num(v.at, Date.now()), work: work(v.work), thumb: v.thumb instanceof Blob ? v.thumb : null })).filter(v => v.work), thumb: q.thumb instanceof Blob ? q.thumb : null };
+}
+/** Importa senza mai sovrascrivere: se il progetto c'e' gia' ed e' diverso ne crea una copia. Ritorna { added, same, bad }. */
+export async function importFile(file, parts) {
+  let j; try { j = JSON.parse(await file.text()); } catch { throw new Error('Questo file non è un progetto o un backup di Prova tatuaggio.'); }
+  if (!j || j.app !== 'prova-tatuaggio' || !Array.isArray(j.projects)) throw new Error('Questo file non è un progetto o un backup di Prova tatuaggio.'); const n = { added: 0, same: 0, bad: 0, last: null };
+  for (const e of j.projects) try {
+    const { p: q, b } = unpack(e), p = tidyProject(q, parts), old = p.id && await get(p.id); if (old && old.updated === p.updated) { n.same++; continue; }
+    if (old || !/^p[a-z0-9]+$/.test(p.id)) { p.id = newId(); p.title = (p.title || 'Senza titolo') + ' (importato)'; }
+    const out = {}; if (b.photo instanceof Blob) out[p.id + '/photo'] = b.photo; if (b.scan && b.scan.mask instanceof Uint8Array && b.scan.kind instanceof Uint8Array) out[p.id + '/scan'] = b.scan;
+    for (const a of p.arts) if (a.sample === undefined) { const f = b['art/' + a.id]; if (f instanceof Blob) out[p.id + '/art/' + a.id] = f; else throw new Error('stencil mancante'); }
+    await write(p, out); n.added++; n.last = p.id;
+  } catch (x) { console.warn('Progetto saltato', x); n.bad++; }
+  return n;
+}

@@ -1,53 +1,79 @@
 <!DOCTYPE html>
 <html lang="it"><head><meta charset="utf-8"><title>Prova tatuaggio</title>
-<meta name="claude:search" content="Strumento per tatuatori: si carica la foto di una parte del corpo e un disegno, e il tatuaggio viene avvolto sulla pelle seguendo il volume e i centimetri reali. Si sposta, ingrandisce, allunga e ruota sulla foto anche da touchpad; bacchetta magica e pennello correggono la zona di pelle, con griglia della superficie, vista 3D, inchiostro fresco o guarito ed esportazione. Schermo scuro con pannello di controlli; simulatore di tatuaggi, tattoo preview, try-on.">
+<meta name="claude:search" content="Programma per tatuatori con archivio dei progetti: per ogni cliente si salvano scheda, foto originale della pelle, stencil, zone del corpo e versioni. Il disegno viene avvolto sulla foto seguendo volume e centimetri; si sposta, allunga e ruota, con bacchetta magica, pennello, griglia, vista 3D ed esportazione. Barra dei menu come in un programma da scrivania, galleria dei progetti con ricerca; simulatore di tatuaggi, tattoo preview, try-on, gestionale studio.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..110,400..700&display=swap">
 <link rel="stylesheet" href="css/style.css"></head><body>
+<nav id="bar"><h1>Prova tatuaggio</h1><div id="menus" role="menubar" aria-label="Menu"></div><span id="saved" role="status"></span></nav>
 <main id="stage"><canvas id="view" tabindex="0" aria-label="Foto con il tatuaggio. Trascina per spostarlo, frecce per ritocchi fini."></canvas>
   <canvas id="zones" hidden></canvas><div id="tags" hidden></div><svg id="frame" hidden><path/></svg><div id="handles"></div><div id="cursor" hidden></div>
   <svg id="ruler" hidden><line/><circle r="7"/><circle r="7"/></svg>
   <p id="hint" role="status"></p>
-  <div id="zbar" hidden><label class="opt">Colora come<select id="zk"></select></label><label class="opt">Grandezza<input id="zsize" type="range" min="4" max="140"></label><div class="end"><button id="z-undo">Annulla</button><button id="z-done" class="main">Fatto</button></div></div>
+  <div id="empty" hidden><p>Manca la foto del cliente</p><label class="file">Carica foto<input id="photo-file2" type="file" accept="image/*"></label></div>
+  <div id="zbar" hidden><label class="opt">Colora come<select id="zk"></select></label><label class="opt">Grandezza<input id="zsize" type="range" min="4" max="140"></label><div class="end"><i data-i="zpaint"></i><button id="z-undo">Annulla</button><button id="z-done" class="main">Fatto</button></div></div>
   <div id="editor" hidden>
     <div class="seg two" role="group" aria-label="Azione"><button id="m-add">Aggiungi pelle</button><button id="m-sub">Togli</button></div>
     <div class="seg two" role="group" aria-label="Strumento"><button id="e-wand">Bacchetta magica</button><button id="e-brush">Pennello</button></div>
     <label class="opt" id="o-size">Grandezza<input id="bsize" type="range" min="4" max="140" value="36"><output id="bsize-o"></output></label>
     <label class="opt" id="o-tol">Tolleranza<input id="wtol" type="range" min="0" max="100" value="40"><output id="wtol-o"></output></label>
     <label class="opt chk" id="o-edge"><input id="edge" type="checkbox" checked>Segui i bordi</label>
-    <div class="end"><button id="e-undo">Annulla</button><button id="e-reset">Ricomincia</button><button id="e-done" class="main">Fatto</button></div>
+    <div class="end"><i data-i="tools"></i><button id="e-undo">Annulla</button><button id="e-reset">Ricomincia</button><button id="e-done" class="main">Fatto</button></div>
   </div>
   <div class="bar top"><button id="undo" title="Annulla">Annulla</button><button id="redo" title="Ripeti">Ripeti</button></div>
-  <div class="bar bottom"><button id="zout" aria-label="Riduci vista">−</button><button id="fit">Adatta</button><button id="zin" aria-label="Ingrandisci vista">+</button><button id="before">Prima</button><button id="grid" aria-pressed="false">Griglia 1 cm</button><button id="v3d" aria-pressed="false">Vista 3D</button></div>
+  <div class="bar bottom"><button id="zout" aria-label="Riduci vista">−</button><button id="fit">Adatta</button><button id="zin" aria-label="Ingrandisci vista">+</button><button id="before">Prima</button><button id="grid" aria-pressed="false">Griglia 1 cm</button><button id="v3d" aria-pressed="false">Vista 3D</button><i data-i="view"></i></div>
 </main>
-<aside><header><h1>Prova tatuaggio</h1><button id="save" class="main">Salva foto</button></header>
-<section><h2>Cliente</h2><label class="file">Carica foto<input id="photo-file" type="file" accept="image/*"></label>
-  <button id="t-mask" class="tool">Correggi zona di pelle</button><p class="note" id="how"></p>
-  <h3>Cosa vedo nella foto</h3><p class="note" id="zone-note" role="status"></p><ul id="list"></ul>
-  <div class="acts"><button id="show-zones" aria-pressed="false">Mostra sulla foto</button><button id="t-zone">Correggi zone</button></div><button id="swap" class="tool" hidden></button>
-  <p class="note">Ogni zona ha la sua curvatura. Se un nome è sbagliato cambialo nell'elenco; se è sbagliato il confine usa "Correggi zone".</p><p class="note">La foto resta su questo dispositivo: non viene inviata a nessuno.</p></section>
-<section><h2>Misure e forma</h2>
-  <p class="state" id="scale-o"></p>
-  <button id="t-ruler" class="tool">Imposta i centimetri</button><p class="note">Traccia una linea su qualcosa di cui sai la lunghezza, come un righello sulla pelle. Così le misure del tatuaggio diventano reali.</p>
-  <form id="cal" hidden><label for="cal-cm">La linea misura</label><input id="cal-cm" type="number" min=".5" max="200" step=".1"><span>cm</span><button>Applica</button></form>
-  <p class="sub">Quanto è curvo il corpo?</p><div class="seg three" id="shape" role="group" aria-label="Curvatura della zona"><button>Più piatta</button><button>Automatica</button><button>Più curva</button></div>
-  <p class="note">Il tatuaggio si stringe troppo ai lati? Scegli "Più piatta". Sembra un adesivo piatto? Scegli "Più curva".</p>
-  <details id="fine"><summary>Regolazioni fini</summary>
-    <div class="row"><label for="depth">Curvatura</label><output id="depth-o"></output></div><input id="depth" type="range" min="0" max="1.5" step=".05"><p class="note">0% è un foglio piatto, 100% è tondo come un braccio.</p>
-    <div class="row"><label for="rel">Muscoli e solchi</label><output id="rel-o"></output></div><input id="rel" type="range" min="0" max="2" step=".05"><p class="note">Quanto il disegno segue i piccoli rilievi della pelle.</p>
-    <div class="row"><label for="ai">Uso dell'AI</label><output id="ai-o"></output></div><input id="ai" type="range" min="0" max="1" step=".05"><p class="note">Alto per schiena, petto e mani. Basso per braccia e gambe distese. A 0% conta solo il contorno del corpo.</p>
-    <button id="auto" class="tool">Torna ad automatico</button></details></section>
-<section><h2>Tatuaggio</h2><div id="lib"></div><label class="file">Carica disegno<input id="tattoo-file" type="file" accept="image/*"></label>
-  <div id="placed"></div></section>
+<aside><header><button id="proj"><b id="proj-t"></b><span id="proj-c"></span></button><button id="save" class="main">Esporta foto</button></header>
+<section><div class="line"><h2>Foto</h2><i data-i="photo"></i></div>
+  <label class="file">Carica foto<input id="photo-file" type="file" accept="image/*"></label>
+  <div class="line needs"><button id="t-mask" class="tool">Correggi pelle</button><i data-i="skin"></i></div><p class="note" id="how"></p>
+  <p class="note" id="zone-note" role="status"></p>
+  <div class="line needs"><button id="z-toggle" class="fold" aria-expanded="false" aria-controls="z-box"><span>Zone del corpo</span><output id="z-sum"></output></button><i data-i="zones"></i></div>
+  <div id="z-box" hidden><ul id="list"></ul>
+    <div class="line"><button id="show-zones" class="tool" aria-pressed="false">Colori sulla foto</button><i data-i="colors"></i></div>
+    <div class="line"><button id="t-zone" class="tool">Correggi confini</button><i data-i="zfix"></i></div><button id="swap" class="tool" hidden></button></div></section>
+<section><div class="line"><h2>Stencil</h2><i data-i="lib"></i></div><div id="lib"></div>
+  <div class="line"><label class="file">Carica stencil<input id="tattoo-file" type="file" accept="image/*"></label><i data-i="design"></i></div>
+  <div id="on-skin" hidden><div class="line"><span class="sub">Sulla pelle</span><i data-i="placed"></i></div><div id="placed"></div></div></section>
 <section id="edit"><h2>Posizione e misura</h2><p class="note" id="where"></p>
-  <div class="row"><label for="size">Larghezza</label><output id="dims"></output></div><div class="pair"><input id="size" type="range" min="0" max="1" step=".001"><input id="size-cm" type="number" min=".5" max="80" step=".1" aria-label="Larghezza in cm"></div>
-  <div class="row"><label for="hgt">Altezza</label><output id="stretch-o"></output></div><div class="pair"><input id="hgt" type="range" min="0" max="1" step=".001"><input id="hgt-cm" type="number" min=".5" max="80" step=".1" aria-label="Altezza in cm"></div>
-  <label class="opt chk"><input id="lock" type="checkbox" checked>Mantieni le proporzioni</label>
-  <div class="row"><label for="rot">Rotazione</label><output id="rot-o"></output></div><input id="rot" type="range" min="-180" max="180" step="1">
-  <div class="acts"><button id="flip">Specchia</button><button id="dup">Duplica</button><button id="del">Rimuovi</button></div>
+  <div class="row"><label for="size">Larghezza</label><i data-i="width"></i><output id="dims"></output></div><div class="pair"><input id="size" type="range" min="0" max="1" step=".001"><input id="size-cm" type="number" min=".5" max="80" step=".1" aria-label="Larghezza in cm"></div>
+  <div class="row"><label for="hgt">Altezza</label><i data-i="height"></i><output id="stretch-o"></output></div><div class="pair"><input id="hgt" type="range" min="0" max="1" step=".001"><input id="hgt-cm" type="number" min=".5" max="80" step=".1" aria-label="Altezza in cm"></div>
+  <div class="line"><label class="opt chk"><input id="lock" type="checkbox" checked>Mantieni le proporzioni</label><i data-i="lock"></i></div>
+  <div class="row"><label for="rot">Rotazione</label><i data-i="rot"></i><output id="rot-o"></output></div><input id="rot" type="range" min="-180" max="180" step="1">
+  <div class="acts"><button id="flip">Specchia</button><button id="dup">Duplica</button><button id="del">Rimuovi</button><i data-i="acts"></i></div>
   <button id="ratio" class="tool">Ripristina proporzioni</button>
-  <details><summary>Comandi rapidi</summary><dl><dt>Touchpad, sul tatuaggio</dt><dd>Due dita: sposta. Pizzica: ingrandisci. Alt e due dita: ruota.</dd><dt>Touchpad, fuori dal tatuaggio</dt><dd>Due dita: scorri la foto. Pizzica: zoom.</dd><dt>Maniglie</dt><dd>Angoli: ingrandisci. Lati: allunga. Cerchio in alto: ruota.</dd><dt>Tastiera</dt><dd>Frecce: sposta. Q ed E: ruota. + e −: misura.</dd></dl></details>
-  <div class="row"><label for="cut">Pulizia dello sfondo</label><output id="cut-o"></output></div><input id="cut" type="range" min="0" max=".5" step=".01"></section>
-<section><h2>Inchiostro</h2><div class="seg" id="age" role="group" aria-label="Età del tatuaggio"></div>
-  <div class="row"><label for="op">Intensità</label><output id="op-o"></output></div><input id="op" type="range" min=".2" max="1" step=".01"></section>
-</aside><script type="module" src="js/app.js"></script></body></html>
+  <div class="row"><label for="cut">Pulizia dello sfondo</label><i data-i="cut"></i><output id="cut-o"></output></div><input id="cut" type="range" min="0" max=".5" step=".01"></section>
+<section><div class="line"><h2>Inchiostro</h2><i data-i="age"></i></div><div class="seg" id="age" role="group" aria-label="Età del tatuaggio"></div>
+  <div class="row"><label for="op">Intensità</label><i data-i="ink"></i><output id="op-o"></output></div><input id="op" type="range" min=".2" max="1" step=".01"></section>
+<section class="needs"><div class="line"><h2>Misure e forma</h2><i data-i="scale"></i></div><p class="state" id="scale-o"></p>
+  <button id="t-ruler" class="tool">Imposta i centimetri</button>
+  <form id="cal" hidden><label for="cal-cm">La linea misura</label><input id="cal-cm" type="number" min=".5" max="200" step=".1"><span>cm</span><button>Applica</button></form>
+  <div class="line"><span class="sub">Curvatura del corpo</span><i data-i="shape"></i></div><div class="seg three" id="shape" role="group" aria-label="Curvatura del corpo"><button>Più piatta</button><button>Automatica</button><button>Più curva</button></div>
+  <details id="fine"><summary>Regolazioni fini</summary>
+    <div class="row"><label for="depth">Curvatura</label><i data-i="depth"></i><output id="depth-o"></output></div><input id="depth" type="range" min="0" max="1.5" step=".05">
+    <div class="row"><label for="rel">Muscoli e solchi</label><i data-i="rel"></i><output id="rel-o"></output></div><input id="rel" type="range" min="0" max="2" step=".05">
+    <div class="row"><label for="ai">Uso dell'AI</label><i data-i="ai"></i><output id="ai-o"></output></div><input id="ai" type="range" min="0" max="1" step=".05">
+    <div class="line"><button id="auto" class="tool">Torna ad automatico</button><i data-i="auto"></i></div></details></section>
+<section id="vers"><div class="line"><h2>Versioni</h2><i data-i="vers"></i></div><ul id="v-list"></ul><button id="v-add" class="tool">Salva versione</button></section>
+</aside>
+
+<div id="home" hidden><header><div class="line"><h2>Progetti</h2><i data-i="store"></i></div><input id="h-q" type="search" placeholder="Cerca cliente o progetto" aria-label="Cerca cliente o progetto"><select id="h-state" aria-label="Filtra per stato"></select><select id="h-sort" aria-label="Ordina"><option value="updated">Ultimi modificati</option><option value="last">Cognome</option><option value="date">Appuntamento</option></select><button id="h-new" class="main">Nuovo progetto</button></header>
+  <p id="h-warn" hidden><span></span><button id="h-backup">Fai un backup</button></p><ul id="h-grid"></ul>
+  <div id="h-empty" hidden><img src="samples/home.jpg" alt="" width="900" height="1200"><div><h3 id="h-empty-t"></h3><p id="h-empty-p"></p><div class="acts"><button id="h-new2" class="main">Nuovo progetto</button><button id="h-free">Prova senza progetto</button><button id="h-imp">Importa file</button></div></div></div></div>
+
+<dialog id="sheet" aria-labelledby="s-title"><form id="s-form" novalidate><h2 id="s-title"></h2><div class="cols">
+  <fieldset><legend>Cliente</legend><label id="s-known-l">Già in archivio<select id="s-known"></select></label>
+    <label>Nome<input id="s-first" maxlength="100" required autocomplete="off"></label><label>Cognome<input id="s-last" maxlength="100" required autocomplete="off"></label>
+    <label>Telefono<input id="s-phone" type="tel" maxlength="60" autocomplete="off"></label><label>Email<input id="s-mail" type="email" maxlength="200" autocomplete="off"></label>
+    <label>Note sul cliente<textarea id="s-notes" rows="3" maxlength="4000"></textarea></label></fieldset>
+  <fieldset><legend>Progetto</legend><label>Titolo<input id="s-name" maxlength="200" placeholder="Leone sulla schiena" autocomplete="off"></label>
+    <div class="two-f"><label>Stato<select id="s-state"></select></label><label>Appuntamento<input id="s-date" type="date"></label></div>
+    <label>Descrizione<textarea id="s-desc" rows="4" maxlength="4000"></textarea></label>
+    <div class="line"><span class="sub">Zone da tatuare</span><i data-i="pzones"></i></div><div class="seg two-f" role="group" aria-label="Zone da tatuare"><button type="button" id="s-auto">Automatico</button><button type="button" id="s-pick">Scelgo io</button></div><div id="s-zones" hidden></div></fieldset>
+  <fieldset id="s-files"><legend>Immagini</legend>
+    <div class="line"><span class="sub">Foto della pelle originale</span><i data-i="pphoto"></i></div><div class="pick" id="s-photo-v"></div><label class="file">Scegli foto<input id="s-photo" type="file" accept="image/*"></label>
+    <div class="line"><span class="sub">Stencil</span><i data-i="part"></i></div><div class="pick" id="s-art-v"></div><label class="file">Aggiungi stencil<input id="s-art" type="file" accept="image/*" multiple></label></fieldset></div>
+  <p id="s-err" role="alert"></p><footer><button type="button" id="s-del">Elimina progetto</button><button type="button" id="s-no">Annulla</button><button id="s-ok" class="main"></button></footer></form></dialog>
+<dialog id="ask" aria-labelledby="ask-t"><h2 id="ask-t"></h2><p id="ask-p"></p><footer><button id="ask-no">Annulla</button><button id="ask-ok" class="main"></button></footer></dialog>
+<dialog id="keys" aria-labelledby="keys-t"><h2 id="keys-t">Comandi rapidi</h2><dl><dt>Touchpad, sul tatuaggio</dt><dd>Due dita: sposta. Pizzica: ingrandisci. Alt e due dita: ruota.</dd><dt>Touchpad, fuori dal tatuaggio</dt><dd>Due dita: scorri la foto. Pizzica: zoom.</dd><dt>Maniglie</dt><dd>Angoli: ingrandisci. Lati: allunga. Cerchio in alto: ruota.</dd><dt>Tastiera, sulla foto</dt><dd>Frecce: sposta. Q ed E: ruota. + e −: misura. Canc: rimuovi.</dd><dt>Vista</dt><dd>G: griglia. V: vista 3D. Z: colori delle zone. F: adatta.</dd></dl><footer><button id="keys-ok" class="main">Chiudi</button></footer></dialog>
+<input id="imp-file" type="file" accept=".json,application/json" hidden>
+<script type="module" src="js/app.js"></script></body></html>

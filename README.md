@@ -18,11 +18,18 @@ Gira tutto nel browser: nessun server, la foto non lascia il dispositivo.
 4. **Inchiostro** (`js/render.js`, WebGL2): il pigmento sta sotto l'epidermide, quindi luci, pori e riflessi della foto restano sopra. Fresco, guarito, 5 e 15 anni sono resi a occhio, non calibrati su casi reali.
 5. **Disegni** (`js/designs.js`): toglie lo sfondo bianco dalle scansioni.
 
+## Progetti (`js/projects.js`, `js/store.js`)
+Ogni progetto ha cliente, note, stato, appuntamento, zone (automatiche o scelte), foto originale, stencil, composizione e versioni. Si salva da solo.
+- Archivio: IndexedDB nel browser. `projects` contiene le schede leggere, `blobs` foto, stencil e risultato della scansione, così riaprire non rifà il riconoscimento.
+- File di progetto e backup sono JSON. L'importazione controlla i campi e non sovrascrive mai: se il progetto esiste ed è diverso crea una copia.
+- `js/menu.js` è la barra dei menu, `js/info.js` contiene i testi dei pulsanti "i".
+
 ## Limiti
+- L'archivio sta in un solo browser, senza password né sincronizzazione: cancellare i dati del sito cancella i progetti. Serve il backup.
 - La rete delle parti non distingue schiena e petto: senza un viso nella foto si suppone la schiena. Sui primi piani di un arto spesso sbaglia, e l'app avvisa.
 - Destra e sinistra valgono per foto non specchiate.
 - Il volume è **stimato** da una sola foto, anche con l'AI. Non è stato verificato su schiene reali.
 - La scala è indicativa finché non si misura un tratto reale.
 - Sfondi color pelle possono confondere il riconoscimento: si corregge con Correggi zona di pelle.
 
-`samples/braccio.jpg` è sintetico, generato da `tools/make_sample.py` (numpy, Pillow).
+`samples/home.jpg` è lo stesso braccio con la rosa, esportato dall'app. `samples/braccio.jpg` è sintetico, generato da `tools/make_sample.py` (numpy, Pillow).
