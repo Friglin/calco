@@ -73,7 +73,7 @@ function wrap(l) {
   // mentre si trascina basta mezza risoluzione; al rilascio si ricalcola fine
   const lo = fast && ph.lo, [w, h] = l.grid = lo ? lo.grid : g.grid, k = lo ? 2 : 1, need = Math.hypot(l.w, l.h) / 2 * g.perCm * 1.12 * (S.reach || 1) + 14;
   const P = lo ? lo.m : ph.parts, me = ph.parts[Math.floor(l.y * g.grid[1]) * g.grid[0] + Math.floor(l.x * g.grid[0])]; // il tatuaggio resta sulla parte del corpo toccata
-  l.uv = G.extend(G.expMap(lo ? lo.v : ph.vol, P.map(v => v === me ? 1 : 0), w, h, l.x * w - .5, l.y * h - .5, gridOn() ? 1e4 : need / k), w, h); if (lo) for (let i = 0; i < l.uv.length; i++) l.uv[i] *= 2;
+  l.uv = G.tattooMap(lo ? lo.v : ph.vol, P.map(v => v === me ? 1 : 0), w, h, l.x * w - .5, l.y * h - .5, gridOn() ? 1e4 : need / k, Math.min(Math.hypot(l.w, l.h) * .3 * g.perCm, g.grid[0] / 3) / k); if (lo) for (let i = 0; i < l.uv.length; i++) l.uv[i] *= 2;
   l.reach = gridOn() ? 1e4 : need; l.uvT = R.uvTexture(l.uv, w, h, l.uvT); l.dirty = false;
 }
 
@@ -112,15 +112,19 @@ function locate(l, X, Y) {
 const HS = [['tl', -1, -1], ['tr', 1, -1], ['br', 1, 1], ['bl', -1, 1], ['l', -1, 0, 1], ['r', 1, 0, 1], ['t', 0, -1, 1], ['b', 0, 1, 1], ['rot', 0, -1]];
 const HN = { l: 'Allunga a sinistra', r: 'Allunga a destra', t: 'Allunga in alto', b: 'Allunga in basso', rot: 'Ruota' };
 function placeHandle() {
-  const l = sel(), off = !l || S.v3 || S.before || !!S.tool || !l.uv; $('handles').hidden = off; if (off) return;
-  const C = toScreen(l.x, l.y), at = []; for (const [n, sx, sy] of HS) {
-    const e = $('h-' + n), up = n === 'rot' ? 34 / (S.view.s * ph.W / g.grid[0] * g.perCm) : 0; let p, f = 1;
-    for (; f > .15; f -= .07) { p = locate(l, sx * l.w / 2 * f, (sy * l.h / 2 - up) * f); if (p && p[2] < 1.6 * g.grid[0] / l.grid[0] / g.perCm) break; }
-    if (!p) { e.hidden = true; continue; } let [x, y] = toScreen(p[0], p[1]); x = Math.min(stage.clientWidth - 14, Math.max(14, x)); y = Math.min(stage.clientHeight - 14, Math.max(14, y));
+  const l = sel(), off = !l || S.v3 || S.before || !!S.tool || !l.uv; $('handles').hidden = off; $('frame').toggleAttribute('hidden', !!off); if (off) return;
+  const C = toScreen(l.x, l.y), at = [], pt = {}, k = S.view.s * ph.W / g.grid[0] * g.perCm, c = Math.cos(l.rot), s = Math.sin(l.rot);
+  for (const [n, sx, sy] of HS) {
+    const e = $('h-' + n), up = n === 'rot' ? 34 / k : 0, X = sx * l.w / 2, Y = sy * l.h / 2 - up; let p, f = 1;
+    for (; f > .04; f -= .06) { p = locate(l, X * f, Y * f); if (p && p[2] < 1.6 * g.grid[0] / l.grid[0] / g.perCm) break; p = null; }
+    // la parte che esce dalla pelle prosegue in piano: la maniglia resta dove ci si aspetta
+    const r = p ? 1 - Math.max(0, f) : 1, fl = l.flip ? -1 : 1; let [x, y] = p ? toScreen(p[0], p[1]) : C; if (r > .001) { x += (c * X * fl - s * Y) * r * k; y += (s * X * fl + c * Y) * r * k; }
+    pt[n] = [x, y, r > .001]; x = Math.min(stage.clientWidth - 14, Math.max(14, x)); y = Math.min(stage.clientHeight - 14, Math.max(14, y));
     // i lati si nascondono quando il tatuaggio e' troppo piccolo per distinguerli
     e.hidden = at.some(q => Math.hypot(q[0] - x, q[1] - y) < 20) && n !== 'rot'; if (!e.hidden) at.push([x, y]);
     e.style.transform = `translate(${x}px,${y}px)`; if (n !== 'rot') e.style.cursor = ['ew', 'nwse', 'ns', 'nesw'][((Math.round(Math.atan2(y - C[1], x - C[0]) / (Math.PI / 4)) % 4) + 4) % 4] + '-resize';
   }
+  const ring = ['tl', 't', 'tr', 'r', 'br', 'b', 'bl', 'l']; $('frame').firstElementChild.setAttribute('d', ring.map((a, i) => { const p = pt[a], q = pt[ring[(i + 1) % 8]]; return p[2] || q[2] ? `M${p[0]} ${p[1]}L${q[0]} ${q[1]}` : ''; }).join(''));
 }
 /** Coordinate sul disegno (cm) del punto sotto il cursore; oltre il bordo della pelle prosegue in piano. */
 function under(l, p) {

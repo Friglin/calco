@@ -171,7 +171,7 @@ export function expMap(H, mask, w, h, ax, ay, maxR) {
   };
   const X0 = Math.max(0, Math.min(w - 1, Math.round(ax))), Y0 = Math.max(0, Math.min(h - 1, Math.round(ay))), s = Y0 * w + X0;
   if (!on(s)) return uv;
-  normal(s); frame(s, 1, 0, 0);
+  normal(s); { const a = N[s * 3], b = N[s * 3 + 1], c = N[s * 3 + 2]; frame(s, 1 - a * a / (1 + c), -a * b / (1 + c), -a); }
   // offset sotto la griglia, per uno spostamento fluido
   uv[s * 2] = (X0 - ax) / Math.max(.15, N[s * 3 + 2]); uv[s * 2 + 1] = Y0 - ay; dist[s] = 0; push(s, 0);
   const T = [0, 0];
@@ -335,4 +335,29 @@ export function shapeFromDepth(h0, D, lab, w, h, amount) {
   }
   if (parts.length > 1) { const s = parts.map(p => p.s).sort((a, b) => a - b)[parts.length >> 1], lo = Math.min(...parts.map(p => p.mean)); for (const p of parts) offset[p.l] = Math.min(s * (p.mean - lo), Math.max(w, h) * .35) * amount; }
   return { H: out, offset, parts };
+}
+
+/** Legge la mappa in un punto qualsiasi (coordinate di griglia), ignorando le celle non valide. */
+export function sampleUV(uv, w, h, x, y) {
+  const a = Math.floor(x), b = Math.floor(y); let W = 0, U = 0, V = 0;
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { const X = Math.min(w - 1, Math.max(0, a + i)), Y = Math.min(h - 1, Math.max(0, b + j)), k = (Y * w + X) * 2, q = (i ? x - a : 1 - x + a) * (j ? y - b : 1 - y + b) + 1e-6; if (uv[k] === uv[k]) { W += q; U += q * uv[k]; V += q * uv[k + 1]; } }
+  return W ? [U / W, V / W] : null;
+}
+
+/**
+ * Mappa per un tatuaggio centrato in (ax, ay). Non parte da quel punto ma dalla pelle piu' frontale
+ * li' attorno: sul fianco la superficie gira via e darebbe un orientamento instabile, facendo
+ * ruotare e curvare tutto il disegno. Poi la mappa viene traslata sul centro vero.
+ */
+export function tattooMap(H, mask, w, h, ax, ay, maxR, size) {
+  const s = Math.max(4, size), st = Math.max(1, Math.round(s / 16)), R = s * 2; let W = 0, X = 0, Y = 0;
+  for (let y = Math.max(1, Math.ceil((ay - R) / st) * st); y < Math.min(h - 1, ay + R); y += st) for (let x = Math.max(1, Math.ceil((ax - R) / st) * st); x < Math.min(w - 1, ax + R); x += st) {
+    const i = y * w + x; if (!mask[i] || !mask[i - 1] || !mask[i + 1] || !mask[i - w] || !mask[i + w]) continue;
+    const gx = (H[i + 1] - H[i - 1]) / 2, gy = (H[i + w] - H[i - w]) / 2, q = Math.exp(-((x - ax) ** 2 + (y - ay) ** 2) / (2 * s * s)) / (1 + gx * gx + gy * gy) ** 2; W += q; X += q * x; Y += q * y;
+  }
+  let qx = W ? X / W : ax, qy = W ? Y / W : ay; const on = (x, y) => { const X = Math.round(x), Y = Math.round(y); return X >= 0 && Y >= 0 && X < w && Y < h && mask[Y * w + X] > .5; };
+  for (let t = 0; t < 40 && !on(qx, qy); t++) { qx += (ax - qx) * .1; qy += (ay - qy) * .1; } if (!on(qx, qy)) { qx = ax; qy = ay; }
+  let uv = extend(expMap(H, mask, w, h, qx, qy, maxR + 1.6 * Math.hypot(qx - ax, qy - ay)), w, h), o = sampleUV(uv, w, h, ax, ay);
+  if (!o) { uv = extend(expMap(H, mask, w, h, ax, ay, maxR), w, h); o = [0, 0]; } // centro non raggiungibile da li'
+  for (let i = 0; i < uv.length; i += 2) { uv[i] -= o[0]; uv[i + 1] -= o[1]; } return uv;
 }

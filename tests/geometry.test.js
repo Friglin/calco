@@ -77,3 +77,14 @@ test('profondita\' AI: si avvicina alla forma vera piu\' del solo contorno', asy
   const err = q => { let a = 0, c = 0, o = 0; for (let y = 30; y < 230; y++) for (let x = 75; x < 185; x++) { o += q[y * W + x] - z[y * W + x]; c++; } o /= c; for (let y = 30; y < 230; y++) for (let x = 75; x < 185; x++) a += (q[y * W + x] - z[y * W + x] - o) ** 2; return Math.sqrt(a / c); };
   assert.ok(err(f) < err(h0) * .6, `contorno ${err(h0).toFixed(2)}, con AI ${err(f).toFixed(2)}`);
 });
+
+test('tatuaggio trascinato sul fianco della schiena: non ruota e scorre insieme al centro', async () => {
+  const { tattooMap } = await import('../js/geometry.js'), w = 384, h = 330, m = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const hw = y < 60 ? 150 : 150 - Math.min(1, (y - 60) / 170) * 75; if (Math.abs(x - 192) < hw || (y > 45 && y < 125)) m[y * w + x] = 1; }
+  const H = inflate(m, w, h).map(v => v * .4); let was = null;
+  for (let ax = 192; ax >= 82; ax -= 5) {
+    const uv = tattooMap(H, m, w, h, ax, 150, 200, 55); let s = 0, c = 0;
+    for (let y = 110; y < 210; y += 5) for (let x = 150; x < 230; x += 5) { const i = (y * w + x) * 2; if (uv[i] !== uv[i]) continue; s += uv[i + 3] - uv[i + 1] - uv[i + 2 * w] + uv[i]; c += uv[i + 2] - uv[i] + uv[i + 2 * w + 1] - uv[i + 1]; }
+    const a = Math.atan2(s, c) * 180 / Math.PI; assert.ok(Math.abs(a) < 4, `centro ${ax}: ruota di ${a.toFixed(1)} gradi`); if (was !== null) assert.ok(Math.abs(a - was) < 1.5, `scatto a ${ax}`); was = a;
+  }
+});
