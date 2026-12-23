@@ -128,13 +128,13 @@ export function inflate(mask, w, h, lab = null, D = null) {
 }
 
 /** Rilievo fine (muscoli, scapole, solchi) dalle ombre a media frequenza, in unita' di griglia. */
-export function relief(L, mask, w, h) {
-  const r1 = Math.max(1, Math.round(Math.max(w, h) / 130)), r2 = Math.round(Math.max(w, h) / 22);
+export function relief(L, mask, w, h, R) { // R: raggio del corpo in celle, cosi' il rilievo non dipende dall'inquadratura
+  const r1 = Math.max(1, Math.round(R * .03)), r2 = Math.max(2, Math.round(R * .17));
   const m = Float32Array.from(mask, v => v > .5 ? 1 : 0), lm = L.map((v, i) => v * m[i]);
   const f = r => { const a = blur(lm, w, h, r, 3), b = blur(m, w, h, r, 3); return a.map((v, i) => v / Math.max(b[i], 1e-3)); };
   const a = f(r1), b = f(r2), o = new Float32Array(w * h);
   const e = blur(m, w, h, r2, 2);
-  for (let i = 0; i < o.length; i++) if (m[i]) o[i] = Math.max(-12, Math.min(12, a[i] - b[i])) * Math.max(0, e[i] * 2 - 1) * r2 / 30;
+  for (let i = 0; i < o.length; i++) if (m[i]) o[i] = Math.max(-12, Math.min(12, a[i] - b[i])) * Math.max(0, e[i] * 2 - 1) * r2 / 45;
   return o;
 }
 
@@ -318,8 +318,8 @@ export function splitParts(mask, D, w, h, jump = .06) {
  * w = 0 solo contorno, 1 solo AI. Vicino al bordo resta il contorno, dove la pelle gira via.
  * Ritorna anche lo scostamento fra le parti, che serve solo alla vista 3D.
  */
-export function shapeFromDepth(h0, D, lab, w, h, amount) {
-  const n = w * h, out = Float32Array.from(h0), d = blur(D, w, h, 1, 2), r = Math.max(2, Math.round(Math.max(w, h) / 40)); let k = 0; for (let i = 0; i < n; i++) if (lab[i] > k) k = lab[i];
+export function shapeFromDepth(h0, D, lab, w, h, amount, R = Math.max(w, h) / 4) { // amount: numero o mappa per cella
+  const n = w * h, out = Float32Array.from(h0), d = blur(D, w, h, 1, 2), r = Math.max(2, Math.round(R * .1)), am = i => typeof amount === 'number' ? amount : amount[i]; let k = 0; for (let i = 0; i < n; i++) if (lab[i] > k) k = lab[i];
   const parts = [], offset = new Float32Array(k + 1);
   for (let l = 1; l <= k; l++) {
     const m = new Float32Array(n), id = []; for (let i = 0; i < n; i++) if (lab[i] === l) { m[i] = 1; id.push(i); } if (id.length < 30) continue;
@@ -331,9 +331,9 @@ export function shapeFromDepth(h0, D, lab, w, h, amount) {
     for (const i of id) { const x = i % w - cx, y = ((i / w) | 0) - cy, a = h0[i] - pl[0][0] - pl[0][1] * x - pl[0][2] * y, b = d[i] - pl[1][0] - pl[1][1] * x - pl[1][2] * y; hh += e[i] * a * a; dd += e[i] * b * b; hd += e[i] * a * b; }
     if (dd < 1e-12 || hh < 1e-9) continue; const corr = hd / Math.sqrt(hh * dd); let s = Math.sqrt(hh / dd) * Math.min(1, Math.max(.35, corr));
     const tilt = s * Math.hypot(pl[1][1], pl[1][2]); if (tilt > .9) s *= .9 / tilt; // inclinazioni oltre ~42 gradi non sono credibili
-    parts.push({ l, s, mean: pl[1][0], corr, area: id.length }); for (const i of id) { const q = amount * e[i]; out[i] = Math.max(.01, h0[i] * (1 - q) + q * (s * (d[i] - pl[1][0]) + pl[0][0])); }
+    parts.push({ l, s, mean: pl[1][0], corr, area: id.length }); for (const i of id) { const q = am(i) * e[i]; out[i] = Math.max(.01, h0[i] * (1 - q) + q * (s * (d[i] - pl[1][0]) + pl[0][0])); }
   }
-  if (parts.length > 1) { const s = parts.map(p => p.s).sort((a, b) => a - b)[parts.length >> 1], lo = Math.min(...parts.map(p => p.mean)); for (const p of parts) offset[p.l] = Math.min(s * (p.mean - lo), Math.max(w, h) * .35) * amount; }
+  if (parts.length > 1) { const s = parts.map(p => p.s).sort((a, b) => a - b)[parts.length >> 1], lo = Math.min(...parts.map(p => p.mean)); for (const p of parts) offset[p.l] = Math.min(s * (p.mean - lo), Math.max(w, h) * .35) * (typeof amount === 'number' ? amount : 1); }
   return { H: out, offset, parts };
 }
 
@@ -360,4 +360,25 @@ export function tattooMap(H, mask, w, h, ax, ay, maxR, size) {
   let uv = extend(expMap(H, mask, w, h, qx, qy, maxR + 1.6 * Math.hypot(qx - ax, qy - ay)), w, h), o = sampleUV(uv, w, h, ax, ay);
   if (!o) { uv = extend(expMap(H, mask, w, h, ax, ay, maxR), w, h); o = [0, 0]; } // centro non raggiungibile da li'
   for (let i = 0; i < uv.length; i += 2) { uv[i] -= o[0]; uv[i + 1] -= o[1]; } return uv;
+}
+
+/**
+ * Spessore locale: per ogni punto, il raggio del cerchio piu' grande contenuto nella pelle che lo copre.
+ * Distingue da solo un braccio dal tronco nella stessa foto. I bordi della foto non contano come contorno.
+ */
+export function thickness(mask, w, h) {
+  const n = w * h, d = new Float32Array(n), q = Math.SQRT2, o = new Float32Array(n); for (let i = 0; i < n; i++) d[i] = mask[i] ? 1e6 : 0;
+  const g = (x, y, v) => x < 0 || y < 0 || x >= w || y >= h ? 1e6 : d[y * w + x] + v;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (d[i]) d[i] = Math.min(d[i], g(x - 1, y, 1), g(x, y - 1, 1), g(x - 1, y - 1, q), g(x + 1, y - 1, q)); }
+  for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) { const i = y * w + x; if (d[i]) d[i] = Math.min(d[i], g(x + 1, y, 1), g(x, y + 1, 1), g(x + 1, y + 1, q), g(x - 1, y + 1, q)); }
+  const top = Math.max(w, h) / 2, ridge = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (!d[i]) continue; d[i] = Math.min(d[i], top); let m = true; for (const [a, b] of [[1, 0], [0, 1], [1, 1], [1, -1]]) { const p = g(x - a, y - b, 0), r = g(x + a, y + b, 0); if ((p < 1e6 && p > d[i] + .9 * Math.hypot(a, b)) || (r < 1e6 && r > d[i] + .9 * Math.hypot(a, b))) m = false; } if (m) ridge.push(i); }
+  for (const i of ridge) { const r = d[i], X = i % w, Y = (i / w) | 0; for (let y = Math.max(0, Math.ceil(Y - r)); y <= Math.min(h - 1, Y + r); y++) { const s = Math.sqrt(r * r - (y - Y) ** 2), b = Math.min(w - 1, Math.floor(X + s)); for (let k = y * w + Math.max(0, Math.ceil(X - s)); k <= y * w + b; k++) if (o[k] < r) o[k] = r; } }
+  for (let i = 0; i < n; i++) o[i] = mask[i] ? Math.max(o[i], d[i]) : 0; return o;
+}
+
+/** 0 = arto (tondo), 1 = tronco (piu' piatto), sfumato alle spalle. perCm: celle per centimetro. */
+export function trunkness(thick, mask, w, h, perCm) {
+  const t = thick.map(v => { const c = Math.min(1, Math.max(0, (2 * v / perCm - 15) / 9)); return c * c * (3 - 2 * c); }), r = Math.max(1, Math.round(perCm * 1.5));
+  const m = Float32Array.from(mask, v => v ? 1 : 0), a = blur(t, w, h, r, 2), b = blur(m, w, h, r, 2); return a.map((v, i) => m[i] ? v / Math.max(b[i], 1e-3) : 0);
 }

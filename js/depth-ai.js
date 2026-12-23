@@ -7,7 +7,7 @@ function start() {
 }
 /** Ritorna { d, w, h }: d piu' grande = piu' vicino all'obiettivo (senza unita' di misura). */
 export function aiDepth(cv, progress) {
-  if (!worker) start(); const k = 518 / Math.max(cv.width, cv.height), w = Math.max(14, Math.round(cv.width * k / 14) * 14), h = Math.max(14, Math.round(cv.height * k / 14) * 14), c = document.createElement('canvas'); c.width = w; c.height = h;
+  if (!worker) start(); const k = Math.min(Math.sqrt(518 * 392 / (cv.width * cv.height)), 1036 / Math.max(cv.width, cv.height)), w = Math.max(14, Math.round(cv.width * k / 14) * 14), h = Math.max(14, Math.round(cv.height * k / 14) * 14), c = document.createElement('canvas'); c.width = w; c.height = h;
   const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(cv, 0, 0, w, h); const px = x.getImageData(0, 0, w, h).data, id = ++seq;
   return new Promise((ok, no) => { wait.set(id, { ok, no, progress }); worker.postMessage({ id, px, w, h }, [px.buffer]); });
 }

@@ -73,7 +73,7 @@ void main(){
   if(s.z>0.){
     vec2 q=s.xy/uXf.z, w=fwidth(q);
     if(uGridOn>0.){ vec2 d=abs(fract(q+.5)-.5)/max(w,1e-5); float l=1.-smoothstep(.4,1.3,min(d.x,d.y)); vec2 e=abs(q)/max(w,1e-5); float ax=1.-smoothstep(.8,1.8,min(e.x,e.y));
-      float vis=1.-smoothstep(.25,.6,max(w.x,w.y)); c=mix(c,vec3(1.),l*.55*vis*m); c=mix(c,vec3(.36,.24,.95),ax*m); }
+      float vis=1.-smoothstep(.25,.6,max(w.x,w.y)); float R=max(uSize.x,uSize.y); vis*=1.-smoothstep(R*.8+2.,R+4.,length(q)); m*=1.-smoothstep(R*.8+2.,R+4.,length(q)); c=mix(c,vec3(1.),l*.55*vis*m); c=mix(c,vec3(.36,.24,.95),ax*m); }
     if(uBox>0.){ vec2 t=toTat(s.xy), f=max(fwidth(t),1e-5), d=min(abs(t),abs(1.-t))/f; vec2 z=min(1.5*f,vec2(.03)); bool in1=t.x>-z.x&&t.x<1.+z.x&&t.y>-z.y&&t.y<1.+z.y;
       if(in1){ float l=1.-smoothstep(.5,1.5,min(d.x,d.y)); vec2 u=t*uSize; float along=d.x<d.y?u.y:u.x; float dash=step(.5,fract(along/max(uSize.x,uSize.y)*22.)); c=mix(c,mix(vec3(1.),vec3(.36,.24,.95),dash),l*.95*m); } }
   }

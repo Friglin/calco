@@ -88,3 +88,10 @@ test('tatuaggio trascinato sul fianco della schiena: non ruota e scorre insieme 
     const a = Math.atan2(s, c) * 180 / Math.PI; assert.ok(Math.abs(a) < 4, `centro ${ax}: ruota di ${a.toFixed(1)} gradi`); if (was !== null) assert.ok(Math.abs(a - was) < 1.5, `scatto a ${ax}`); was = a;
   }
 });
+
+test('schiena con braccia aperte: il braccio e\' un arto tondo, il busto no', async () => {
+  const { thickness, trunkness } = await import('../js/geometry.js'), w = 500, h = 200, m = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (Math.abs(x - 250) < 45 || Math.abs(y - 60) < 13) m[y * w + x] = 1;
+  const t = thickness(m, w, h), k = trunkness(t, m, w, h, 90 / 40), at = (a, x, y) => a[y * w + x];
+  assert.ok(Math.abs(at(t, 60, 60) - 13) < 2 && Math.abs(at(t, 250, 150) - 45) < 3, `${at(t, 60, 60)} ${at(t, 250, 150)}`); assert.ok(at(k, 60, 60) < .05 && at(k, 440, 60) < .05); assert.ok(at(k, 250, 150) > .95);
+});

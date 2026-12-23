@@ -25,7 +25,7 @@ const fit = (im, m) => { const k = Math.min(1, m / Math.max(im.naturalWidth || i
 async function setPhoto(im, ai) {
   const full = fit(im, Math.min(R.max, 4096)), work = Math.max(full.width, full.height) <= WORK ? full : fit(full, WORK), sg = fit(work, SEG), w = sg.width, h = sg.height;
   R.setPhoto(full, work);
-  const lab = G.toLab(sg.getContext('2d').getImageData(0, 0, w, h).data, w * h), k = Math.min(1, GRID / Math.max(w, h));
+  const lab = G.toLab(sg.getContext('2d').getImageData(0, 0, w, h).data, w * h), k = Math.min(1, Math.sqrt(GRID * GRID * .75 / (w * h))); // stessa quantita' di celle per foto quadrate e panoramiche
   ph = { W: work.width, H: work.height, w, h, lab, px: sg.getContext('2d').getImageData(0, 0, w, h).data, sg, even: G.evenChroma(lab, w, h) };
   g.grid = [Math.round(w * k), Math.round(h * k)]; S.cm = null; $('ruler').setAttribute('hidden', ''); $('cal').hidden = true;
   ph.mask = colorScan(); ph.how = 'Pelle riconosciuta dal colore.'; volume(); fitView(); if (ai) { const d = depthScan(); await aiScan(); await d; }
@@ -50,21 +50,24 @@ function volume() { // maschera -> volume
   const [w, h] = g.grid; ph.soft = G.blur(ph.mask, ph.w, ph.h, 1, 2); R.setMask(ph.soft, ph.w, ph.h);
   ph.gm = G.resample(ph.mask, ph.w, ph.h, w, h).map(v => v > .5 ? 1 : 0);
   ph.split = !!ph.D && S.ai > 0; ph.parts = ph.split ? G.splitParts(ph.gm, ph.D, w, h) : Int32Array.from(ph.gm);
-  ph.base = G.inflate(ph.gm, w, h, ph.split ? ph.parts : null, ph.D); ph.rel = G.relief(G.resample(ph.lab.L, ph.w, ph.h, w, h), ph.gm, w, h);
+  ph.base = G.inflate(ph.gm, w, h, ph.split ? ph.parts : null, ph.D); ph.rel = null;
   let c = 0, s = [0, 0, 0]; for (let i = 0; i < ph.mask.length; i += 3) if (ph.mask[i]) { c++; for (let j = 0; j < 3; j++) s[j] += Math.pow(ph.px[i * 4 + j] / 255, 2.2); }
-  g.skin = s.map(v => Math.max(.01, v / Math.max(c, 1))); ph.r = ph.base.reduce((a, b) => Math.max(a, b), 0);
+  g.skin = s.map(v => Math.max(.01, v / Math.max(c, 1))); ph.thick = G.thickness(ph.gm, w, h); ph.r = Math.max(4, ph.thick.reduce((a, b) => Math.max(a, b), 0)); ph.rel = G.relief(G.resample(ph.lab.L, ph.w, ph.h, w, h), ph.gm, w, h, ph.r);
   if (c < 60) hint('Non riconosco la pelle: premi "Correggi zona di pelle" e toccala con la bacchetta.', true);
   surface();
 }
 function surface() {
-  const round = ph.base.map(v => v * S.depth), f = ph.split ? G.shapeFromDepth(round, ph.D, ph.parts, ...g.grid, S.ai) : { H: round, offset: new Float32Array(ph.parts.reduce((a, b) => Math.max(a, b), 0) + 1), parts: [] }, rel = S.rel * (1 - .5 * (ph.split ? S.ai : 0));
+  g.perCm = S.cm ? S.cm * g.grid[0] / ph.W : ph.r * 2 / PARTS[S.part][1];
+  // schiena, petto, addome, fianco: le braccia nella stessa foto restano tonde, riconosciute dalla larghezza
+  const P = PARTS[S.part], trunk = P[1] >= 24 ? G.trunkness(ph.thick, ph.gm, ...g.grid, g.perCm) : null, limb = Math.min(1.5, S.depth / P[2]), mix = (a, b, i) => trunk ? a + (b - a) * trunk[i] : b; ph.trunk = trunk;
+  const round = ph.base.map((v, i) => v * mix(limb, S.depth, i)), amount = Float32Array.from(ph.base, (_, i) => mix(Math.min(.2, S.ai), S.ai, i)), f = ph.split ? G.shapeFromDepth(round, ph.D, ph.parts, ...g.grid, amount, ph.r) : { H: round, offset: new Float32Array(ph.parts.reduce((a, b) => Math.max(a, b), 0) + 1), parts: [] }, rel = S.rel * (1 - .5 * (ph.split ? S.ai : 0));
   ph.fit = f.parts; ph.vol = f.H.map((v, i) => ph.gm[i] ? Math.max(.01, v + ph.rel[i] * rel) : 0);
   R.setMesh(G.blur(ph.vol.map(v => v * v), ...g.grid, 1, 3).map((v, i) => (v > .02 ? Math.sqrt(v) : 0) + f.offset[ph.parts[i]]), ...g.grid, ph.parts, f.offset);
   { const [w, h] = g.grid, W = Math.round(w / 2), H = Math.round(h / 2); ph.lo = { grid: [W, H], m: new Int32Array(W * H), v: new Float32Array(W * H) }; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = Math.min(h - 1, y * 2) * w + Math.min(w - 1, x * 2), o = y * W + x; ph.lo.m[o] = ph.parts[i]; ph.lo.v[o] = ph.vol[i] / 2; } }
-  g.perCm = S.cm ? S.cm * g.grid[0] / ph.W : Math.max(ph.r, 4) * 2 / PARTS[S.part][1]; S.layers.forEach(l => l.uvT && keepOnSkin(l)); S.layers.forEach(l => (l.dirty = true)); ui(); draw();
+  S.layers.forEach(l => l.uvT && keepOnSkin(l)); S.layers.forEach(l => (l.dirty = true)); ui(); draw();
 }
 const onSkin = (x, y) => { const [w, h] = g.grid, X = Math.floor(x * w), Y = Math.floor(y * h); return X >= 0 && Y >= 0 && X < w && Y < h && ph.gm[Y * w + X] > 0; };
-function center() { const [w, h] = g.grid; let b = -1, k = 0; for (let i = 0; i < ph.base.length; i++) { const x = i % w / w - .5, y = ((i / w) | 0) / h - .5, v = ph.base[i] / (ph.r || 1) - 1.6 * (x * x + y * y); if (ph.gm[i] && v > b) { b = v; k = i; } } return [(k % w + .5) / w, (((k / w) | 0) + .5) / h]; }
+function center() { const [w, h] = g.grid; let b = -1, k = 0; for (let i = 0; i < ph.base.length; i++) { const x = i % w / w - .5, y = ((i / w) | 0) / h - .5, v = ph.thick[i] / ph.r * .5 + ph.base[i] / ph.r * .5 - 1.6 * (x * x + y * y); if (ph.gm[i] && v > b) { b = v; k = i; } } return [(k % w + .5) / w, (((k / w) | 0) + .5) / h]; }
 function keepOnSkin(l) { if (!onSkin(l.x, l.y)) [l.x, l.y] = center(); }
 let peek = 0, peekT = 0; const gridOn = () => S.grid || peek; // la griglia appare da sola mentre si regola la forma
 const showForm = () => { peek = 1; clearTimeout(peekT); peekT = setTimeout(() => { peek = 0; draw(); }, 2500); if (!sel()) hint('Aggiungi un tatuaggio per vedere la curvatura sulla pelle.'); };
