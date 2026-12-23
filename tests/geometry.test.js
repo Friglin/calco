@@ -54,3 +54,11 @@ test('segmentazione: separa pelle ombreggiata dallo sfondo', () => {
   let inter = 0, uni = 0; for (let i = 0; i < m.length; i++) { inter += m[i] & g[i]; uni += m[i] | g[i]; }
   assert.ok(inter / uni > .95, `IoU ${inter / uni}`);
 });
+
+test('bacchetta: un tocco aggiunge la pelle mancante e non lo sfondo; un tocco la toglie', async () => {
+  const { wand, evenChroma } = await import('../js/geometry.js'); const m = strip(0), px = new Uint8Array(W * H * 4);
+  for (let i = 0; i < m.length; i++) { const s = .7 + .3 * ((i % W) / W); px.set([...(m[i] ? [205 * s, 155 * s, 128 * s] : [70, 95, 98]), 255], i * 4); }
+  const ev = evenChroma(toLab(px, W * H), W, H), part = m.map((v, i) => v && i < W * 100 ? 1 : 0), g = wand(ev, part, W, H, 130, 200, 40, true);
+  let bad = 0; for (let i = 0; i < m.length; i++) bad += g[i] !== m[i]; assert.ok(bad / m.length < .03, `errati ${bad}`);
+  const z = wand(ev, m, W, H, 130, 130, 40, false); assert.ok(z.reduce((a, b) => a + b, 0) < m.reduce((a, b) => a + b, 0) * .06);
+});

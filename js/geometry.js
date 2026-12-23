@@ -52,9 +52,7 @@ export function autoSeed(lab, w, h) {
 /** Isola la pelle a partire da un punto, imparando il colore di quel cliente. Ritorna 0/1 per pixel. */
 export function segment(lab, w, h, sx, sy, tol = 1) {
   const n = w * h, r0 = Math.max(3, Math.round(Math.min(w, h) * .03));
-  const L = blur(lab.L, w, h, 1, 1), A = blur(lab.A, w, h, 2, 1), B = blur(lab.B, w, h, 2, 1);
-  // In ombra la tinta si spegne insieme alla luminosita': la riporto alla stessa luce.
-  for (let i = 0; i < n; i++) { const k = 76 / (Math.max(L[i], 8) + 16); A[i] *= k; B[i] *= k; }
+  const { L, A, B } = evenChroma(lab, w, h);
   let mask = new Uint8Array(n);
   for (let y = Math.max(0, sy - r0); y <= Math.min(h - 1, sy + r0); y++)
     for (let x = Math.max(0, sx - r0); x <= Math.min(w - 1, sx + r0); x++) mask[y * w + x] = 1;
@@ -234,4 +232,52 @@ export function extend(uv, w, h, steps = 3) {
     for (let k = 0; k < add.length; k += 3) { uv[add[k] * 2] = add[k + 1]; uv[add[k] * 2 + 1] = add[k + 2]; }
   }
   return uv;
+}
+
+/** Filtro guidato: aggancia una maschera morbida ai bordi veri della foto. */
+export function guided(guide, p, w, h, r, eps) {
+  const n = w * h, mul = (a, b) => { const o = new Float32Array(n); for (let i = 0; i < n; i++) o[i] = a[i] * b[i]; return o; }, f = a => blur(a, w, h, r, 1);
+  const mi = f(guide), mp = f(p), ii = f(mul(guide, guide)), ip = f(mul(guide, p)), a = new Float32Array(n), b = new Float32Array(n);
+  for (let i = 0; i < n; i++) { a[i] = (ip[i] - mi[i] * mp[i]) / (ii[i] - mi[i] * mi[i] + eps); b[i] = mp[i] - a[i] * mi[i]; }
+  const ma = f(a), mb = f(b), o = new Float32Array(n); for (let i = 0; i < n; i++) o[i] = ma[i] * guide[i] + mb[i]; return o;
+}
+
+/** Tinta riportata alla stessa luce, cosi' ombra e sole sullo stesso braccio si somigliano. */
+export function evenChroma(lab, w, h) {
+  const L = blur(lab.L, w, h, 1, 1), A = blur(lab.A, w, h, 2, 1), B = blur(lab.B, w, h, 2, 1);
+  for (let i = 0; i < L.length; i++) { const k = 76 / (Math.max(L[i], 8) + 16); A[i] *= k; B[i] *= k; }
+  return { L, A, B };
+}
+
+/**
+ * Unisce la rete neurale (probabilita' di sfondo, capelli, pelle) con il colore.
+ * La rete a volte prende la pelle nuda per vestiti: li' decide il colore di quel cliente.
+ * Ritorna null se la rete non ha visto abbastanza pelle.
+ */
+export function fuse(lab, even, w, h, ai) {
+  const n = w * h, skin = guided(lab.L.map(v => v / 100), ai.skin, w, h, Math.max(3, Math.round(Math.max(w, h) / 170)), 4e-4), m = new Uint8Array(n), { L, A, B } = even;
+  let c = 0, s = [0, 0, 0], q = [0, 0, 0];
+  for (let i = 0; i < n; i++) if (skin[i] > .5) { m[i] = 1; if (ai.skin[i] > .9) { c++; [L[i], A[i], B[i]].forEach((v, k) => { s[k] += v; q[k] += v * v; }); } }
+  if (c < n * .012) return null;
+  const mu = s.map(v => v / c), sd = q.map((v, k) => Math.max([9, 3, 3.5][k], Math.min([18, 6, 7][k], Math.sqrt(Math.max(0, v / c - mu[k] ** 2)))));
+  // cresce dalla pelle certa verso le zone dubbie dello stesso colore
+  const st = []; for (let i = 0; i < n; i++) if (m[i]) st.push(i);
+  while (st.length) { const i = st.pop(), x = i % w; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) { if (j < 0 || j >= n || m[j] || ai.bg[j] > .5 || ai.hair[j] > .4) continue; if (((L[j] - mu[0]) / sd[0]) ** 2 * .5 + ((A[j] - mu[1]) / sd[1]) ** 2 + ((B[j] - mu[2]) / sd[2]) ** 2 < 5) { m[j] = 1; st.push(j); } } }
+  return cleanMask(m, w, h);
+}
+
+/**
+ * Bacchetta magica. add = true: prende la zona simile non ancora selezionata; false: la toglie.
+ * tol 0..100. Ritorna la nuova maschera.
+ */
+export function wand(even, mask, w, h, sx, sy, tol, add) {
+  const n = w * h, { L, A, B } = even, want = add ? 0 : 1, s0 = sy * w + sx, out = Uint8Array.from(mask); if (mask[s0] !== want) return out;
+  let c = 0, l = 0, a = 0, b = 0; for (let y = Math.max(0, sy - 3); y <= Math.min(h - 1, sy + 3); y++) for (let x = Math.max(0, sx - 3); x <= Math.min(w - 1, sx + 3); x++) { const i = y * w + x; if (mask[i] === want) { c++; l += L[i]; a += A[i]; b += B[i]; } }
+  l /= c; a /= c; b /= c; const T = 3 + tol * .27, E = 2 + tol * .1, hit = new Uint8Array(n), st = [s0]; hit[s0] = 1;
+  while (st.length) { const i = st.pop(), x = i % w; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
+    if (j < 0 || j >= n || hit[j] || mask[j] !== want) continue; const d = Math.hypot((L[j] - l) * .45, A[j] - a, B[j] - b), e = Math.abs(L[j] - L[i]) * .6 + Math.abs(A[j] - A[i]) + Math.abs(B[j] - B[i]);
+    if (d < T && e < E) { hit[j] = 1; st.push(j); } } }
+  // chiude puntini e la sottile cucitura verso la zona gia' scelta
+  const f = blur(hit, w, h, 2, 2); for (let i = 0; i < n; i++) if (hit[i] || (f[i] > .3 && mask[i] === want)) out[i] = add ? 1 : 0;
+  return out;
 }

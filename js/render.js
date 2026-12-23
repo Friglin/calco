@@ -69,7 +69,7 @@ in vec2 v; out vec4 o; uniform sampler2D uImg,uMask; uniform float uGridOn,uBox,
 ${UVLIB}
 void main(){
   vec3 c=texture(uImg,v).rgb; vec3 s=skinUV(v); float m=smoothstep(.35,.75,texture(uMask,v).r);
-  if(uTint>0.) c=mix(mix(c,vec3(dot(c,vec3(.33))),.8)*.4,mix(c,vec3(.45,.33,1.),.28),m);
+  if(uTint>0.){ float r=texture(uMask,v).r, e=abs(r-.5)/max(fwidth(r),1e-4); c=mix(mix(c,vec3(dot(c,vec3(.33))),.75)*.38,c,m); c=mix(c,vec3(.62,.5,1.),(1.-smoothstep(1.,2.2,e))*step(.02,fwidth(r))); }
   if(s.z>0.){
     vec2 q=s.xy/uXf.z, w=fwidth(q);
     if(uGridOn>0.){ vec2 d=abs(fract(q+.5)-.5)/max(w,1e-5); float l=1.-smoothstep(.4,1.3,min(d.x,d.y)); vec2 e=abs(q)/max(w,1e-5); float ax=1.-smoothstep(.8,1.8,min(e.x,e.y));
