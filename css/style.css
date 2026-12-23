@@ -32,6 +32,7 @@ form{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}form
 .handle{position:absolute;left:0;top:0;width:40px;height:40px;min-height:0;margin:-20px;padding:0;background:none;touch-action:none;display:grid;place-items:center}.handle::after{content:"";width:16px;height:16px;border-radius:4px;background:#fff;border:3px solid #4a2fd0}.handle.side::after{width:12px;height:12px;border-radius:50%;background:#4a2fd0;border-color:#fff}.handle.rot{cursor:grab}.handle.rot::after{width:24px;height:24px;border-radius:50%}
 #cursor{position:absolute;left:0;top:0;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1.5px #4a2fd0,inset 0 0 0 1px #4a2fd0;pointer-events:none}#cursor.sub{box-shadow:0 0 0 1.5px #c4163a,inset 0 0 0 1px #c4163a}
 #editor{position:absolute;z-index:2;top:12px;left:12px;right:12px;background:var(--bg);color:var(--ink);border-radius:12px;padding:10px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.three{grid-template-columns:repeat(3,minmax(0,1fr))}.state{margin:0;font-size:15px}.state.ok{color:var(--v);font-weight:600}
 .two{grid-template-columns:auto auto}.two button{padding-inline:12px;white-space:nowrap}
 .opt{display:flex;align-items:center;gap:8px;font-size:15px}.opt input[type=range]{width:120px}.opt output{min-width:44px}.chk{min-height:44px;cursor:pointer}.chk input{width:20px;height:20px;accent-color:var(--v);margin:0}
 .end{display:flex;gap:8px;margin-left:auto}

@@ -23,6 +23,17 @@
 <section><h2>Cliente</h2><label class="file">Carica foto<input id="photo-file" type="file" accept="image/*"></label>
   <button id="t-mask" class="tool">Correggi zona di pelle</button><p class="note" id="how"></p>
   <label for="part">Parte del corpo</label><select id="part"></select><p class="note">La foto resta su questo dispositivo: non viene inviata a nessuno.</p></section>
+<section><h2>Misure e forma</h2>
+  <p class="state" id="scale-o"></p>
+  <button id="t-ruler" class="tool">Imposta i centimetri</button><p class="note">Traccia una linea su qualcosa di cui sai la lunghezza, come un righello sulla pelle. Così le misure del tatuaggio diventano reali.</p>
+  <form id="cal" hidden><label for="cal-cm">La linea misura</label><input id="cal-cm" type="number" min=".5" max="200" step=".1"><span>cm</span><button>Applica</button></form>
+  <p class="sub">Quanto è curva questa zona?</p><div class="seg three" id="shape" role="group" aria-label="Curvatura della zona"><button>Più piatta</button><button>Automatica</button><button>Più curva</button></div>
+  <p class="note">Il tatuaggio si stringe troppo ai lati? Scegli "Più piatta". Sembra un adesivo piatto? Scegli "Più curva".</p>
+  <details id="fine"><summary>Regolazioni fini</summary>
+    <div class="row"><label for="depth">Curvatura</label><output id="depth-o"></output></div><input id="depth" type="range" min="0" max="1.5" step=".05"><p class="note">0% è un foglio piatto, 100% è tondo come un braccio.</p>
+    <div class="row"><label for="rel">Muscoli e solchi</label><output id="rel-o"></output></div><input id="rel" type="range" min="0" max="2" step=".05"><p class="note">Quanto il disegno segue i piccoli rilievi della pelle.</p>
+    <div class="row"><label for="ai">Uso dell'AI</label><output id="ai-o"></output></div><input id="ai" type="range" min="0" max="1" step=".05"><p class="note">Alto per schiena, petto e mani. Basso per braccia e gambe distese. A 0% conta solo il contorno del corpo.</p>
+    <button id="auto" class="tool">Torna ad automatico</button></details></section>
 <section><h2>Tatuaggio</h2><div id="lib"></div><label class="file">Carica disegno<input id="tattoo-file" type="file" accept="image/*"></label>
   <div id="placed"></div></section>
 <section id="edit"><h2>Posizione e misura</h2>
@@ -36,11 +47,4 @@
   <div class="row"><label for="cut">Pulizia dello sfondo</label><output id="cut-o"></output></div><input id="cut" type="range" min="0" max=".5" step=".01"></section>
 <section><h2>Inchiostro</h2><div class="seg" id="age" role="group" aria-label="Età del tatuaggio"></div>
   <div class="row"><label for="op">Intensità</label><output id="op-o"></output></div><input id="op" type="range" min=".2" max="1" step=".01"></section>
-<section><h2>Scansione del corpo</h2>
-  <div class="row"><span>Scala</span><output id="scale-o"></output></div>
-  <button id="t-ruler" class="tool">Misura un tratto reale</button><form id="cal" hidden><label for="cal-cm">Il tratto misura</label><input id="cal-cm" type="number" min=".5" max="200" step=".1"><span>cm</span><button>Applica</button></form>
-  <div class="row"><label for="ai">Profondità AI</label><output id="ai-o"></output></div><input id="ai" type="range" min="0" max="1" step=".05">
-  <div class="row"><label for="depth">Rotondità</label><output id="depth-o"></output></div><input id="depth" type="range" min="0" max="1.5" step=".05">
-  <div class="row"><label for="rel">Rilievo dei muscoli</label><output id="rel-o"></output></div><input id="rel" type="range" min="0" max="2" step=".05">
-</section>
 </aside><script type="module" src="js/app.js"></script></body></html>
