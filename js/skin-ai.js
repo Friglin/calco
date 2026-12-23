@@ -11,6 +11,6 @@ async function load() {
 /** Probabilita' per pixel, alla risoluzione del canvas dato. */
 export async function aiSkin(cv) {
   ready ||= load().catch(e => { ready = null; throw e; }); const s = await ready, r = s.segment(cv);
-  try { const m = r.confidenceMasks.map(a => a.getAsFloat32Array()); if (m[0].length !== cv.width * cv.height) throw new Error('dimensioni inattese'); return { bg: Float32Array.from(m[0]), hair: Float32Array.from(m[1]), skin: m[2].map((v, i) => v + m[3][i]) }; }
+  try { const m = r.confidenceMasks.map(a => a.getAsFloat32Array()); if (m[0].length !== cv.width * cv.height) throw new Error('dimensioni inattese'); return { bg: Float32Array.from(m[0]), hair: Float32Array.from(m[1]), face: Float32Array.from(m[3]), skin: m[2].map((v, i) => v + m[3][i]) }; }
   finally { r.close(); }
 }

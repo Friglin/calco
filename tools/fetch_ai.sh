@@ -9,3 +9,4 @@ curl -sfL https://registry.npmjs.org/onnxruntime-web/-/onnxruntime-web-1.23.0.tg
 cp "$T/package/dist/ort.wasm.min.mjs" "$T/package/dist/ort-wasm-simd-threaded.mjs" "$T/package/dist/ort-wasm-simd-threaded.wasm" vendor/
 curl -sfL -o vendor/depth-model.wasm https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model_quantized.onnx
 rm -r "$T"; ls -l vendor
+python3 -I tools/fetch_parts.py # parti del corpo (15 MB)

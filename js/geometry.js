@@ -362,23 +362,106 @@ export function tattooMap(H, mask, w, h, ax, ay, maxR, size) {
   for (let i = 0; i < uv.length; i += 2) { uv[i] -= o[0]; uv[i + 1] -= o[1]; } return uv;
 }
 
+/** Distanza di ogni cella dal contorno della pelle. I bordi della foto non contano come contorno. */
+export function edgeDistance(mask, w, h) {
+  const n = w * h, d = new Float32Array(n), q = Math.SQRT2; for (let i = 0; i < n; i++) d[i] = mask[i] ? 1e6 : 0;
+  const g = (x, y, v) => x < 0 || y < 0 || x >= w || y >= h ? 1e6 : d[y * w + x] + v;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (d[i]) d[i] = Math.min(d[i], g(x - 1, y, 1), g(x, y - 1, 1), g(x - 1, y - 1, q), g(x + 1, y - 1, q)); }
+  for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) { const i = y * w + x; if (d[i]) d[i] = Math.min(d[i], g(x + 1, y, 1), g(x, y + 1, 1), g(x + 1, y + 1, q), g(x - 1, y + 1, q)); }
+  return d;
+}
+
 /**
  * Spessore locale: per ogni punto, il raggio del cerchio piu' grande contenuto nella pelle che lo copre.
  * Distingue da solo un braccio dal tronco nella stessa foto. I bordi della foto non contano come contorno.
  */
 export function thickness(mask, w, h) {
-  const n = w * h, d = new Float32Array(n), q = Math.SQRT2, o = new Float32Array(n); for (let i = 0; i < n; i++) d[i] = mask[i] ? 1e6 : 0;
-  const g = (x, y, v) => x < 0 || y < 0 || x >= w || y >= h ? 1e6 : d[y * w + x] + v;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (d[i]) d[i] = Math.min(d[i], g(x - 1, y, 1), g(x, y - 1, 1), g(x - 1, y - 1, q), g(x + 1, y - 1, q)); }
-  for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) { const i = y * w + x; if (d[i]) d[i] = Math.min(d[i], g(x + 1, y, 1), g(x, y + 1, 1), g(x + 1, y + 1, q), g(x - 1, y + 1, q)); }
+  const n = w * h, q = Math.SQRT2, o = new Float32Array(n), d = edgeDistance(mask, w, h), g = (x, y, v) => x < 0 || y < 0 || x >= w || y >= h ? 1e6 : d[y * w + x] + v;
   const top = Math.max(w, h) / 2, ridge = [];
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (!d[i]) continue; d[i] = Math.min(d[i], top); let m = true; for (const [a, b] of [[1, 0], [0, 1], [1, 1], [1, -1]]) { const p = g(x - a, y - b, 0), r = g(x + a, y + b, 0); if ((p < 1e6 && p > d[i] + .9 * Math.hypot(a, b)) || (r < 1e6 && r > d[i] + .9 * Math.hypot(a, b))) m = false; } if (m) ridge.push(i); }
   for (const i of ridge) { const r = d[i], X = i % w, Y = (i / w) | 0; for (let y = Math.max(0, Math.ceil(Y - r)); y <= Math.min(h - 1, Y + r); y++) { const s = Math.sqrt(r * r - (y - Y) ** 2), b = Math.min(w - 1, Math.floor(X + s)); for (let k = y * w + Math.max(0, Math.ceil(X - s)); k <= y * w + b; k++) if (o[k] < r) o[k] = r; } }
   for (let i = 0; i < n; i++) o[i] = mask[i] ? Math.max(o[i], d[i]) : 0; return o;
 }
 
-/** 0 = arto (tondo), 1 = tronco (piu' piatto), sfumato alle spalle. perCm: celle per centimetro. */
-export function trunkness(thick, mask, w, h, perCm) {
-  const t = thick.map(v => { const c = Math.min(1, Math.max(0, (2 * v / perCm - 15) / 9)); return c * c * (3 - 2 * c); }), r = Math.max(1, Math.round(perCm * 1.5));
-  const m = Float32Array.from(mask, v => v ? 1 : 0), a = blur(t, w, h, r, 2), b = blur(m, w, h, r, 2); return a.map((v, i) => m[i] ? v / Math.max(b[i], 1e-3) : 0);
+/**
+ * Limita i solchi del volume a una profondita' credibile (cm), lontano dal contorno. Le ombre della spina
+ * fanno sembrare la schiena spaccata in due: un solco vero e' largo qualche centimetro e poco profondo.
+ */
+export function softenDetail(H, mask, w, h, perCm, max = .3) {
+  const m = Float32Array.from(mask, v => v ? 1 : 0), hm = H.map((v, i) => v * m[i]), f = r => { const a = blur(hm, w, h, r, 3), b = blur(m, w, h, r, 3); return a.map((v, i) => v / Math.max(b[i], 1e-3)); };
+  const low = f(Math.max(2, Math.round(perCm * 2.2))), fine = f(Math.max(1, Math.round(perCm * .5))), e = edgeDistance(mask, w, h), L = max * perCm;
+  return H.map((v, i) => { if (!m[i]) return v; let t = Math.min(1, Math.max(0, (e[i] / perCm - 2.5) / 4)); t = t * t * (3 - 2 * t); return v + t * (low[i] + L * Math.tanh((fine[i] - low[i]) / L) - v); });
+}
+
+/* ---------- parti del corpo ---------- */
+export const KINDS = ['testa', 'braccio', 'avambraccio', 'mano', 'schiena', 'coscia', 'polpaccio', 'piede', 'collo', 'spalla', 'petto', 'addome', 'fianco']; // le prime 8 seguono l'ordine della rete
+const K = Object.fromEntries(KINDS.map((k, i) => [k, i]));
+
+/** Zone contigue della mappa kind: at = numero di zona per cella (da 1), list = { id, k, area, x, y, near }. */
+export function zones(kind, mask, w, h) {
+  const n = w * h, at = new Int32Array(n), list = [], st = new Int32Array(n);
+  for (let s = 0; s < n; s++) {
+    if (!mask[s] || at[s]) continue; const id = list.length + 1, z = { id, k: kind[s], area: 0, x: 0, y: 0, near: new Map() }; let t = 0; st[t++] = s; at[s] = id;
+    while (t) { const i = st[--t], x = i % w; z.area++; z.x += x; z.y += (i / w) | 0; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < n && mask[j] && !at[j] && kind[j] === z.k) { at[j] = id; st[t++] = j; } }
+    z.x /= z.area; z.y /= z.area; list.push(z);
+  }
+  const link = (i, j) => { const a = at[i], b = at[j]; if (a && b && a !== b) { const p = list[a - 1].near, q = list[b - 1].near; p.set(b, (p.get(b) || 0) + 1); q.set(a, (q.get(a) || 0) + 1); } };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (x < w - 1) link(i, i + 1); if (y < h - 1) link(i, i + w); }
+  return { at, list };
+}
+
+/**
+ * Unisce il voto della rete (P: 8 mappe) con la forma del corpo. thick: spessore locale; face: pelle del viso (0-1) o null.
+ * Ritorna { kind, sure }: tipo di parte per cella e quanto il risultato e' coerente (0-1).
+ */
+export function bodyParts(P, mask, thick, w, h, face = null) {
+  const n = w * h, m = Float32Array.from(mask, v => v ? 1 : 0), kind = new Uint8Array(n), top = thick.reduce((a, b) => Math.max(a, b), 1), r = Math.max(1, Math.round(top * .08)), b = blur(m, w, h, r, 2);
+  const Q = P.map(p => { const f = blur(p.map((v, i) => v * m[i]), w, h, r, 2); return f.map((v, i) => v / Math.max(b[i], 1e-3)); });
+  let agree = 0, all = 0; for (let i = 0; i < n; i++) if (m[i]) { let k = 0; for (let c = 1; c < 8; c++) if (Q[c][i] > Q[k][i]) k = c; kind[i] = k; all++; } const raw = kind.slice();
+  // macchie piccole rispetto allo spessore del corpo in quel punto: errori della rete, passano alla zona vicina
+  const tidy = () => { for (let turn = 0; turn < 12; turn++) { const { at, list } = zones(kind, mask, w, h), big = new Float32Array(list.length + 1); for (let i = 0; i < n; i++) if (at[i]) big[at[i]] += thick[i] / list[at[i] - 1].area; // spessore medio
+    const bad = list.filter(z => z.near.size && z.k !== K.spalla && z.k !== K.collo && z.area < 2 * big[z.id] ** 2).sort((p, q) => p.area / big[p.id] ** 2 - q.area / big[q.id] ** 2)[0]; if (!bad) return; const to = [...bad.near].sort((p, q) => q[1] - p[1])[0][0], k = list[to - 1].k; for (let i = 0; i < n; i++) if (at[i] === bad.id) kind[i] = k; } };
+  tidy(); const recolor = (at, id, k) => { for (let i = 0; i < n; i++) if (at[i] === id) kind[i] = k; };
+  { const { at, list } = zones(kind, mask, w, h), next = (z, ...k) => [...z.near.keys()].some(j => k.includes(list[j - 1].k)); // un piede attaccato alla mano e' un pollice
+    for (const z of list) { if (z.k === K.piede && next(z, K.mano, K.avambraccio)) recolor(at, z.id, K.mano); if (z.k === K.testa) { let f = 0; if (face) for (let i = 0; i < n; i++) if (at[i] === z.id && face[i] > .5) f++; if (f < z.area * .15) recolor(at, z.id, next(z, K.schiena) ? K.collo : K.testa); } } }
+  // vicinanze impossibili: un avambraccio sulla gamba e' gamba, dita larghe come la mano non sono busto
+  for (let turn = 0; turn < 3; turn++) { const { at, list } = zones(kind, mask, w, h), near = (z, ...k) => [...z.near.keys()].map(j => list[j - 1]).filter(q => k.includes(q.k)), T = new Float64Array(list.length + 1); for (let i = 0; i < n; i++) if (at[i]) T[at[i]] += thick[i] / list[at[i] - 1].area;
+    const z = list.find(q => (q.k === K.avambraccio && near(q, K.coscia, K.polpaccio).length && !near(q, K.braccio).length) || (q.k === K.mano && near(q, K.polpaccio).length && !near(q, K.avambraccio, K.braccio).length) || (q.k === K.schiena && near(q, K.mano).some(o => T[q.id] < 1.3 * T[o.id]))); if (!z) break; recolor(at, z.id, z.k === K.avambraccio ? K.polpaccio : z.k === K.mano ? K.piede : K.mano); }
+  // un ritaglio di busto grande come un dito e' un errore della rete
+  { const { at, list } = zones(kind, mask, w, h), t = list.filter(z => z.k === K.schiena); if (t.reduce((a, z) => a + z.area, 0) < .08 * all) for (const z of t) if (z.near.size) recolor(at, z.id, list[[...z.near].sort((p, q) => q[1] - p[1])[0][0] - 1].k); }
+  // un primo piano di una gamba o di un braccio inganna la rete: il busto non tocca polpacci, mani o piedi
+  let odd = false; { const { at, list } = zones(kind, mask, w, h), t = list.filter(z => z.k === K.schiena); odd = t.length > 0 && !list.some(z => [K.braccio, K.collo, K.testa].includes(z.k)) && t.some(z => [...z.near.keys()].some(j => [K.polpaccio, K.mano, K.piede].includes(list[j - 1].k)));
+    if (odd) { const sum = [K.braccio, K.avambraccio, K.coscia, K.polpaccio].map(k => [Q[k].reduce((a, v, i) => a + (m[i] ? v : 0), 0), k]).sort((a, b) => b[0] - a[0]); for (const z of list) if (![K.mano, K.piede].includes(z.k)) recolor(at, z.id, sum[0][1]); } else if (list.length === 1 && t.length) odd = true; }
+  for (let i = 0; i < n; i++) if (m[i] && (kind[i] === raw[i] || (kind[i] === K.collo && (raw[i] === K.testa || raw[i] === K.schiena)))) agree++;
+  // il busto stretto e' collo oppure attacco del braccio
+  const wide = thick.reduce((a, v, i) => kind[i] === K.schiena && m[i] && v > a ? v : a, 0), arm = [];
+  if (wide) {
+    const slim = kind.map((k, i) => m[i] ? k === K.schiena && thick[i] < .55 * wide ? 1 : k === K.schiena ? 2 : k === K.collo || k === K.testa ? 3 : k === K.braccio ? 4 : 5 : 0), { at, list } = zones(slim, mask, w, h);
+    const has = (z, k) => [...z.near.keys()].some(j => list[j - 1].k === k), rim = new Set(); for (let i = 0; i < n; i++) if (at[i] && (i < w || i >= n - w || i % w === 0 || i % w === w - 1)) rim.add(at[i]);
+    if (list.some(z => z.k === 2)) for (const z of list) if (z.k === 1) { const b = list.filter(q => q.k === 2).sort((p, q) => q.area - p.area)[0], up = b.y - z.y > Math.abs(b.x - z.x), side = Math.abs(b.x - z.x) > Math.abs(b.y - z.y); if (has(z, 4) || (side && rim.has(z.id) && z.area > .15 * wide ** 2)) recolor(at, z.id, K.braccio); else if (up && (has(z, 3) || (rim.has(z.id) && z.area > .06 * wide ** 2))) recolor(at, z.id, K.collo); }
+    // collo tagliato dalla foto: le righe in cima al busto ancora strette
+    { const B = zones(kind, mask, w, h), b = B.list.filter(z => z.k === K.schiena).sort((p, q) => q.area - p.area)[0]; if (b) for (let y = 0, on = false; y < h; y++) { let run = 0, s = 0, wd = 0, c = 0; for (let x = 0; x <= w; x++) { if (x < w && B.at[y * w + x] === b.id) { if (!run++) s = x; } else { if (run > wd) { wd = run; c = s; } run = 0; } } if (!wd) { if (on) break; continue; } on = true; if (wd > .95 * wide || Math.abs(c + wd / 2 - b.x) > .5 * wide) break; for (let x = c; x < c + wd; x++) kind[y * w + x] = K.collo; } }
+    // avambraccio attaccato al busto: la meta' piu' vicina e' il braccio
+    { const B = zones(kind, mask, w, h); for (const z of B.list) { if (z.k !== K.avambraccio) continue; const q = [...z.near.keys()].map(j => B.list[j - 1]); if (!q.some(o => o.k === K.schiena) || q.some(o => o.k === K.braccio && o.area > .35 * z.area)) continue;
+      const D = new Int32Array(n).fill(-1); let f = [], far = 0; for (let i = 0; i < n; i++) if (B.at[i] === z.id && [i - 1, i + 1, i - w, i + w].some(j => m[j] && kind[j] === K.schiena)) { D[i] = 0; f.push(i); } while (f.length) { const g = []; for (const i of f) for (const j of [i - 1, i + 1, i - w, i + w]) if (B.at[j] === z.id && D[j] < 0) { D[j] = D[i] + 1; far = Math.max(far, D[j]); g.push(j); } f = g; }
+      const cut = q.some(o => o.k === K.mano) ? .52 : .7; for (let i = 0; i < n; i++) if (D[i] >= 0 && D[i] < far * cut) kind[i] = K.braccio; } }
+    // spalla: attorno al punto in cui il braccio entra nel busto
+    tidy(); const J = zones(kind, mask, w, h); for (const z of J.list) { if (z.k !== K.braccio) continue; let x = 0, y = 0, c = 0; const t = []; for (let i = 0; i < n; i++) if (J.at[i] === z.id) { t.push(thick[i]); for (const j of [i - 1, i + 1, i - w, i + w]) if (m[j] && kind[j] === K.schiena) { x += i % w; y += (i / w) | 0; c++; } } if (c) { t.sort((p, q) => p - q); arm.push([x / c, y / c, 1.25 * t[t.length >> 1]]); } }
+    for (let i = 0; i < n; i++) if (m[i] && (kind[i] === K.schiena || kind[i] === K.braccio)) for (const [x, y, R] of arm) if (Math.hypot(i % w - x, ((i / w) | 0) - y) < R) kind[i] = K.spalla;
+    tidy();
+  }
+  return { kind, sure: all ? odd ? Math.min(.4, agree / all) : agree / all : 0 };
+}
+
+/** Il busto e' visto davanti: petto in alto, addome in basso se se ne vede abbastanza. */
+export function frontView(kind, mask, w, h) {
+  let a = w, b = 0, c = h, d = 0; for (let i = 0; i < kind.length; i++) if (mask[i] && kind[i] === K.schiena) { const x = i % w, y = (i / w) | 0; a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y); }
+  const cut = d - c > (b - a) * .95 ? c + (d - c) * .5 : h; return kind.map((k, i) => k === K.schiena ? ((i / w) | 0) < cut ? K.petto : K.addome : k);
+}
+export const backView = kind => kind.map(k => k === K.petto || k === K.addome ? K.schiena : k);
+
+/** Assegna un tipo alla pelle aggiunta dopo, partendo dalle celle gia' note piu' vicine. */
+export function spread(kind, known, mask, w, h) {
+  const o = kind.slice(), n = w * h, seen = Uint8Array.from(mask, (v, i) => v && known[i] ? 1 : 0); let f = []; for (let i = 0; i < n; i++) if (seen[i]) f.push(i);
+  while (f.length) { const g = []; for (const i of f) { const x = i % w; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < n && mask[j] && !seen[j]) { seen[j] = 1; o[j] = o[i]; g.push(j); } } f = g; } return o;
 }
