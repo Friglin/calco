@@ -1,4 +1,5 @@
 import * as G from './geometry.js';
+import * as A from './scan.js';
 import { Renderer } from './render.js';
 import { aiSkinFine } from './skin-ai.js';
 import { aiDepth } from './depth-ai.js';
@@ -10,9 +11,7 @@ import { initProjects } from './projects.js';
 const $ = id => document.getElementById(id), view = $('view'), stage = $('stage');
 const GRID = 384, SEG = 1024, WORK = 1800;
 const nf = (v, d = 1) => v.toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d });
-// larghezza tipica in cm, rotondita' rispetto a un cilindro, peso della profondita' AI.
-// Su arti distesi il contorno e' gia' piu' preciso dell'AI (misurato: circa 1% contro 2%); sul tronco no.
-const PARTS = { avambraccio: ['Avambraccio', 8.5, 1, .2], braccio: ['Braccio', 11, 1, .2], spalla: ['Spalla', 15, .9, .6], mano: ['Mano', 8.5, .45, .6], schiena: ['Schiena', 40, .4, .8], petto: ['Petto', 34, .5, .8], addome: ['Addome', 30, .65, .8], fianco: ['Fianco e costole', 24, .75, .7], coscia: ['Coscia', 18, 1, .2], polpaccio: ['Polpaccio', 12, 1, .2], piede: ['Piede', 9.5, .7, .6], collo: ['Collo', 11.5, 1, .7, 1], testa: ['Viso e testa', 15, .8, .85, 1.5] }; // nome, larghezza in cm, rotondita', peso dell'AI, rilievo massimo in cm
+const PARTS = A.PARTS;
 const HUE = { schiena: '#3d8bff', petto: '#3d8bff', addome: '#7a5cff', fianco: '#00a7c4', spalla: '#ff7a3d', braccio: '#ffc02e', avambraccio: '#8fd14f', mano: '#19b37d', collo: '#f05fa8', testa: '#b9a3ff', coscia: '#ffc02e', polpaccio: '#8fd14f', piede: '#19b37d' };
 const partAt = (x, y) => G.KINDS[ph.kind[Math.min(g.grid[1] - 1, Math.floor(y * g.grid[1])) * g.grid[0] + Math.min(g.grid[0] - 1, Math.floor(x * g.grid[0]))]];
 const SHAPES = [.55, 1, 1.4];
@@ -77,8 +76,7 @@ function limit(kind) {
   const good = kind.map(k => ok.includes(k) ? 1 : 0), o = good.some((v, i) => v && ph.gm[i]) ? G.spread(kind, good, ph.gm, w, h) : kind; return o.map(k => ok.includes(k) ? k : ok[0]);
 }
 function readParts() { // voto della rete + forma -> tipo di parte per cella
-  const [w, h] = g.grid, f = ph.face ? G.resample(ph.face, ph.w, ph.h, w, h) : null, r = G.bodyParts(ph.P, ph.gm, ph.thick, w, h, f, ph.split ? ph.parts : null, ph.pad); ph.sure = r.sure; ph.neck = r.neck;
-  ph.front = !!f && f.reduce((a, v, i) => a + (v > .5 && ph.gm[i] ? 1 : 0), 0) > 40 || G.lowTrunk(r.kind, ph.gm, w, h); ph.kind = ph.front ? G.frontView(r.kind, ph.gm, w, h) : r.kind; if (S.want) { ph.kind = limit(ph.kind); ph.sure = 1; } listZones();
+  Object.assign(ph, A.kinds(ph, ...g.grid)); if (S.want) { ph.kind = limit(ph.kind); ph.sure = 1; } listZones();
 }
 function listZones() { // elenco per il pannello: zone in ordine di grandezza, con il lato del cliente
   const [w, h] = g.grid, { at, list } = G.zones(ph.kind, ph.gm, w, h), tot = list.reduce((a, z) => a + z.area, 0), mid = list.filter(z => /schiena|petto|addome/.test(G.KINDS[z.k])).sort((a, b) => b.area - a.area)[0]; ph.at = at;
@@ -91,33 +89,17 @@ function fixParts() { ph.fixed = true; ph.sure = 1; listZones(); mainPart(); vol
 function volume() { // maschera -> volume
   if (!ph) return;
   const [w, h] = g.grid; ph.soft = G.blur(ph.mask, ph.w, ph.h, 1, 2); R.setMask(ph.soft, ph.w, ph.h);
-  ph.gm = G.resample(ph.mask, ph.w, ph.h, w, h).map(v => v > .5 ? 1 : 0);
-  ph.split = !!ph.D && S.ai > 0; ph.parts = ph.split ? G.splitParts(ph.gm, ph.D, w, h) : Int32Array.from(ph.gm);
-  if (ph.face && ph.split) { const f = G.resample(ph.face, ph.w, ph.h, w, h), c = new Map(); ph.parts.forEach((l, i) => { if (!l) return; const v = c.get(l) || [0, 0]; v[0]++; if (f[i] > .5) v[1]++; c.set(l, v); }); const L = [...c].filter(([, v]) => v[1] > .5 * v[0] || v[1] > 60).sort((a, b) => b[1][1] - a[1][1]); if (L.length > 1) { const join = new Set(L.slice(1).filter(([, v]) => v[1] > .5 * v[0]).map(([l]) => l)); ph.parts = ph.parts.map(l => join.has(l) ? L[0][0] : l); } } // le orecchie restano attaccate al viso
-  ph.thick = G.thickness(ph.gm, w, h); ph.r = Math.max(4, ph.thick.reduce((a, b) => Math.max(a, b), 0)); ph.pad = ph.D ? G.covered(ph.gm, ph.D, w, h, ph.r) : new Uint8Array(w * h); ph.base = G.inflate(ph.gm, w, h, ph.split ? ph.parts : null, ph.D, ph.pad); ph.rel = null;
+  A.cells(ph, w, h, S.ai); ph.rel = null;
   let c = 0, s = [0, 0, 0]; for (let i = 0; i < ph.mask.length; i += 3) if (ph.mask[i]) { c++; for (let j = 0; j < 3; j++) s[j] += Math.pow(ph.px[i * 4 + j] / 255, 2.2); }
   g.skin = s.map(v => Math.max(.01, v / Math.max(c, 1))); { const was = ph.known; ph.known = ph.gm; if (!ph.kind) { ph.kind = new Uint8Array(w * h).fill(G.KINDS.indexOf(S.part)); listZones(); } else if (was) { if (ph.P && !ph.fixed) readParts(); else { ph.kind = G.spread(ph.kind, was, ph.gm, w, h); listZones(); } mainPart(); } }
-  ph.rel = G.relief(G.resample(ph.lab.L, ph.w, ph.h, w, h), ph.gm, w, h, ph.r);
   if (c < 60) hint('Non riconosco la pelle: premi "Correggi pelle" e toccala con la bacchetta.', true);
   surface();
 }
-/** Un collo visto per intero e' un metro migliore di un busto o di un viso tagliati dalla foto. */
-const byNeck = () => ph.neck > 0 && /petto|schiena|spalla|collo|testa/.test(S.part);
-/** Larghezza in celle della zona principale. Se un vestito la copre in parte il cerchio inscritto la sottostima: si misura da profilo a profilo. */
-function bodyCells(r, me) { const [w, h] = g.grid, d = Math.max(4, r) * 2; return ph.pad.some(v => v) ? Math.min(1.7 * d, Math.max(d, G.bodyWidth(ph.gm, ph.kind.map((k, i) => ph.gm[i] && k === me ? 1 : 0), ph.pad, w, h))) : d; }
 function surface() {
   if (!ph) return;
-  const [w, h] = g.grid, P = PARTS[S.part], me = G.KINDS.indexOf(S.part); let big = 0; for (let i = 0; i < w * h; i++) if (ph.gm[i] && ph.kind[i] === me && ph.thick[i] > big) big = ph.thick[i];
-  g.perCm = S.cm ? S.cm * w / ph.W : byNeck() ? ph.neck / PARTS.collo[1] : bodyCells(big || ph.r, me) / (S.part === 'schiena' && G.lowTrunk(ph.kind, ph.gm, w, h) ? PARTS.addome[1] : P[1]);
-  // ogni zona ha la sua rotondita' e il suo peso dell'AI, sfumati ai confini; i cursori valgono per la zona piu' grande e le altre seguono
-  const m = Float32Array.from(ph.gm), b = Math.max(1, Math.round(g.perCm * 1.5)), den = G.blur(m, w, h, b, 2), field = f => { const t = G.KINDS.map(k => f(PARTS[k])), a = G.blur(m.map((v, i) => v ? t[ph.kind[i]] : 0), w, h, b, 2); return a.map((v, i) => v / Math.max(den[i], 1e-3)); };
-  // dove i vestiti nascondono i fianchi il volume dal contorno non sa fermarsi: l'altezza resta quella di un corpo largo cosi'
-  let peak = 0; for (let i = 0; i < w * h; i++) if (ph.gm[i] && ph.kind[i] === me && ph.base[i] > peak) peak = ph.base[i]; const tame = ph.pad.some(v => v) && peak ? Math.min(1, bodyCells(big || ph.r, me) / 2 / peak) : 1;
-  const bend = field(p => Math.min(1.5, S.depth * p[2] / P[2]) * (p === P ? tame : 1)), amount = field(p => Math.min(1, S.ai * p[3] / P[3]));
-  const round = ph.base.map((v, i) => v * bend[i]), f = ph.split ? G.shapeFromDepth(round, ph.D, ph.parts, ...g.grid, amount, ph.r, ph.pad, G.depthScale(ph.gm, ph.pad, ph.D, bend, ph.parts, w, h)) : { H: round, offset: new Float32Array(ph.parts.reduce((a, b) => Math.max(a, b), 0) + 1), parts: [] }, rel = S.rel * (1 - .5 * (ph.split ? S.ai : 0));
-  ph.fit = f.parts; ph.vol = G.softenDetail(f.H.map((v, i) => ph.gm[i] ? Math.max(.01, v + ph.rel[i] * rel) : 0), ph.gm, w, h, g.perCm, field(p => Math.max(.02, (p[4] || .3) * S.rel)), ph.pad).map((v, i) => ph.gm[i] ? Math.max(.01, v) : 0);
+  const [w, h] = g.grid; g.perCm = A.scaleOf(ph, w, h, S, ph.W); const { round, offset } = A.solid(ph, w, h, S, g.perCm), m = Float32Array.from(ph.gm);
   // vista 3D: il quadrato del contorno e' liscio fino al bordo, l'altezza no (sale a scalini e il profilo si sfrangia); il resto si aggiunge gia' sfumato
-  const free = G.blur(Float32Array.from(ph.pad, v => v ? 0 : 1), w, h, 2, 3), edge = G.blur(round.map(v => v * v), w, h, 2, 3), rest = Float32Array.from(ph.vol, (v, i) => ph.gm[i] ? v - round[i] + f.offset[ph.parts[i]] : 0), N = r => [G.blur(rest, w, h, r, 3), G.blur(m, w, h, r, 3)], [ra, wa] = N(1), [rb, wb] = N(3);
+  const free = G.blur(Float32Array.from(ph.pad, v => v ? 0 : 1), w, h, 2, 3), edge = G.blur(round.map(v => v * v), w, h, 2, 3), rest = Float32Array.from(ph.vol, (v, i) => ph.gm[i] ? v - round[i] + offset[ph.parts[i]] : 0), N = r => [G.blur(rest, w, h, r, 3), G.blur(m, w, h, r, 3)], [ra, wa] = N(1), [rb, wb] = N(3);
   // fuori un paio di celle di pelle vista di taglio, a distanza costante dal bordo; niente taglio sulle dita sottili e sotto i vestiti
   const inb = G.blur(m.map((v, i) => v || ph.pad[i] ? 1 : 0), w, h, 3, 3), tb = G.blur(ph.thick.map((v, i) => v * m[i]), w, h, 2, 3), tw = G.blur(m, w, h, 2, 3), rim = inb.map((v, i) => v - .45 + Math.max(0, 16 - (tw[i] > 1e-3 ? tb[i] / tw[i] : 16)) * .04);
   R.setMesh(edge.map((v, i) => Math.sqrt(v / Math.max(free[i], .05)) + (wa[i] > .4 ? ra[i] / wa[i] : wb[i] > 1e-4 ? rb[i] / wb[i] : 0)), ...g.grid, ph.parts, rim);
@@ -303,7 +285,7 @@ let shown = ''; function ui() {
   const l = sel(); $('edit').hidden = !l; $('op').disabled = !l; $('undo').disabled = !past.length; $('redo').disabled = !next.length;
   if (l) { $('dims').textContent = `${nf(l.w)} cm`; $('hgt').value = W2S(l.h); if (document.activeElement !== $('hgt-cm')) $('hgt-cm').value = l.h.toFixed(1); { const q = arts.get(l.art).canvas, k = l.h / l.w * q.width / q.height; $('stretch-o').textContent = nf(l.h) + ' cm' + (Math.abs(k - 1) > .01 ? `, ${k > 1 ? 'allungato' : 'schiacciato'} ${Math.round(Math.abs(k - 1) * 100)}%` : ''); $('ratio').hidden = Math.abs(k - 1) <= .01; } $('size').value = W2S(l.w); if (document.activeElement !== $('size-cm')) $('size-cm').value = l.w.toFixed(1); const d = Math.round(l.rot * 180 / Math.PI); $('rot').value = d; $('rot-o').textContent = d + '°'; $('op').value = l.opacity; $('op-o').textContent = Math.round(l.opacity * 100) + '%'; const c = arts.get(l.art).cut; $('cut').value = c; $('cut-o').textContent = Math.round(c * 200) + '%'; }
   $('depth').value = S.depth; $('depth-o').textContent = Math.round(S.depth * 100) + '%'; $('rel').value = S.rel; $('rel-o').textContent = Math.round(S.rel * 100) + '%'; $('ai').value = S.ai; $('ai').disabled = !(ph && ph.D); $('ai-o').textContent = ph && ph.D ? Math.round(S.ai * 100) + '%' : ph && ph.deep || 'solo sulle tue foto'; $('how').textContent = !ph || /con l'AI/.test(ph.how) ? '' : ph.how; document.body.classList.toggle('nophoto', !ph); $('empty').hidden = !!ph; $('on-skin').hidden = !S.layers.length; panelZones();
-  if (ph) { $('scale-o').textContent = S.cm ? 'Centimetri reali impostati.' : `Centimetri stimati: suppongo ${PARTS[byNeck() ? 'collo' : S.part][0].toLowerCase()} di ${nf(PARTS[byNeck() ? 'collo' : S.part][1])} cm di larghezza.`; $('scale-o').classList.toggle('ok', !!S.cm); }
+  if (ph) { $('scale-o').textContent = S.cm ? 'Centimetri reali impostati.' : `Centimetri stimati: suppongo ${PARTS[A.byNeck(ph, S) ? 'collo' : S.part][0].toLowerCase()} di ${nf(PARTS[A.byNeck(ph, S) ? 'collo' : S.part][1])} cm di larghezza.`; $('scale-o').classList.toggle('ok', !!S.cm); }
   { const k = S.depth / PARTS[S.part][2]; [...$('shape').children].forEach((b, i) => b.setAttribute('aria-pressed', Math.abs(k - SHAPES[i]) < .03)); }
   [...$('age').children].forEach((b, i) => b.setAttribute('aria-pressed', i === S.age)); for (const t of ['ruler', 'mask', 'zone']) $('t-' + t).setAttribute('aria-pressed', S.tool === t);
   $('grid').setAttribute('aria-pressed', S.grid); $('v3d').setAttribute('aria-pressed', S.v3); view.classList.toggle('tool', !!S.tool);

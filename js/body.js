@@ -1,0 +1,48 @@
+// Modulo del corpo: uscite della rete (vedi tools/bench) -> pelle, zone, lato, scala, volume. Funzioni pure.
+import * as G from './geometry.js';
+
+// classi della rete: 0 sfondo, 1 vestito, 2 capelli, 3.. parti nell'ordine qui sotto, tradotto negli indici di KINDS
+const ORDER = ['testa', 'braccio', 'avambraccio', 'mano', 'schiena', 'petto', 'addome', 'coscia', 'polpaccio', 'piede', 'collo', 'spalla', 'fianco'].map(k => G.KINDS.indexOf(k));
+/** softmax per pixel su k mappe w x h messe in fila. */
+function soft(a, k, n) { const o = new Float32Array(k * n); for (let i = 0; i < n; i++) { let m = -1e9, s = 0; for (let c = 0; c < k; c++) m = Math.max(m, a[c * n + i]); for (let c = 0; c < k; c++) s += o[c * n + i] = Math.exp(a[c * n + i] - m); for (let c = 0; c < k; c++) o[c * n + i] /= s; } return o; }
+const map = (a, c, w, h) => a.subarray(c * w * h, c * w * h + w * h);
+
+/** Probabilita' alla risoluzione della foto, nel formato che fuse() si aspetta. o.fin: { d, w, h } con 4 classi. */
+export function skinMaps(o, w, h) {
+  const { d, w: a, h: b } = o.fin, p = soft(d, 4, a * b), s = soft(o.seg.d, 16, o.seg.w * o.seg.h), up = c => G.bilinear(map(p, c, a, b), a, b, w, h);
+  return { bg: up(0), hair: up(2), skin: up(3), cloth: up(1), face: G.bilinear(map(s, 3, o.seg.w, o.seg.h), o.seg.w, o.seg.h, w, h) };
+}
+
+/** Zone sulla griglia: { kind, sure, left } con left > .5 = lato sinistro della persona. */
+export function kindsOf(o, mask, w, h) {
+  const { d, w: a, h: b } = o.seg, s = soft(d, 16, a * b), P = ORDER.map((_, c) => G.bilinear(map(s, c + 3, a, b), a, b, w, h)), n = w * h, kind = new Uint8Array(n), r = Math.max(1, Math.round(Math.max(w, h) / 130)); let all = 0, good = 0;
+  // solo fra celle di pelle: lo sfondo non deve pesare sul bordo
+  const den = G.blur(mask, w, h, r, 2), Q = P.map(p => { const f = G.blur(p.map((v, i) => mask[i] ? v + 1e-4 : 0), w, h, r, 2); return f; });
+  for (let i = 0; i < n; i++) { let k = 0, t = 0; for (let c = 0; c < 13; c++) { const v = Q[c][i]; t += v; if (v > Q[k][i]) k = c; } kind[i] = k; if (mask[i]) { all++; good += Q[k][i] / Math.max(t, 1e-6); } }
+  // pezzetti isolati: passano alla zona che li circonda, scelta con le probabilita' di tutto il pezzo
+  for (let t = 0; t < 60; t++) { const { at, list } = G.zones(kind, mask, w, h); let moved = 0; const big = {}; for (const z of list) big[z.k] = Math.max(big[z.k] || 0, z.area);
+    for (const z of list.sort((x, y) => x.area - y.area)) { if (!z.near.size || z.area > .012 * all || (z.area > .003 * all && z.area === big[z.k] && conf(z, at) > .8)) continue; let best = 0, k = z.k; const by = {}; for (const [q, l] of z.near) { const Z = list.find(v => v.id === q); if (Z.area > z.area) by[Z.k] = (by[Z.k] || 0) + l; } for (const q in by) if (by[q] > best) { best = by[q]; k = +q; } if (k !== z.k) { for (let i = 0; i < n; i++) if (at[i] === z.id) kind[i] = k; moved++; break; } }
+    if (!moved) break; }
+  function conf(z, at) { let s = 0; for (let i = 0; i < n; i++) if (at[i] === z.id) s += Q[z.k][i] / Math.max(den[i], 1e-3); return s / z.area; }
+  const left = G.bilinear(map(o.tok.d, 1, o.tok.w, o.tok.h), o.tok.w, o.tok.h, w, h).map(v => 1 / (1 + Math.exp(-v)));
+  return { kind: kind.map(k => ORDER[k]), sure: good / Math.max(all, 1), left };
+}
+
+/** Celle per centimetro stimate dalla rete, media sulla pelle scelta (where: 0/1 per cella). */
+export function netScale(o, where, w, h) {
+  const m = G.bilinear(map(o.tok.d, 0, o.tok.w, o.tok.h), o.tok.w, o.tok.h, w, h), v = []; for (let i = 0; i < w * h; i++) if (where[i]) v.push(m[i]); if (!v.length) return 0; v.sort((a, b) => a - b); return Math.exp(v[v.length >> 1]) * Math.sqrt(w * h);
+}
+
+/**
+ * Volume in celle: la rete da' l'altezza (forma generale) e le normali (curvatura locale); si cerca la superficie che rispetta
+ * le normali senza allontanarsi dall'altezza. Fra parti staccate (lab diverso) non c'e' legame.
+ */
+export function volumeOf(o, mask, lab, w, h, keep = .004, iters = 60) {
+  const { d, w: a, h: b } = o.geo, n = w * h, S = Math.sqrt(n), up = c => G.bilinear(map(d, c, a, b), a, b, w, h), nx = up(0), ny = up(1), nz = up(2), H0 = up(3).map(v => v * S), gx = new Float32Array(n), gy = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const l = Math.hypot(nx[i], ny[i], nz[i]) || 1, z = Math.max(.12, nz[i] / l); gx[i] = -nx[i] / l / z; gy[i] = -ny[i] / l / z; }
+  const H = Float32Array.from(H0), on = (i, j) => mask[i] && mask[j] && lab[i] === lab[j] && Math.abs(H0[i] - H0[j]) < .03 * S, L = new Uint8Array(n), D = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { if (i % w < w - 1 && on(i, i + 1)) L[i] = 1; if (i < n - w && on(i, i + w)) D[i] = 1; }
+  for (let t = 0; t < iters; t++) for (let c = 0; c < 2; c++) for (let y = 0; y < h; y++) for (let x = (y + c) & 1; x < w; x += 2) { const i = y * w + x; if (!mask[i]) continue; let s = keep * H0[i], k = keep;
+    if (x && L[i - 1]) { s += H[i - 1] + (gx[i - 1] + gx[i]) / 2; k++; } if (L[i]) { s += H[i + 1] - (gx[i + 1] + gx[i]) / 2; k++; } if (y && D[i - w]) { s += H[i - w] + (gy[i - w] + gy[i]) / 2; k++; } if (D[i]) { s += H[i + w] - (gy[i + w] + gy[i]) / 2; k++; } H[i] += 1.5 * (s / k - H[i]); }
+  return { H, H0, nz };
+}
