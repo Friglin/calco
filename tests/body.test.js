@@ -1,0 +1,27 @@
+// js/body.js con uscite di rete finte, di cui si conosce la risposta
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { kindsOf, netScale, volumeOf, pack } from '../js/body.js';
+import { KINDS } from '../js/geometry.js';
+
+const w = 160, h = 120, n = w * h, a = 80, b = 60, NET = ['testa', 'braccio', 'avambraccio', 'mano', 'schiena', 'petto', 'addome', 'coscia', 'polpaccio', 'piede', 'collo', 'spalla', 'fianco'];
+/** class(x, y) -> nome della parte o null; geo(x, y) -> [nx, ny, nz, altezza]; coordinate della griglia. */
+function net(part, geo = () => [0, 0, 1, 0], scale = 3, left = () => 0) {
+  const seg = new Float32Array(16 * a * b).fill(-3), g = new Float32Array(4 * a * b), tok = new Float32Array(3 * 20 * 15);
+  for (let y = 0; y < b; y++) for (let x = 0; x < a; x++) { const i = y * a + x, k = part(x * 2 + 1, y * 2 + 1); seg[(k ? 3 + NET.indexOf(k) : 0) * a * b + i] = 3; geo(x * 2 + .5, y * 2 + .5).forEach((v, c) => { g[c * a * b + i] = v; }); }
+  for (let i = 0; i < 300; i++) { tok[i] = Math.log(scale / Math.sqrt(n)); tok[300 + i] = left(i % 20 * 8 + 4); }
+  return { seg: { d: seg, w: a, h: b }, geo: { d: g, w: a, h: b }, tok: { d: tok, w: 20, h: 15 } };
+}
+const all = new Uint8Array(n).fill(1);
+
+test('zone: ogni parte al suo posto e un pezzetto estraneo passa a chi lo circonda', () => {
+  const o = net((x, y) => Math.hypot(x - 40, y - 60) < 6 ? 'piede' : x < 80 ? 'schiena' : x < 120 ? 'spalla' : 'braccio', undefined, 3, x => x < 80 ? -4 : 4), r = kindsOf(o, all, w, h), at = (x, y) => KINDS[r.kind[y * w + x]];
+  assert.deepEqual([at(10, 60), at(40, 60), at(100, 60), at(140, 60)], ['schiena', 'schiena', 'spalla', 'braccio']); assert.ok(r.sure > .9); assert.ok(r.left[60 * w + 10] < .1 && r.left[60 * w + 150] > .9);
+});
+test('una mano piccola ma sicura resta', () => { const r = kindsOf(net((x, y) => x > 130 && y > 90 ? 'mano' : 'addome'), all, w, h); assert.equal(KINDS[r.kind[110 * w + 150]], 'mano'); });
+test('il salvataggio compatto da\' le stesse zone', () => { const o = net((x, y) => y < 50 ? 'collo' : 'petto'), k = kindsOf(o, all, w, h).kind, p = kindsOf(pack(o), all, w, h).kind; assert.deepEqual([...k], [...p]); });
+test('scala: celle per centimetro come le dice la rete', () => assert.ok(Math.abs(netScale(net(() => 'schiena', undefined, 4.2), all, w, h) - 4.2) < .01));
+test('volume: dalle normali di un cilindro si ritrova il cilindro, anche con l\'altezza sbagliata', () => {
+  const R = 70, z = x => Math.sqrt(R * R - (x - 80) ** 2), o = net(() => 'coscia', x => { const s = (x - 80) / R; return Math.abs(s) < .97 ? [s, 0, Math.sqrt(1 - s * s), .8 * z(x) / Math.sqrt(n)] : [0, 0, 1, 0]; }), m = all.map((_, i) => Math.abs(i % w - 80) < 55 ? 1 : 0), H = volumeOf(o, m, Int32Array.from(m), w, h);
+  for (const x of [30, 50, 110, 130]) assert.ok(Math.abs((H[60 * w + 80] - H[60 * w + x]) - (z(80) - z(x))) < 2.5, `${x}: ${H[60 * w + 80] - H[60 * w + x]} invece di ${z(80) - z(x)}`);
+});

@@ -1,9 +1,8 @@
 import * as G from './geometry.js';
 import * as A from './scan.js';
+import * as B from './body.js';
 import { Renderer } from './render.js';
-import { aiSkinFine } from './skin-ai.js';
-import { aiDepth } from './depth-ai.js';
-import { aiParts } from './parts-ai.js';
+import { aiBody } from './body-ai.js';
 import { SAMPLES, clean, canvas } from './designs.js';
 import { initInfo } from './info.js';
 import { initProjects } from './projects.js';
@@ -17,7 +16,7 @@ const partAt = (x, y) => G.KINDS[ph.kind[Math.min(g.grid[1] - 1, Math.floor(y * 
 const SHAPES = [.55, 1, 1.4];
 const AGES = [['Fresco', { fresh: 1, age: 0, spread: .008 }], ['Guarito', { fresh: 0, age: 0, spread: .022 }], ['5 anni', { fresh: 0, age: .45, spread: .034 }], ['15 anni', { fresh: 0, age: 1, spread: .052 }]];
 
-let R; const S = { layers: [], sel: -1, age: 1, part: 'avambraccio', depth: 1, rel: 1, ai: .2, cm: null, tool: '', add: true, bs: 36, wt: 40, lock: true, view: { x: 0, y: 0, s: 1 }, v3: false, rx: -.12, ry: .5, z3: 1, grid: false, before: false };
+let R; const S = { layers: [], sel: -1, age: 1, part: 'avambraccio', depth: 1, rel: 1, cm: null, tool: '', add: true, bs: 36, wt: 40, lock: true, view: { x: 0, y: 0, s: 1 }, v3: false, rx: -.12, ry: .5, z3: 1, grid: false, before: false };
 const g = { grid: [1, 1], perCm: 1, skin: [.4, .25, .18] };
 let ph = null, nid = 1; const arts = new Map(); // disegni caricati: id -> {src, cut, canvas, tex}
 const sel = () => S.layers[S.sel];
@@ -34,40 +33,24 @@ async function setPhoto(im, ai, saved) {
   ph = { W: work.width, H: work.height, w, h, lab, px: sg.getContext('2d').getImageData(0, 0, w, h).data, sg, even: G.evenChroma(lab, w, h) };
   g.grid = [Math.round(w * k), Math.round(h * k)]; S.cm = null; $('ruler').setAttribute('hidden', ''); $('cal').hidden = true;
   const old = saved && saved.scan, ok = old && old.w === w && old.h === h && old.kind.length === g.grid[0] * g.grid[1] && old.mask.length === Math.ceil(w * h / 8);
-  if (saved && saved.params) Object.assign(S, saved.params);
-  if (ok) { ph.mask = Uint8Array.from({ length: w * h }, (_, i) => old.mask[i >> 3] >> (i & 7) & 1); ph.kind = old.kind.map(k => Math.min(k, G.KINDS.length - 1)); if (old.D && old.D.length === ph.kind.length) ph.D = old.D; ph.fixed = !!old.fixed; ph.sure = old.sure; ph.neck = +old.neck || 0; ph.how = old.how || ''; ph.deep = ph.D ? 'attiva' : 'non disponibile'; ph.scan = ''; }
+  if (saved && saved.params) { const { ai, ...p } = saved.params; if (ai !== undefined) p.depth = p.depth / PARTS[p.part][2]; Object.assign(S, p); } // prima la curvatura era quella di un cilindro, ora 1 = come stimata
+  if (ok) { ph.mask = Uint8Array.from({ length: w * h }, (_, i) => old.mask[i >> 3] >> (i & 7) & 1); ph.kind = old.kind.map(k => Math.min(k, G.KINDS.length - 1)); if (old.D && old.D.length === ph.kind.length) ph.D = old.D; if (old.v === 4 && old.net) ph.net = old.net; ph.fixed = !!old.fixed; ph.sure = old.sure; ph.how = old.how || ''; ph.scan = ''; }
   else { ph.mask = colorScan(); ph.how = 'Pelle riconosciuta dal colore.'; }
   ph.keep = !!saved; volume(); listZones(); fitView(); const me = ph;
-  if (ok) { if (JSON.stringify(old.want || null) !== JSON.stringify(S.want) || (old.v !== 3 && !old.fixed)) { // zone cambiate nella scheda, o riconosciute con le regole vecchie
-      ph.fixed = false; ph.busy = true; try { await partScan(); } finally { me.busy = false; } } }
-  else if (ai) { me.busy = true; try { const d = depthScan(); await aiScan(); if (ph === me && S.tool !== 'mask') await partScan(); await d; } finally { me.busy = false; } }
-}
-/** Profondita' AI: arriva quando e' pronta e aggiorna il volume senza bloccare la pagina. */
-async function depthScan() {
-  const me = ph; ph.deep = 'in calcolo…'; ui();
-  try { const r = await aiDepth(me.sg, p => { if (ph === me) { me.deep = p < 1 ? `scarico ${Math.round(p * 100)}%` : 'in calcolo…'; ui(); } }); if (ph !== me) return; me.D = G.bilinear(r.d, r.w, r.h, ...g.grid); me.deep = 'attiva'; if (S.tool !== 'mask') volume(); }
-  catch (x) { console.warn('AI profondita non disponibile', x); me.deep = 'non disponibile'; }
-  ui();
+  if (ai && (!ok || !ph.net)) { me.busy = true; try { await aiScan(ok); } finally { me.busy = false; } } // progetto fatto con le reti di prima: si tiene la pelle salvata, il resto si rilegge
+  else if (ok && JSON.stringify(old.want || null) !== JSON.stringify(S.want)) { ph.fixed = false; readParts(); mainPart(); volume(); }
 }
 const colorScan = () => G.segment(ph.lab, ph.w, ph.h, ...G.autoSeed(ph.lab, ph.w, ph.h));
-/** Rete neurale sul dispositivo; se manca o non vede pelle resta il metodo a colori. */
-async function aiScan() {
-  const me = ph; hint('Riconosco la pelle con l\'AI. La prima volta scarica circa 30 MB…', true);
-  try { const m = await aiSkinFine(me.sg); if (ph !== me || S.tool === 'mask') return; const f = m && G.fuse(me.lab, me.even, me.w, me.h, m);
-    if (f) { me.mask = f; me.face = m.face; me.how = 'Pelle riconosciuta con l\'AI, sul dispositivo.'; volume(); S.layers.forEach(l => { if (me.keep) keepOnSkin(l); else [l.x, l.y] = center(); l.dirty = true; }); draw(); } else me.how = 'L\'AI non ha trovato pelle: uso il colore.'; }
-  catch (x) { console.warn('AI pelle non disponibile', x); me.how = 'AI non disponibile qui: uso il colore.'; }
-  ui(); hint('');
-}
-/** Parti del corpo: rete neurale piu' forma. Se non e' disponibile resta una zona sola, da scegliere a mano. */
-async function partScan() {
-  const me = ph, [w, h] = g.grid; let a = w, b = h, c = 0, d = 0; for (let i = 0; i < w * h; i++) if (me.gm[i]) { const x = i % w, y = (i / w) | 0; a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x + 1); d = Math.max(d, y + 1); } if (c <= a) return;
-  const px = Math.round((c - a) * .05) + 2, py = Math.round((d - b) * .05) + 2; a = Math.max(0, a - px); b = Math.max(0, b - py); c = Math.min(w, c + px); d = Math.min(h, d + py); me.scan = 'Riconosco le parti del corpo…'; ui();
+/** Rete neurale sul dispositivo: pelle, zone, volume e scala in un colpo solo. Se manca o non vede pelle resta il metodo a colori, con la zona scelta a mano. */
+async function aiScan(keepSkin) {
+  const me = ph; hint('Leggo la foto con l\'AI. La prima volta scarica circa 40 MB…', true); me.scan = 'Riconosco le parti del corpo…'; ui();
   try {
-    const r = await aiParts(me.sg, [a / w, b / h, c / w, d / h]); if (ph !== me) return; const n = r.w * r.h, W = c - a, H = d - b;
-    me.P = [...Array(8)].map((_, k) => { const s = G.bilinear(r.d.subarray(k * n, k * n + n), r.w, r.h, W, H), o = new Float32Array(w * h); for (let y = 0; y < H; y++) o.set(s.subarray(y * W, y * W + W), (y + b) * w + a); return o; }); me.scan = '';
-    if (!me.fixed) { readParts(); mainPart(); if (S.tool !== 'mask') volume(); }
-  } catch (x) { console.warn('AI parti non disponibile', x); me.scan = S.want ? '' : 'Riconoscimento delle parti non disponibile: scegli tu la zona.'; if (S.want) { me.kind = limit(me.kind); listZones(); mainPart(); volume(); } }
-  ui(); draw();
+    const o = await aiBody(me.sg, p => { if (ph === me && p < 1) hint(`Scarico l'AI: ${Math.round(p * 100)}%`, true); }); if (ph !== me) return;
+    const f = keepSkin || S.tool === 'mask' ? me.mask : A.skinOf(me, o); me.net = B.pack(o); me.D = G.bilinear(o.dep.d, o.dep.w, o.dep.h, ...g.grid); me.scan = '';
+    if (f) { me.mask = f; me.how = 'Pelle riconosciuta con l\'AI, sul dispositivo.'; } else me.how = 'L\'AI non ha trovato pelle: uso il colore.';
+    volume(); S.layers.forEach(l => { if (me.keep) keepOnSkin(l); else [l.x, l.y] = center(); l.dirty = true; }); if (S.tool === 'mask') showMask();
+  } catch (x) { console.warn('AI non disponibile', x); if (ph !== me) return; me.how = 'AI non disponibile qui: uso il colore.'; me.scan = S.want ? '' : 'Riconoscimento delle parti non disponibile: scegli tu la zona.'; if (S.want) { me.kind = limit(me.kind); listZones(); mainPart(); volume(); } }
+  hint(''); ui(); draw();
 }
 /** Zone scelte nella scheda del progetto: le altre passano alla piu' vicina fra quelle. */
 function limit(kind) {
@@ -76,33 +59,31 @@ function limit(kind) {
   const good = kind.map(k => ok.includes(k) ? 1 : 0), o = good.some((v, i) => v && ph.gm[i]) ? G.spread(kind, good, ph.gm, w, h) : kind; return o.map(k => ok.includes(k) ? k : ok[0]);
 }
 function readParts() { // voto della rete + forma -> tipo di parte per cella
-  Object.assign(ph, A.kinds(ph, ...g.grid)); if (S.want) { ph.kind = limit(ph.kind); ph.sure = 1; } listZones();
+  Object.assign(ph, B.kindsOf(ph.net, ph.gm, ...g.grid)); if (S.want) { ph.kind = limit(ph.kind); ph.sure = 1; } listZones();
 }
 function listZones() { // elenco per il pannello: zone in ordine di grandezza, con il lato del cliente
-  const [w, h] = g.grid, { at, list } = G.zones(ph.kind, ph.gm, w, h), tot = list.reduce((a, z) => a + z.area, 0), mid = list.filter(z => /schiena|petto|addome/.test(G.KINDS[z.k])).sort((a, b) => b.area - a.area)[0]; ph.at = at;
-  ph.zones = list.filter(z => z.area > tot * .004).map(z => { const part = G.KINDS[z.k]; let side = ''; if (mid && Math.abs(z.x - mid.x) > g.grid[0] * .03 && /spalla|braccio|mano|coscia|polpaccio|piede/.test(part)) side = (z.x < mid.x) === (G.KINDS[mid.k] === 'schiena') ? 's' : 'd'; return { ...z, part, side, share: z.area / tot }; }).sort((a, b) => b.area - a.area);
+  const [w, h] = g.grid, { at, list } = G.zones(ph.kind, ph.gm, w, h), tot = list.reduce((a, z) => a + z.area, 0), lato = new Float64Array(list.length + 1); ph.at = at; if (ph.left) for (let i = 0; i < at.length; i++) lato[at[i]] += ph.left[i];
+  ph.zones = list.filter(z => z.area > tot * .004).map(z => { const part = G.KINDS[z.k]; let side = ''; if (ph.left && /spalla|braccio|mano|coscia|polpaccio|piede/.test(part)) { const v = lato[z.id] / z.area; side = v > .7 ? 's' : v < .3 ? 'd' : ''; } return { ...z, part, side, share: z.area / tot }; }).sort((a, b) => b.area - a.area);
 }
 const zoneName = z => PARTS[z.part][0] + (z.side ? (/o$/.test(PARTS[z.part][0]) && z.part !== 'mano' ? { s: ' sinistro', d: ' destro' } : { s: ' sinistra', d: ' destra' })[z.side] : '');
 /** La zona piu' grande da' la scala e i valori di partenza dei cursori. */
-function mainPart() { const by = {}; for (const z of ph.zones) by[z.part] = (by[z.part] || 0) + z.area; const k = Object.entries(by).sort((a, b) => b[1] - a[1])[0]?.[0]; if (k && k !== S.part) { S.part = k; [, , S.depth, S.ai] = PARTS[k]; } }
+function mainPart() { const by = {}; for (const z of ph.zones) by[z.part] = (by[z.part] || 0) + z.area; const k = Object.entries(by).sort((a, b) => b[1] - a[1])[0]?.[0]; if (k) S.part = k; }
 function fixParts() { ph.fixed = true; ph.sure = 1; listZones(); mainPart(); volume(); S.layers.forEach(keepOnSkin); }
 function volume() { // maschera -> volume
   if (!ph) return;
   const [w, h] = g.grid; ph.soft = G.blur(ph.mask, ph.w, ph.h, 1, 2); R.setMask(ph.soft, ph.w, ph.h);
-  A.cells(ph, w, h, S.ai); ph.rel = null;
+  A.cells(ph, w, h); ph.rel = null;
   let c = 0, s = [0, 0, 0]; for (let i = 0; i < ph.mask.length; i += 3) if (ph.mask[i]) { c++; for (let j = 0; j < 3; j++) s[j] += Math.pow(ph.px[i * 4 + j] / 255, 2.2); }
-  g.skin = s.map(v => Math.max(.01, v / Math.max(c, 1))); { const was = ph.known; ph.known = ph.gm; if (!ph.kind) { ph.kind = new Uint8Array(w * h).fill(G.KINDS.indexOf(S.part)); listZones(); } else if (was) { if (ph.P && !ph.fixed) readParts(); else { ph.kind = G.spread(ph.kind, was, ph.gm, w, h); listZones(); } mainPart(); } }
+  g.skin = s.map(v => Math.max(.01, v / Math.max(c, 1))); { const was = ph.known; ph.known = ph.gm; if (ph.net && !ph.fixed) { readParts(); mainPart(); } else if (!ph.kind) { ph.kind = new Uint8Array(w * h).fill(G.KINDS.indexOf(S.part)); listZones(); } else if (was) { { ph.kind = G.spread(ph.kind, was, ph.gm, w, h); listZones(); } mainPart(); } }
   if (c < 60) hint('Non riconosco la pelle: premi "Correggi pelle" e toccala con la bacchetta.', true);
   surface();
 }
 function surface() {
   if (!ph) return;
-  const [w, h] = g.grid; g.perCm = A.scaleOf(ph, w, h, S, ph.W); const { round, offset } = A.solid(ph, w, h, S, g.perCm), m = Float32Array.from(ph.gm);
-  // vista 3D: il quadrato del contorno e' liscio fino al bordo, l'altezza no (sale a scalini e il profilo si sfrangia); il resto si aggiunge gia' sfumato
-  const free = G.blur(Float32Array.from(ph.pad, v => v ? 0 : 1), w, h, 2, 3), edge = G.blur(round.map(v => v * v), w, h, 2, 3), rest = Float32Array.from(ph.vol, (v, i) => ph.gm[i] ? v - round[i] + offset[ph.parts[i]] : 0), N = r => [G.blur(rest, w, h, r, 3), G.blur(m, w, h, r, 3)], [ra, wa] = N(1), [rb, wb] = N(3);
+  const [w, h] = g.grid; g.perCm = A.scaleOf(ph, w, h, S, ph.W); A.solid(ph, w, h, S, g.perCm); const m = Float32Array.from(ph.gm), N = r => [G.blur(ph.vol, w, h, r, 3), G.blur(m, w, h, r, 3)], [ra, wa] = N(1), [rb, wb] = N(3);
   // fuori un paio di celle di pelle vista di taglio, a distanza costante dal bordo; niente taglio sulle dita sottili e sotto i vestiti
   const inb = G.blur(m.map((v, i) => v || ph.pad[i] ? 1 : 0), w, h, 3, 3), tb = G.blur(ph.thick.map((v, i) => v * m[i]), w, h, 2, 3), tw = G.blur(m, w, h, 2, 3), rim = inb.map((v, i) => v - .45 + Math.max(0, 16 - (tw[i] > 1e-3 ? tb[i] / tw[i] : 16)) * .04);
-  R.setMesh(edge.map((v, i) => Math.sqrt(v / Math.max(free[i], .05)) + (wa[i] > .4 ? ra[i] / wa[i] : wb[i] > 1e-4 ? rb[i] / wb[i] : 0)), ...g.grid, ph.parts, rim);
+  R.setMesh(ra.map((v, i) => wa[i] > .4 ? v / wa[i] : wb[i] > 1e-4 ? rb[i] / wb[i] : 0), ...g.grid, ph.parts, rim);
   { const [w, h] = g.grid, W = Math.round(w / 2), H = Math.round(h / 2); ph.lo = { grid: [W, H], m: new Int32Array(W * H), v: new Float32Array(W * H) }; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = Math.min(h - 1, y * 2) * w + Math.min(w - 1, x * 2), o = y * W + x; ph.lo.m[o] = ph.parts[i]; ph.lo.v[o] = ph.vol[i] / 2; } }
   S.layers.forEach(l => l.uvT && keepOnSkin(l)); S.layers.forEach(l => (l.dirty = true)); ui(); draw();
 }
@@ -284,9 +265,9 @@ let zoneKey = ''; function panelZones() {
 let shown = ''; function ui() {
   const l = sel(); $('edit').hidden = !l; $('op').disabled = !l; $('undo').disabled = !past.length; $('redo').disabled = !next.length;
   if (l) { $('dims').textContent = `${nf(l.w)} cm`; $('hgt').value = W2S(l.h); if (document.activeElement !== $('hgt-cm')) $('hgt-cm').value = l.h.toFixed(1); { const q = arts.get(l.art).canvas, k = l.h / l.w * q.width / q.height; $('stretch-o').textContent = nf(l.h) + ' cm' + (Math.abs(k - 1) > .01 ? `, ${k > 1 ? 'allungato' : 'schiacciato'} ${Math.round(Math.abs(k - 1) * 100)}%` : ''); $('ratio').hidden = Math.abs(k - 1) <= .01; } $('size').value = W2S(l.w); if (document.activeElement !== $('size-cm')) $('size-cm').value = l.w.toFixed(1); const d = Math.round(l.rot * 180 / Math.PI); $('rot').value = d; $('rot-o').textContent = d + '°'; $('op').value = l.opacity; $('op-o').textContent = Math.round(l.opacity * 100) + '%'; const c = arts.get(l.art).cut; $('cut').value = c; $('cut-o').textContent = Math.round(c * 200) + '%'; }
-  $('depth').value = S.depth; $('depth-o').textContent = Math.round(S.depth * 100) + '%'; $('rel').value = S.rel; $('rel-o').textContent = Math.round(S.rel * 100) + '%'; $('ai').value = S.ai; $('ai').disabled = !(ph && ph.D); $('ai-o').textContent = ph && ph.D ? Math.round(S.ai * 100) + '%' : ph && ph.deep || 'solo sulle tue foto'; $('how').textContent = !ph || /con l'AI/.test(ph.how) ? '' : ph.how; document.body.classList.toggle('nophoto', !ph); $('empty').hidden = !!ph; $('on-skin').hidden = !S.layers.length; panelZones();
-  if (ph) { $('scale-o').textContent = S.cm ? 'Centimetri reali impostati.' : `Centimetri stimati: suppongo ${PARTS[A.byNeck(ph, S) ? 'collo' : S.part][0].toLowerCase()} di ${nf(PARTS[A.byNeck(ph, S) ? 'collo' : S.part][1])} cm di larghezza.`; $('scale-o').classList.toggle('ok', !!S.cm); }
-  { const k = S.depth / PARTS[S.part][2]; [...$('shape').children].forEach((b, i) => b.setAttribute('aria-pressed', Math.abs(k - SHAPES[i]) < .03)); }
+  $('depth').value = S.depth; $('depth-o').textContent = Math.round(S.depth * 100) + '%'; $('rel').value = S.rel; $('rel-o').textContent = Math.round(S.rel * 100) + '%'; $('how').textContent = !ph || /con l'AI/.test(ph.how) ? '' : ph.how; document.body.classList.toggle('nophoto', !ph); $('empty').hidden = !!ph; $('on-skin').hidden = !S.layers.length; panelZones();
+  if (ph) { $('scale-o').textContent = S.cm ? 'Centimetri reali impostati.' : ph.net ? `Centimetri stimati dalla foto, larga ${nf(g.grid[0] / g.perCm, 0)} cm. Per misure esatte premi "Imposta i centimetri".` : `Centimetri stimati: suppongo ${PARTS[S.part][0].toLowerCase()} di ${nf(PARTS[S.part][1])} cm di larghezza.`; $('scale-o').classList.toggle('ok', !!S.cm); }
+  { const k = S.depth; [...$('shape').children].forEach((b, i) => b.setAttribute('aria-pressed', Math.abs(k - SHAPES[i]) < .03)); }
   [...$('age').children].forEach((b, i) => b.setAttribute('aria-pressed', i === S.age)); for (const t of ['ruler', 'mask', 'zone']) $('t-' + t).setAttribute('aria-pressed', S.tool === t);
   $('grid').setAttribute('aria-pressed', S.grid); $('v3d').setAttribute('aria-pressed', S.v3); view.classList.toggle('tool', !!S.tool);
   const key = S.layers.map(l => l.art + ':' + arts.get(l.art).cut).join() + '|' + S.sel; if (key !== shown) { shown = key; $('placed').replaceChildren(...S.layers.map((l, i) => { const b = document.createElement('button'); b.append(thumb(arts.get(l.art).canvas)); b.setAttribute('aria-label', 'Seleziona tatuaggio ' + (i + 1)); b.setAttribute('aria-pressed', i === S.sel); b.onclick = () => { S.sel = i; ui(); draw(); }; return b; })); }
@@ -297,16 +278,16 @@ for (const t of ['ruler', 'mask']) $('t-' + t).onclick = () => tool(t);
 $('cal').onsubmit = e => { e.preventDefault(); const cm = parseFloat($('cal-cm').value); if (!(cm > 0) || !S.line) return; const [a, b] = S.line, d = Math.hypot((a[0] - b[0]) * ph.W, (a[1] - b[1]) * ph.H); if (d < 5) return; S.cm = d / cm; tool('ruler'); surface(); hint('Scala impostata: le misure del tatuaggio ora sono reali.'); };
 $('m-add').onclick = () => { S.add = true; editor(); }; $('m-sub').onclick = () => { S.add = false; editor(); }; $('e-wand').onclick = () => { S.etool = 'wand'; editor(); }; $('e-brush').onclick = () => { S.etool = 'brush'; editor(); };
 $('bsize').oninput = e => { S.bs = +e.target.value; editor(); }; $('wtol').oninput = e => { S.wt = +e.target.value; editor(); if (lastWand) runWand(); };
-$('e-undo').onclick = () => { if (mh.length) { ph.mask = mh.pop(); lastWand = null; showMask(); editor(); } }; $('e-reset').onclick = async () => { keepMask(); lastWand = null; let f = null; try { const m = await aiSkinFine(ph.sg); f = m && G.fuse(ph.lab, ph.even, ph.w, ph.h, m); } catch (x) { /* resta il colore */ } ph.mask = f || colorScan(); showMask(); }; $('e-done').onclick = () => tool('mask');
+$('e-undo').onclick = () => { if (mh.length) { ph.mask = mh.pop(); lastWand = null; showMask(); editor(); } }; $('e-reset').onclick = async () => { keepMask(); lastWand = null; let f = null; try { f = A.skinOf(ph, await aiBody(ph.sg)); } catch (x) { /* resta il colore */ } ph.mask = f || colorScan(); showMask(); }; $('e-done').onclick = () => tool('mask');
 addEventListener('keydown', e => { if (S.tool !== 'mask' || /text|number/.test(e.target.type) || e.ctrlKey || e.metaKey) return; const k = e.key.toLowerCase(); if (k === '[' || k === ']') S.bs = Math.min(140, Math.max(4, S.bs * (k === ']' ? 1.2 : 1 / 1.2))); else if (k === 'x') S.add = !S.add; else if (k === 'w') S.etool = 'wand'; else if (k === 'b') S.etool = 'brush'; else if (k === 'escape') return tool('mask'); else return; editor(); });
 const live = (id, f) => { let on = false; $(id).addEventListener('input', () => { if (!on) { mark(); on = true; } f(parseFloat($(id).value)); ui(); draw(); }); $(id).addEventListener('change', () => (on = false)); };
 const side = (k, v) => { const l = sel(); if (!l || !(v > 0)) return; if (S.lock) resize(l, k === 'w' ? v : l.w * v / l.h); else l[k] = lim(v); };
 live('size', v => side('w', S2W(v))); live('size-cm', v => side('w', v)); live('hgt', v => side('h', S2W(v))); live('hgt-cm', v => side('h', v)); $('lock').onchange = e => (S.lock = e.target.checked);
 $('ratio').onclick = () => { const l = sel(), c = arts.get(l.art).canvas; mark(); l.h = lim(l.w * c.height / c.width); ui(); draw(); }; live('rot', v => sel() && (sel().rot = v * Math.PI / 180)); live('op', v => sel() && (sel().opacity = v));
 $('cut').addEventListener('input', () => { const l = sel(), a = l && arts.get(l.art), v = +$('cut').value; if (!a) return; const c = clean(a.src, a.src.naturalWidth || a.src.width, a.src.naturalHeight || a.src.height, v); if (!c) return; const old = a.canvas.height / a.canvas.width; a.cut = v; a.canvas = c; R.del(a.tex); a.tex = R.tex(c, { mip: true, premul: true }); S.layers.forEach(q => { if (q.art === l.art) q.h *= c.height / c.width / old; }); ui(); draw(); });
-[...$('shape').children].forEach((b, i) => (b.onclick = () => { S.depth = PARTS[S.part][2] * SHAPES[i]; showForm(); surface(); }));
-$('auto').onclick = () => { [, , S.depth, S.ai] = PARTS[S.part]; S.rel = 1; showForm(); volume(); };
-$('depth').oninput = e => { showForm(); S.depth = +e.target.value; surface(); }; $('ai').oninput = e => { showForm(); const was = S.ai > 0; S.ai = +e.target.value; was !== S.ai > 0 ? volume() : surface(); }; $('rel').oninput = e => { showForm(); S.rel = +e.target.value; surface(); };
+[...$('shape').children].forEach((b, i) => (b.onclick = () => { S.depth = SHAPES[i]; showForm(); surface(); }));
+$('auto').onclick = () => { S.depth = S.rel = 1; showForm(); volume(); };
+$('depth').oninput = e => { showForm(); S.depth = +e.target.value; surface(); }; $('rel').oninput = e => { showForm(); S.rel = +e.target.value; surface(); };
 $('zk').append(...Object.entries(PARTS).map(([k, v]) => new Option(v[0], k))); $('zk').onchange = e => { S.zk = e.target.value; }; $('zsize').oninput = e => { S.bs = +e.target.value; editor(); }; $('z-done').onclick = () => tool('zone'); $('z-undo').onclick = () => { if (zh.length) { ph.kind = zh.pop(); listZones(); editor(); ui(); draw(); } };
 const colors = () => { if (!ph) return; S.zones = !S.zones; if (S.zones) S.v3 = false; ui(); draw(); }; $('show-zones').onclick = colors; $('z-toggle').onclick = () => { S.zbox = !S.zbox; ui(); }; $('t-zone').onclick = () => tool('zone');
 $('swap').onclick = () => { const back = ph.zones.some(z => z.part === 'schiena'); ph.kind = back ? G.frontView(ph.kind, ph.gm, ...g.grid) : G.backView(ph.kind); S.zones = true; zoneKey = ''; fixParts(); };
@@ -349,17 +330,17 @@ const refs = new WeakMap(); let refN = 0; const ref = o => { if (!o) return 0; i
 const layersOut = () => S.layers.map(({ art, x, y, w, h, rot, flip, opacity }) => ({ art, x, y, w, h, rot, flip, opacity }));
 function reset() {
   if (S.tool) tool(''); for (const l of S.layers) R.del(l.uvT); for (const a of arts.values()) R.del(a.tex); arts.clear(); nid = 1; past.length = next.length = 0; ph = null; zoneKey = shown = '';
-  const [, , depth, ai] = PARTS.avambraccio; Object.assign(S, { layers: [], sel: -1, age: 1, part: 'avambraccio', depth, rel: 1, ai, cm: null, v3: false, grid: false, zones: false, zbox: false, want: null }); hint(''); $('cal').hidden = true; $('ruler').setAttribute('hidden', '');
+  Object.assign(S, { layers: [], sel: -1, age: 1, part: 'avambraccio', depth: 1, rel: 1, cm: null, v3: false, grid: false, zones: false, zbox: false, want: null }); hint(''); $('cal').hidden = true; $('ruler').setAttribute('hidden', '');
 }
 const api = {
   S, PARTS, hint, download, exportPhoto, tool, fitView, zoom, place, colors, fileName: () => 'prova-tatuaggio', inVersions: () => false, get ph() { return ph; },
   busy: () => !!(act || S.tool || fast || (ph && ph.busy)),
-  sig: () => JSON.stringify([layersOut(), S.age, S.part, S.depth, S.rel, S.ai, S.cm, ref(ph && ph.blob), ref(ph && ph.mask), ref(ph && ph.kind), ref(ph && ph.D), [...arts].map(([id, a]) => [id, a.cut])]),
+  sig: () => JSON.stringify([layersOut(), S.age, S.part, S.depth, S.rel, S.cm, ref(ph && ph.blob), ref(ph && ph.mask), ref(ph && ph.kind), ref(ph && ph.D), [...arts].map(([id, a]) => [id, a.cut])]),
   scanSig: () => ph ? [ref(ph.blob), ref(ph.mask), ref(ph.kind), ref(ph.D)].join() : '',
-  work: () => ({ layers: layersOut(), age: S.age, sel: S.sel, params: { part: S.part, depth: S.depth, rel: S.rel, ai: S.ai, cm: S.cm } }),
+  work: () => ({ layers: layersOut(), age: S.age, sel: S.sel, params: { part: S.part, depth: S.depth, rel: S.rel, cm: S.cm } }),
   arts: () => [...arts].map(([id, a]) => ({ id, cut: a.cut, name: a.name || '', blob: a.blob, ...(a.sample === undefined ? {} : { sample: a.sample }) })),
   photo: async () => ph ? ph.blob ||= await (await fetch('samples/braccio.jpg')).blob() : null,
-  scan: () => { if (!ph || ph.busy) return null; const b = new Uint8Array(Math.ceil(ph.mask.length / 8)); ph.mask.forEach((v, i) => { if (v) b[i >> 3] |= 1 << (i & 7); }); return { w: ph.w, h: ph.h, mask: b, kind: ph.kind, D: ph.D || null, v: 3, neck: ph.neck || 0, fixed: !!ph.fixed, sure: ph.sure, how: ph.how, want: S.want }; },
+  scan: () => { if (!ph || ph.busy) return null; const b = new Uint8Array(Math.ceil(ph.mask.length / 8)); ph.mask.forEach((v, i) => { if (v) b[i >> 3] |= 1 << (i & 7); }); return { w: ph.w, h: ph.h, mask: b, kind: ph.kind, D: ph.D || null, net: ph.net || null, v: 4, fixed: !!ph.fixed, sure: ph.sure, how: ph.how, want: S.want }; },
   found: () => ph && ph.zones ? ph.zones.slice(0, 1).map(z => PARTS[z.part][0]).join() : '',
   thumb: async (m = 480) => { if (!ph) return null; for (const l of S.layers) { layerTex(l); if (l.dirty || !l.uvT) wrap(l); } const c = R.export(S.layers, g, AGES[S.age][1], false), k = Math.min(1, m / Math.max(c.width, c.height)), t = canvas(c.width * k, c.height * k), x = t.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, t.width, t.height); draw(); return new Promise(r => t.toBlob(r, 'image/jpeg', .82)); },
   apply: w => { mark(); restore(JSON.stringify({ sel: Math.min(w.sel, w.layers.length - 1), age: w.age, l: w.layers })); },
