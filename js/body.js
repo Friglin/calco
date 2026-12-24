@@ -43,10 +43,17 @@ export function netScale(o, where, w, h) {
  * Volume in celle: la rete da' l'altezza (forma generale) e le normali (curvatura locale); si cerca la superficie che rispetta
  * le normali senza allontanarsi dall'altezza. Fra parti staccate (lab diverso) non c'e' legame.
  */
-export function volumeOf(o, mask, lab, w, h, keep = .002, iters = 150) {
+export function volumeOf(o, mask, lab, w, h, keep = .001, iters = 90, deep = 3) {
   const { d, w: a, h: b } = o.geo, n = w * h, S = Math.sqrt(n), up = c => G.bilinear(map(d, c, a, b), a, b, w, h), nx = up(0), ny = up(1), nz = up(2), H0 = up(3).map(v => v * S), gx = new Float32Array(n), gy = new Float32Array(n);
   for (let i = 0; i < n; i++) { const l = Math.hypot(nx[i], ny[i], nz[i]) || 1, z = Math.max(.12, nz[i] / l); gx[i] = -nx[i] / l / z; gy[i] = -ny[i] / l / z; }
-  const H = Float32Array.from(H0), on = (i, j) => mask[i] && mask[j] && lab[i] === lab[j] && Math.abs(H0[i] - H0[j]) < .03 * S, L = new Uint8Array(n), D = new Uint8Array(n);
+  const H = Float32Array.from(H0);
+  if (deep && Math.min(w, h) > 48) { // prima a meta' risoluzione: la forma generale arriva subito, qui restano i dettagli
+    const W2 = Math.round(w / 2), h2 = Math.round(h / 2), m2 = new Uint8Array(W2 * h2), l2 = new lab.constructor(W2 * h2), at = (x, y) => Math.min(h - 1, (y + .5) * h / h2 | 0) * w + Math.min(w - 1, (x + .5) * w / W2 | 0);
+    for (let y = 0; y < h2; y++) for (let x = 0; x < W2; x++) { const i = at(x, y); m2[y * W2 + x] = mask[i]; l2[y * W2 + x] = lab[i]; }
+    const c = volumeOf(o, m2, l2, W2, h2, keep * 4, iters, deep - 1), S2 = Math.sqrt(W2 * h2), h0 = G.bilinear(map(d, 3, a, b), a, b, W2, h2), z = c.map((v, i) => m2[i] ? v - h0[i] * S2 : 0), q = G.bilinear(z, W2, h2, w, h), k = G.bilinear(Float32Array.from(m2), W2, h2, w, h), r = S / S2;
+    for (let i = 0; i < n; i++) if (mask[i] && k[i] > .05) H[i] += q[i] / k[i] * r;
+  }
+  const on = (i, j) => mask[i] && mask[j] && lab[i] === lab[j] && Math.abs(H0[i] - H0[j]) < .03 * S, L = new Uint8Array(n), D = new Uint8Array(n);
   for (let i = 0; i < n; i++) { if (i % w < w - 1 && on(i, i + 1)) L[i] = 1; if (i < n - w && on(i, i + w)) D[i] = 1; }
   for (let t = 0; t < iters; t++) for (let c = 0; c < 2; c++) for (let y = 0; y < h; y++) for (let x = (y + c) & 1; x < w; x += 2) { const i = y * w + x; if (!mask[i]) continue; let s = keep * H0[i], k = keep;
     if (x && L[i - 1]) { s += H[i - 1] + (gx[i - 1] + gx[i]) / 2; k++; } if (L[i]) { s += H[i + 1] - (gx[i + 1] + gx[i]) / 2; k++; } if (y && D[i - w]) { s += H[i - w] + (gy[i - w] + gy[i]) / 2; k++; } if (D[i]) { s += H[i + w] - (gy[i + w] + gy[i]) / 2; k++; } H[i] += 1.5 * (s / k - H[i]); }
