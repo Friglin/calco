@@ -17,6 +17,7 @@ def tap(model):
     made = {o: n for n in model.graph.node for o in n.output}
     want = {f't{q}': made[nodes[f'/depth_head/projects.{q}/Conv_quant'].input[0]].input[0] for q in (1, 2, 3)}
     want['r1'] = '/depth_head/refinenet1/out_conv/Conv_output_0'
+    want['px'] = 'pixel_values'
     for name, src in want.items():
         model.graph.node.append(helper.make_node('Identity', [src], [name]))
         model.graph.output.append(helper.make_tensor_value_info(name, 1, None))
@@ -29,7 +30,7 @@ def main(depth, head=ROOT / 'models/body-head.onnx', out=ROOT / 'vendor/body-mod
         m.ir_version = 8
         del m.opset_import[:]
         m.opset_import.extend([helper.make_opsetid('', 17), *extra])
-    merged = compose.merge_models(a, compose.add_prefix(b, 'h_'), io_map=[(k, 'h_' + k) for k in ('t1', 't2', 't3', 'r1')])
+    merged = compose.merge_models(a, compose.add_prefix(b, 'h_'), io_map=[(k, 'h_' + k) for k in ('t1', 't2', 't3', 'r1', 'px')])
     onnx.save(merged, str(out))
     print(out, pathlib.Path(out).stat().st_size, [o.name for o in merged.graph.output])
 

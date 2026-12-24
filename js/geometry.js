@@ -263,6 +263,16 @@ export function trimEdge(mask, { L, A, B }, mu, w, h) {
 }
 
 /**
+ * Pezzi aggiunti a base (m = 1, base = 0): restano solo se verso la pelle non c'e' un bordo vero e se la toccano per buona parte
+ * del contorno. Un vestito color pelle ha una cucitura o un'ombra dove comincia, la pelle scambiata per stoffa no.
+ */
+function seamless(m, base, { L, A, B }, w, h) {
+  const n = w * h, add = m.map((v, i) => v && !base[i] ? 1 : 0), { at, list } = zones(new Uint8Array(n), add, w, h), G4 = [L, A, B].map(v => blur(v, w, h, 1, 2)), S = list.map(() => ({ d: [], skin: 0, all: 0 })), r = 4;
+  for (let i = 0; i < n; i++) { if (!add[i]) continue; const x = i % w, y = i / w | 0, s = S[at[i] - 1]; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + a, Y = y + b; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const j = Y * w + X; if (add[j]) continue; s.all++; if (!base[j]) continue; s.skin++; const X1 = x + a * r, Y1 = y + b * r, X0 = x - a * r, Y0 = y - b * r; if (X1 < 0 || Y1 < 0 || X0 < 0 || Y0 < 0 || X1 >= w || X0 >= w || Y1 >= h || Y0 >= h) continue; const p = Y1 * w + X1, q = Y0 * w + X0; if (base[p] && add[q]) s.d.push(Math.hypot((G4[0][p] - G4[0][q]) * .6, G4[1][p] - G4[1][q], G4[2][p] - G4[2][q])); } }
+  const ok = S.map((s, k) => list[k].area < 40 || (s.skin > .5 * s.all && s.d.length > 5 && s.d.sort((a, b) => a - b)[s.d.length >> 1] < 3)); for (let i = 0; i < n; i++) if (add[i] && !ok[at[i] - 1]) m[i] = 0;
+}
+
+/**
  * Unisce la rete neurale (probabilita' di sfondo, capelli, pelle) con il colore.
  * La rete a volte prende la pelle nuda per vestiti: li' decide il colore di quel cliente.
  * Ritorna null se la rete non ha visto abbastanza pelle.
@@ -274,9 +284,10 @@ export function fuse(lab, even, w, h, ai) {
   if (c < n * .003) return null;
   const mu = s.map(v => v / c), sd = q.map((v, k) => Math.max([9, 3, 3.5][k], Math.min([18, 6, 7][k], Math.sqrt(Math.max(0, v / c - mu[k] ** 2)))));
   if (ai.extra) for (let i = 0; i < n; i++) if (ai.extra[i] && ((A[i] - mu[1]) / sd[1]) ** 2 + ((B[i] - mu[2]) / sd[2]) ** 2 > 7) m[i] = 0; // in ombra cambia la luce, non la tinta
-  // cresce dalla pelle certa verso le zone dubbie dello stesso colore
-  const st = []; for (let i = 0; i < n; i++) if (m[i]) st.push(i);
-  while (st.length) { const i = st.pop(), x = i % w; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) { if (j < 0 || j >= n || m[j] || ai.bg[j] > .5 || ai.hair[j] > .4) continue; if (((L[j] - mu[0]) / sd[0]) ** 2 * .5 + ((A[j] - mu[1]) / sd[1]) ** 2 + ((B[j] - mu[2]) / sd[2]) ** 2 < 5) { m[j] = 1; st.push(j); } } }
+  // cresce dalla pelle certa verso le zone dubbie dello stesso colore; quello che la rete chiama vestito si decide a pezzi interi
+  const like = j => ((L[j] - mu[0]) / sd[0]) ** 2 * .5 + ((A[j] - mu[1]) / sd[1]) ** 2 + ((B[j] - mu[2]) / sd[2]) ** 2 < 5, st = [], cloth = ai.cloth || new Float32Array(n);
+  const grow = free => { for (let i = 0; i < n; i++) if (m[i]) st.push(i); while (st.length) { const i = st.pop(), x = i % w; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) { if (j < 0 || j >= n || m[j] || ai.bg[j] > .5 || ai.hair[j] > .4 || (!free && cloth[j] > .5) || !like(j)) continue; m[j] = 1; st.push(j); } } };
+  grow(false); const base = Uint8Array.from(m); grow(true); seamless(m, base, even, w, h);
   return cleanMask(trimEdge(cleanMask(m, w, h), even, mu, w, h), w, h);
 }
 
