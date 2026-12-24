@@ -121,3 +121,5 @@ main{grid-column:1;grid-row:2;border-radius:0}aside{grid-column:1;grid-row:3;pad
 dialog{padding:16px}dialog footer{flex-wrap:wrap}#rep-pages{grid-template-columns:minmax(0,1fr)}}
 .foot .st{flex:none}
 #cv-state:not(:empty){margin-bottom:12px}
+#list li.back{display:block}#list .back button{width:100%;min-height:38px;font-size:14px}
+@media(max-width:680px){#zbar{height:auto;padding-bottom:max(16px,env(safe-area-inset-bottom,0px))}}
