@@ -14,7 +14,7 @@ export function skinMaps(o, w, h) {
 }
 
 /** Quello che serve per rifare zone, volume e scala senza ripassare la rete: poco piu' di mezzo MB, si salva nel progetto. */
-export const pack = o => ({ seg: { ...o.seg, d: Uint8Array.from(soft(o.seg.d, 16, o.seg.w * o.seg.h), v => Math.round(v * 255)) }, geo: o.geo, tok: o.tok });
+export const pack = o => ({ seg: { ...o.seg, d: Uint8Array.from(soft(o.seg.d, 16, o.seg.w * o.seg.h), v => Math.round(v * 255)) }, geo: o.geo, tok: o.tok, ...(o.fin && o.fin.d.length >= 5 * o.fin.w * o.fin.h ? { ink: { w: o.fin.w, h: o.fin.h, d: Uint8Array.from(map(o.fin.d, 4, o.fin.w, o.fin.h), v => Math.round(255 / (1 + Math.exp(-v)))) } } : {}) });
 const probs = seg => seg.d instanceof Uint8Array ? Float32Array.from(seg.d, v => v / 255) : soft(seg.d, 16, seg.w * seg.h);
 export const headMap = (o, w, h) => G.bilinear(map(probs(o.seg), 3, o.seg.w, o.seg.h), o.seg.w, o.seg.h, w, h);
 

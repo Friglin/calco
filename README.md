@@ -14,6 +14,11 @@ Gira tutto nel browser: nessun server, la foto non lascia il dispositivo.
 4. **Inchiostro** (`js/render.js`, WebGL2): il pigmento sta sotto l'epidermide, quindi luci, pori e riflessi della foto restano sopra. Fresco, guarito, 5 e 15 anni sono resi a occhio, non calibrati su casi reali.
 5. **Disegni** (`js/designs.js`): toglie lo sfondo bianco dalle scansioni.
 
+## Sezioni
+- **Prova** (`js/app.js`): lo stencil sulla foto.
+- **Studio stencil** (`js/studio.js`): foglio a livelli, matita e gomma con simmetria, da immagine a stencil, scritte. L'AI crea, modifica o unisce disegni in SVG con la funzione `sample` di claude.ai; per i disegni realistici l'app prepara la richiesta da incollare nell'app Gemini. L'API Gemini per le immagini non ha un livello gratuito e una pagina su claude.ai non può chiamarla.
+- **Cover-up** (`js/cover.js`, calcoli in `js/ink.js`, PDF in `js/report.js`): ricostruisce la pelle nuda, misura l'inchiostro (area, carico, colore), simula il disegno nuovo sopra il vecchio e dice quanto se ne vedrebbe. La rete dice dove c'è inchiostro; senza, resta un metodo a colori molto meno affidabile, da correggere a mano.
+
 ## Progetti (`js/projects.js`, `js/store.js`)
 Ogni progetto ha cliente, note, stato, appuntamento, zone (automatiche o scelte), foto originale, stencil, composizione e versioni. Si salva da solo.
 - Archivio: IndexedDB nel browser. `projects` contiene le schede leggere, `blobs` foto, stencil e risultato della scansione, così riaprire non rifà il riconoscimento.
@@ -24,6 +29,7 @@ Ogni progetto ha cliente, note, stato, appuntamento, zone (automatiche o scelte)
 - L'archivio sta in un solo browser, senza password né sincronizzazione: cancellare i dati del sito cancella i progetti. Serve il backup.
 - Sul primo piano di un arto senza riferimenti (niente mano, gomito, ginocchio) le zone possono confondersi: si correggono dall'elenco o col pennello.
 - Il viso di un tatuaggio realistico puo' essere letto come viso.
+- Cover-up: carico e copertura sono stime da una foto, non verificate su cover-up reali. Lo schiarimento laser è una simulazione e non dice quante sedute servono.
 - Destra e sinistra valgono per foto non specchiate.
 - Il volume è **stimato** da una sola foto, anche con l'AI. Non è stato verificato su schiene reali.
 - La scala è indicativa finché non si misura un tratto reale.

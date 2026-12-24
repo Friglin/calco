@@ -6,9 +6,11 @@ import { aiBody } from './body-ai.js';
 import { SAMPLES, clean, canvas } from './designs.js';
 import { initInfo } from './info.js';
 import { initProjects } from './projects.js';
+import { initCover } from './cover.js';
+import { initStudio } from './studio.js';
 
 const $ = id => document.getElementById(id), view = $('view'), stage = $('stage');
-const GRID = 384, SEG = 1024, WORK = 1800;
+const BG = [.027, .031, .051], GRID = 384, SEG = 1024, WORK = 1800;
 const nf = (v, d = 1) => v.toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d });
 const PARTS = A.PARTS;
 const HUE = { schiena: '#3d8bff', petto: '#3d8bff', addome: '#7a5cff', fianco: '#00a7c4', spalla: '#ff7a3d', braccio: '#ffc02e', avambraccio: '#8fd14f', mano: '#19b37d', collo: '#f05fa8', testa: '#b9a3ff', coscia: '#ffc02e', polpaccio: '#8fd14f', piede: '#19b37d' };
@@ -30,11 +32,11 @@ async function setPhoto(im, ai, saved) {
   const full = fit(im, Math.min(R.max, 4096)), work = Math.max(full.width, full.height) <= WORK ? full : fit(full, WORK), sg = fit(work, SEG), w = sg.width, h = sg.height;
   R.setPhoto(full, work);
   const lab = G.toLab(sg.getContext('2d').getImageData(0, 0, w, h).data, w * h), k = Math.min(1, Math.sqrt(GRID * GRID * .75 / (w * h))); // stessa quantita' di celle per foto quadrate e panoramiche
-  ph = { W: work.width, H: work.height, w, h, lab, px: sg.getContext('2d').getImageData(0, 0, w, h).data, sg, even: G.evenChroma(lab, w, h) };
+  ph = { W: work.width, H: work.height, w, h, lab, px: sg.getContext('2d').getImageData(0, 0, w, h).data, sg, work, even: G.evenChroma(lab, w, h) };
   g.grid = [Math.round(w * k), Math.round(h * k)]; S.cm = null; $('ruler').setAttribute('hidden', ''); $('cal').hidden = true;
   const old = saved && saved.scan, ok = old && old.w === w && old.h === h && old.kind.length === g.grid[0] * g.grid[1] && old.mask.length === Math.ceil(w * h / 8);
   if (saved && saved.params) { const { ai, ...p } = saved.params; if (ai !== undefined) p.depth = p.depth / PARTS[p.part][2]; Object.assign(S, p); } // prima la curvatura era quella di un cilindro, ora 1 = come stimata
-  if (ok) { ph.mask = Uint8Array.from({ length: w * h }, (_, i) => old.mask[i >> 3] >> (i & 7) & 1); ph.kind = old.kind.map(k => Math.min(k, G.KINDS.length - 1)); if (old.D && old.D.length === ph.kind.length) ph.D = old.D; if (old.v === 4 && old.net) ph.net = old.net; ph.fixed = !!old.fixed; ph.sure = old.sure; ph.how = old.how || ''; ph.scan = ''; }
+  if (ok) { ph.mask = Uint8Array.from({ length: w * h }, (_, i) => old.mask[i >> 3] >> (i & 7) & 1); ph.kind = old.kind.map(k => Math.min(k, G.KINDS.length - 1)); if (old.D && old.D.length === ph.kind.length) ph.D = old.D; if (old.v === 4 && old.net) ph.net = old.net; ph.fixed = !!old.fixed; if (old.paint instanceof Int8Array && old.paint.length === ph.kind.length) { ph.paint = old.paint; ph.paintV = 1; } ph.sure = old.sure; ph.how = old.how || ''; ph.scan = ''; }
   else { ph.mask = colorScan(); ph.how = 'Pelle riconosciuta dal colore.'; }
   ph.keep = !!saved; volume(); listZones(); fitView(); const me = ph;
   if (ai && (!ok || !ph.net)) { me.busy = true; try { await aiScan(ok); } finally { me.busy = false; } } // progetto fatto con le reti di prima: si tiene la pelle salvata, il resto si rilegge
@@ -111,16 +113,16 @@ function restore(s) { const o = JSON.parse(s); S.layers.forEach(l => R.del(l.uvT
 const step = (a, b) => { const now = snap(); let s; do s = a.pop(); while (s === now); if (s) { b.push(now); restore(s); } ui(); };
 
 /* ---------- disegno ---------- */
-let raf = 0; const draw = () => { raf ||= requestAnimationFrame(paint); };
+let cover = null, studio = null, raf = 0; const draw = () => { raf ||= requestAnimationFrame(paint); };
 const dpr = () => Math.min(2, devicePixelRatio || 1);
 function paint() {
   raf = 0; const D = dpr(), W = Math.round(stage.clientWidth * D), H = Math.round(stage.clientHeight * D); if (view.width !== W || view.height !== H) { view.width = W; view.height = H; }
-  if (!ph) { R.clear([.114, .114, .122]); for (const n of ['handles', 'zones', 'tags']) $(n).hidden = true; $('frame').setAttribute('hidden', ''); return; }
+  if (!ph) { R.clear(BG); for (const n of ['handles', 'zones', 'tags']) $(n).hidden = true; $('frame').setAttribute('hidden', ''); return; }
   for (const l of S.layers) { layerTex(l); if (l.dirty || (gridOn() && l.reach < 1e4 && l === sel()) || l.reach < Math.hypot(l.w, l.h) / 2 * g.perCm) wrap(l); }
-  const t = S.before || S.tool === 'mask' ? R.photo : R.compose(S.layers, g, AGES[S.age][1]).tex, bg = [.114, .114, .122], l = sel();
+  const t = S.before || S.tool === 'mask' || S.tool === 'ink' ? R.photo : R.compose(S.layers, g, AGES[S.age][1]).tex, bg = BG, l = sel();
   if (S.v3) R.draw3d(t, S.rx, S.ry, S.z3, g, bg);
   else R.draw(t, { x: S.view.x * D, y: S.view.y * D, s: S.view.s * D }, l, g, { bg, grid: gridOn() && !S.before, box: l && !S.before && !S.tool && !S.zones, tint: S.tool === 'mask' });
-  placeHandle(); placeZones();
+  placeHandle(); placeZones(); cover?.tick();
 }
 function fitView() { if (!ph) return; const w = stage.clientWidth, h = stage.clientHeight, s = Math.min(w / ph.W, h / ph.H) * .98; S.view = { s, x: (w - ph.W * s) / 2, y: (h - ph.H * s) / 2 }; S.z3 = 1; draw(); }
 function zoom(k, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2) { if (S.v3) { S.z3 = Math.min(4, Math.max(.5, S.z3 * k)); return draw(); } const v = S.view, s = Math.min(8, Math.max(.05, v.s * k)); v.x = cx - (cx - v.x) * s / v.s; v.y = cy - (cy - v.y) * s / v.s; v.s = s; draw(); }
@@ -189,25 +191,25 @@ function maskDown(p, inv) {
 function runWand() { ph.mask = G.wand(ph.even, lastWand.from, ph.w, ph.h, ...lastWand.c, S.wt, !!lastWand.on); showMask(); }
 S.etool = 'wand'; S.zk = 'schiena'; const zh = [];
 function zoneStroke(a, b) { // pennello delle zone: colora solo la pelle
-  const [w, h] = g.grid, k = G.KINDS.indexOf(S.zk), r = Math.max(.8, S.bs / 2 / S.view.s / ph.W * w), n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / Math.max(2, S.bs / 5))), o = ph.kind.slice();
+  const [w, h] = g.grid, ik = S.tool === 'ink', k = ik ? (S.add ? 1 : -1) : G.KINDS.indexOf(S.zk), r = Math.max(.8, S.bs / 2 / S.view.s / ph.W * w), n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / Math.max(2, S.bs / 5))), o = (ik ? ph.paint : ph.kind).slice();
   for (let t = 0; t <= n; t++) { const [u, v] = toPhoto(a[0] + (b[0] - a[0]) * t / n, a[1] + (b[1] - a[1]) * t / n), X = u * w - .5, Y = v * h - .5; for (let y = Math.max(0, Math.ceil(Y - r)); y <= Math.min(h - 1, Y + r); y++) for (let x = Math.max(0, Math.ceil(X - r)); x <= Math.min(w - 1, X + r); x++) if (ph.gm[y * w + x] && Math.hypot(x - X, y - Y) <= r) o[y * w + x] = k; }
-  ph.kind = o; draw();
+  if (ik) { ph.paint = o; ph.paintV = (ph.paintV || 0) + 1; } else ph.kind = o; draw();
 }
 function editor() {
-  const zo = S.tool === 'zone', on = S.tool === 'mask', b = S.etool === 'brush'; $('zbar').hidden = !zo; $('zk').value = S.zk; $('zsize').value = S.bs; $('z-undo').disabled = !zh.length; $('editor').hidden = !on; document.body.classList.toggle('masking', on || zo); document.querySelector('.bar.top').hidden = on || zo; $('t-mask').textContent = on ? 'Fatto' : 'Correggi pelle';
+  const ik = S.tool === 'ink', zo = S.tool === 'zone' || ik, on = S.tool === 'mask', b = S.etool === 'brush'; $('zbar').hidden = !zo; $('zk').value = S.zk; $('zk-l').hidden = ik; $('ink-seg').hidden = !ik; $('ink-add').setAttribute('aria-pressed', S.add); $('ink-sub').setAttribute('aria-pressed', !S.add); $('zsize').value = S.bs; $('z-undo').disabled = !zh.length; $('editor').hidden = !on; document.body.classList.toggle('masking', on || zo); document.querySelector('.bar.top').hidden = on || zo; $('t-mask').textContent = on ? 'Fatto' : 'Correggi pelle';
   $('m-add').setAttribute('aria-pressed', S.add); $('m-sub').setAttribute('aria-pressed', !S.add); $('e-wand').setAttribute('aria-pressed', !b); $('e-brush').setAttribute('aria-pressed', b);
   $('o-size').hidden = $('o-edge').hidden = !b; $('o-tol').hidden = b; $('bsize').value = S.bs; $('bsize-o').textContent = Math.round(S.bs) + ' px'; $('wtol').value = S.wt; $('wtol-o').textContent = S.wt + '%'; $('e-undo').disabled = !mh.length;
-  view.classList.toggle('brush', (on && b) || zo); const c = $('cursor'); c.hidden = !((on && b) || zo); c.className = S.add || zo ? '' : 'sub'; c.style.width = c.style.height = S.bs + 'px'; moveCursor();
+  view.classList.toggle('brush', (on && b) || zo); const c = $('cursor'); c.hidden = !((on && b) || zo); c.className = S.add || (zo && !ik) ? '' : 'sub'; c.style.width = c.style.height = S.bs + 'px'; moveCursor();
 }
 let cur = [-999, -999]; const moveCursor = () => { $('cursor').style.transform = `translate(${cur[0] - S.bs / 2}px,${cur[1] - S.bs / 2}px)`; };
-stage.addEventListener('pointermove', e => { cur = pos(e); if (S.tool === 'mask' || S.tool === 'zone') { moveCursor(); $('cursor').hidden = (S.tool === 'mask' && S.etool !== 'brush') || e.target !== view; } });
+stage.addEventListener('pointermove', e => { cur = pos(e); if (S.tool === 'mask' || S.tool === 'zone' || S.tool === 'ink') { moveCursor(); $('cursor').hidden = (S.tool === 'mask' && S.etool !== 'brush') || e.target !== view; } });
 function drawRuler(a, b) { const s = $('ruler'); s.removeAttribute('hidden'); const [l, c, d] = s.children, A = toScreen(...a), B = toScreen(...b); l.setAttribute('x1', A[0]); l.setAttribute('y1', A[1]); l.setAttribute('x2', B[0]); l.setAttribute('y2', B[1]); c.setAttribute('cx', A[0]); c.setAttribute('cy', A[1]); d.setAttribute('cx', B[0]); d.setAttribute('cy', B[1]); S.line = [a, b]; }
 view.addEventListener('pointerdown', e => {
   if (!ph) return; view.setPointerCapture(e.pointerId); const p = pos(e); pts.set(e.pointerId, p); const [u, v] = toPhoto(...p), l = sel();
   if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), r = Math.atan2(b[1] - a[1], b[0] - a[0]); const tat = act && act.t === 'move' && l; if (tat && !act.m) mark(); act = { t: 'pinch', tat, d, r, w: l && l.w, rot: l && l.rot }; return; }
   if (S.v3) act = { t: 'orbit', p, rx: S.rx, ry: S.ry };
   else if (S.tool === 'ruler') { act = { t: 'ruler', a: [u, v] }; }
-  else if (S.tool === 'mask') maskDown(p, e.altKey); else if (S.tool === 'zone') { zh.push(ph.kind.slice()); if (zh.length > 25) zh.shift(); act = { t: 'zone' }; zoneStroke(p, p); }
+  else if (S.tool === 'mask') maskDown(p, e.altKey); else if (S.tool === 'ink') { zh.push((ph.paint ||= new Int8Array(ph.kind.length)).slice()); if (zh.length > 25) zh.shift(); act = { t: 'zone' }; zoneStroke(p, p); } else if (S.tool === 'zone') { zh.push(ph.kind.slice()); if (zh.length > 25) zh.shift(); act = { t: 'zone' }; zoneStroke(p, p); }
   else { const k = hit(u, v); if (k >= 0) { S.sel = k; const q = sel(); act = { t: 'move', dx: q.x - u, dy: q.y - v }; S.zones = false; quick(); ui(); draw(); } else act = { t: 'pan', p, x: S.view.x, y: S.view.y }; }
 });
 view.addEventListener('pointermove', e => {
@@ -219,7 +221,7 @@ view.addEventListener('pointermove', e => {
   else if (act.t === 'brush') { stroke(prev, p, act.on); draw(); } else if (act.t === 'ruler') drawRuler(act.a, [u, v]);
   else if (act.t === 'pinch' && pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), r = Math.atan2(b[1] - a[1], b[0] - a[0]); if (act.tat && l) { resize(l, act.w * d / act.d); l.rot = wrapA(act.rot + r - act.r); ui(); draw(); } else { zoom(d / act.d, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); act.d = d; } }
 });
-const up = e => { pts.delete(e.pointerId); if (!act) return; if (act.t === 'move') settle(); if (act.t === 'ruler' && S.line) { $('cal').hidden = false; $('cal-cm').focus(); hint('Scrivi quanto misura il tratto nel pannello.', true); } if (act.t === 'zone') { listZones(); editor(); draw(); } act = null; ui(); };
+const up = e => { pts.delete(e.pointerId); if (!act) return; if (act.t === 'move') settle(); if (act.t === 'ruler' && S.line) { $('cal').hidden = false; $('cal-cm').focus(); hint('Scrivi quanto misura il tratto nel pannello.', true); } if (act.t === 'zone') { if (S.tool === 'zone') listZones(); editor(); draw(); } act = null; ui(); };
 view.addEventListener('pointerup', up); view.addEventListener('pointercancel', up);
 /* Touchpad: il browser manda le due dita come rotella e il pizzico come rotella + ctrl. Il bersaglio resta fisso per tutto il gesto. */
 let wh = null, whT = 0;
@@ -250,13 +252,13 @@ for (const [n, sx, sy, sd] of HS) {
   for (const k of ['pointerup', 'pointercancel']) h.addEventListener(k, () => { s = null; settle(); });
 }
 view.addEventListener('keydown', e => { const l = sel(), d = e.shiftKey ? .01 : .002, m = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key]; if (!l) return; if (m) { e.preventDefault(); mark(); if (onSkin(l.x + m[0], l.y + m[1])) { l.x += m[0]; l.y += m[1]; l.dirty = true; draw(); } } else if ({ q: 1, e: 1 }[e.key.toLowerCase()]) { mark(); l.rot = wrapA(l.rot + (e.key.toLowerCase() === 'q' ? -1 : 1) * (e.shiftKey ? 5 : 1) * Math.PI / 180); ui(); draw(); } else if (/^[+=-]$/.test(e.key)) { mark(); resize(l, l.w * (e.key === '-' ? .98 : 1.02)); ui(); draw(); } else if (e.key === 'Delete' || e.key === 'Backspace') $('del').click(); });
-addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && e.target.type !== 'number') { e.preventDefault(); if (S.tool === 'mask') return $('e-undo').click(); if (S.tool === 'zone') return $('z-undo').click(); (e.shiftKey ? $('redo') : $('undo')).click(); } });
+addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && e.target.type !== 'number') { e.preventDefault(); if (S.tool === 'mask') return $('e-undo').click(); if (S.tool === 'zone' || S.tool === 'ink') return $('z-undo').click(); if (document.body.classList.contains('studio')) return studio.undo(e.shiftKey); (e.shiftKey ? $('redo') : $('undo')).click(); } });
 
 /* ---------- pannello ---------- */
 const S2W = v => .5 * Math.pow(160, v), W2S = w => Math.log(w / .5) / Math.log(160);
 const thumb = c => { const k = 96 / Math.max(c.width, c.height), t = canvas(c.width * k, c.height * k), x = t.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, t.width, t.height); return t; };
 let zoneKey = ''; function panelZones() {
-  $('z-box').hidden = !S.zbox; $('z-toggle').setAttribute('aria-expanded', !!S.zbox); if (!ph || !ph.zones) return; $('z-sum').textContent = ph.zones.length ? zoneName(ph.zones[0]) + (ph.zones.length > 1 ? ` + ${ph.zones.length - 1}` : '') : 'nessuna'; $('zone-note').textContent = ph.scan || (ph.sure !== undefined && ph.sure < .7 ? 'Non sono sicuro di cosa si vede: apri "Zone del corpo" e correggi se serve.' : ''); $('show-zones').setAttribute('aria-pressed', !!S.zones); { const l = sel(); $('where').textContent = l ? 'Sulla zona: ' + PARTS[partAt(l.x, l.y)][0].toLowerCase() : ''; }
+  $('z-box').hidden = !S.zbox; $('z-toggle').setAttribute('aria-expanded', !!S.zbox); if (!ph) $('zone-note').textContent = ''; if (!ph || !ph.zones) return; $('z-sum').textContent = ph.zones.length ? zoneName(ph.zones[0]) + (ph.zones.length > 1 ? ` + ${ph.zones.length - 1}` : '') : 'nessuna'; $('zone-note').textContent = ph.scan || (ph.sure !== undefined && ph.sure < .7 ? 'Non sono sicuro di cosa si vede: apri "Zone del corpo" e correggi se serve.' : ''); $('show-zones').setAttribute('aria-pressed', !!S.zones); { const l = sel(); $('where').textContent = l ? 'Sulla zona: ' + PARTS[partAt(l.x, l.y)][0].toLowerCase() : ''; }
   $('swap').hidden = !ph.zones.some(z => /schiena|petto|addome/.test(z.part)); $('swap').textContent = ph.zones.some(z => z.part === 'schiena') ? 'È il petto, non la schiena' : 'È la schiena, non il petto';
   const key = ph.zones.map(z => z.id + z.part + z.side + Math.round(z.share * 100)).join(); if (key === zoneKey) return; zoneKey = key;
   $('list').replaceChildren(...ph.zones.map((z, i) => { const li = document.createElement('li'), dot = document.createElement('i'), s = document.createElement('select'), o = document.createElement('span'); dot.style.background = HUE[z.part]; s.setAttribute('aria-label', 'Zona ' + (i + 1)); s.append(...Object.entries(PARTS).map(([k]) => new Option(k === z.part ? zoneName(z) : PARTS[k][0], k))); s.value = z.part;
@@ -265,15 +267,15 @@ let zoneKey = ''; function panelZones() {
 let shown = ''; function ui() {
   const l = sel(); $('edit').hidden = !l; $('op').disabled = !l; $('undo').disabled = !past.length; $('redo').disabled = !next.length;
   if (l) { $('dims').textContent = `${nf(l.w)} cm`; $('hgt').value = W2S(l.h); if (document.activeElement !== $('hgt-cm')) $('hgt-cm').value = l.h.toFixed(1); { const q = arts.get(l.art).canvas, k = l.h / l.w * q.width / q.height; $('stretch-o').textContent = nf(l.h) + ' cm' + (Math.abs(k - 1) > .01 ? `, ${k > 1 ? 'allungato' : 'schiacciato'} ${Math.round(Math.abs(k - 1) * 100)}%` : ''); $('ratio').hidden = Math.abs(k - 1) <= .01; } $('size').value = W2S(l.w); if (document.activeElement !== $('size-cm')) $('size-cm').value = l.w.toFixed(1); const d = Math.round(l.rot * 180 / Math.PI); $('rot').value = d; $('rot-o').textContent = d + '°'; $('op').value = l.opacity; $('op-o').textContent = Math.round(l.opacity * 100) + '%'; const c = arts.get(l.art).cut; $('cut').value = c; $('cut-o').textContent = Math.round(c * 200) + '%'; }
-  $('depth').value = S.depth; $('depth-o').textContent = Math.round(S.depth * 100) + '%'; $('rel').value = S.rel; $('rel-o').textContent = Math.round(S.rel * 100) + '%'; $('how').textContent = !ph || /con l'AI/.test(ph.how) ? '' : ph.how; document.body.classList.toggle('nophoto', !ph); $('empty').hidden = !!ph; $('on-skin').hidden = !S.layers.length; panelZones();
+  $('depth').value = S.depth; $('depth-o').textContent = Math.round(S.depth * 100) + '%'; $('rel').value = S.rel; $('rel-o').textContent = Math.round(S.rel * 100) + '%'; $('how').textContent = !ph || /con l'AI/.test(ph.how) ? '' : ph.how; document.body.classList.toggle('nophoto', !ph); if (now === 'cover') cover?.panel(); $('empty').hidden = !!ph; $('on-skin').hidden = !S.layers.length; panelZones();
   if (ph) { $('scale-o').textContent = S.cm ? 'Centimetri reali impostati.' : ph.net ? `Centimetri stimati dalla foto, larga ${nf(g.grid[0] / g.perCm, 0)} cm. Per misure esatte premi "Imposta i centimetri".` : `Centimetri stimati: suppongo ${PARTS[S.part][0].toLowerCase()} di ${nf(PARTS[S.part][1])} cm di larghezza.`; $('scale-o').classList.toggle('ok', !!S.cm); }
   { const k = S.depth; [...$('shape').children].forEach((b, i) => b.setAttribute('aria-pressed', Math.abs(k - SHAPES[i]) < .03)); }
   [...$('age').children].forEach((b, i) => b.setAttribute('aria-pressed', i === S.age)); for (const t of ['ruler', 'mask', 'zone']) $('t-' + t).setAttribute('aria-pressed', S.tool === t);
   $('grid').setAttribute('aria-pressed', S.grid); $('v3d').setAttribute('aria-pressed', S.v3); view.classList.toggle('tool', !!S.tool);
   const key = S.layers.map(l => l.art + ':' + arts.get(l.art).cut).join() + '|' + S.sel; if (key !== shown) { shown = key; $('placed').replaceChildren(...S.layers.map((l, i) => { const b = document.createElement('button'); b.append(thumb(arts.get(l.art).canvas)); b.setAttribute('aria-label', 'Seleziona tatuaggio ' + (i + 1)); b.setAttribute('aria-pressed', i === S.sel); b.onclick = () => { S.sel = i; ui(); draw(); }; return b; })); }
 }
-const HINTS = { ruler: 'Trascina una linea sul righello, o tra due punti di cui sai la distanza.', mask: '' };
-function tool(t) { if (!ph) return hint('Carica prima la foto del cliente.'); const was = S.tool; S.tool = S.tool === t ? '' : t; if (S.v3 && S.tool) S.v3 = false; hint(S.tool ? HINTS[S.tool] : '', true); if (S.tool !== 'ruler') { $('ruler').setAttribute('hidden', ''); $('cal').hidden = true; S.line = null; } if (was === 'mask' && S.tool !== 'mask') { ph.mask = G.cleanMask(ph.mask, ph.w, ph.h); volume(); S.layers.forEach(keepOnSkin); } if (S.tool === 'mask') { mh.length = 0; lastWand = null; } if (S.tool === 'zone') { zh.length = 0; S.zk = S.part; } if (was === 'zone' && S.tool !== 'zone' && zh.length) fixParts(); editor(); ui(); draw(); }
+const HINTS = { ruler: 'Trascina una linea sul righello, o tra due punti di cui sai la distanza.', mask: '', ink: 'Colora i tatuaggi che mancano, oppure togli quello che non è inchiostro.' };
+function tool(t) { if (!ph) return hint('Carica prima la foto del cliente.'); const was = S.tool; S.tool = S.tool === t ? '' : t; if (S.v3 && S.tool) S.v3 = false; hint(S.tool ? HINTS[S.tool] : '', true); if (S.tool !== 'ruler') { $('ruler').setAttribute('hidden', ''); $('cal').hidden = true; S.line = null; } if (was === 'mask' && S.tool !== 'mask') { ph.mask = G.cleanMask(ph.mask, ph.w, ph.h); volume(); S.layers.forEach(keepOnSkin); } if (S.tool === 'mask') { mh.length = 0; lastWand = null; } if (S.tool === 'zone' || S.tool === 'ink') { zh.length = 0; S.zk = S.part; S.add = true; } if (was === 'zone' && S.tool !== 'zone' && zh.length) fixParts(); editor(); ui(); draw(); }
 for (const t of ['ruler', 'mask']) $('t-' + t).onclick = () => tool(t);
 $('cal').onsubmit = e => { e.preventDefault(); const cm = parseFloat($('cal-cm').value); if (!(cm > 0) || !S.line) return; const [a, b] = S.line, d = Math.hypot((a[0] - b[0]) * ph.W, (a[1] - b[1]) * ph.H); if (d < 5) return; S.cm = d / cm; tool('ruler'); surface(); hint('Scala impostata: le misure del tatuaggio ora sono reali.'); };
 $('m-add').onclick = () => { S.add = true; editor(); }; $('m-sub').onclick = () => { S.add = false; editor(); }; $('e-wand').onclick = () => { S.etool = 'wand'; editor(); }; $('e-brush').onclick = () => { S.etool = 'brush'; editor(); };
@@ -288,7 +290,7 @@ $('cut').addEventListener('input', () => { const l = sel(), a = l && arts.get(l.
 [...$('shape').children].forEach((b, i) => (b.onclick = () => { S.depth = SHAPES[i]; showForm(); surface(); }));
 $('auto').onclick = () => { S.depth = S.rel = 1; showForm(); volume(); };
 $('depth').oninput = e => { showForm(); S.depth = +e.target.value; surface(); }; $('rel').oninput = e => { showForm(); S.rel = +e.target.value; surface(); };
-$('zk').append(...Object.entries(PARTS).map(([k, v]) => new Option(v[0], k))); $('zk').onchange = e => { S.zk = e.target.value; }; $('zsize').oninput = e => { S.bs = +e.target.value; editor(); }; $('z-done').onclick = () => tool('zone'); $('z-undo').onclick = () => { if (zh.length) { ph.kind = zh.pop(); listZones(); editor(); ui(); draw(); } };
+$('zk').append(...Object.entries(PARTS).map(([k, v]) => new Option(v[0], k))); $('zk').onchange = e => { S.zk = e.target.value; }; $('zsize').oninput = e => { S.bs = +e.target.value; editor(); }; $('z-done').onclick = () => tool(S.tool); $('z-undo').onclick = () => { if (!zh.length) return; if (S.tool === 'ink') { ph.paint = zh.pop(); ph.paintV++; } else { ph.kind = zh.pop(); listZones(); } editor(); ui(); draw(); }; $('ink-add').onclick = () => { S.add = true; editor(); }; $('ink-sub').onclick = () => { S.add = false; editor(); };
 const colors = () => { if (!ph) return; S.zones = !S.zones; if (S.zones) S.v3 = false; ui(); draw(); }; $('show-zones').onclick = colors; $('z-toggle').onclick = () => { S.zbox = !S.zbox; ui(); }; $('t-zone').onclick = () => tool('zone');
 $('swap').onclick = () => { const back = ph.zones.some(z => z.part === 'schiena'); ph.kind = back ? G.frontView(ph.kind, ph.gm, ...g.grid) : G.backView(ph.kind); S.zones = true; zoneKey = ''; fixParts(); };
 $('age').append(...AGES.map(([n], i) => { const b = document.createElement('button'); b.textContent = n; b.onclick = () => { mark(); S.age = i; ui(); draw(); }; return b; }));
@@ -300,9 +302,9 @@ $('v3d').onclick = () => { if (S.tool) tool(S.tool); S.v3 = !S.v3; hint(S.v3 ? '
 { const b = $('before'), f = v => () => { S.before = v; draw(); }; b.onpointerdown = f(true); for (const k of ['pointerup', 'pointerleave', 'pointercancel', 'blur']) b.addEventListener(k, f(false)); b.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') f(true)(); }; b.onkeyup = f(false); }
 for (const n of ['photo-file', 'photo-file2']) $(n).onchange = async e => { const f = e.target.files[0]; if (f) await openPhoto(f); e.target.value = ''; }; $('tattoo-file').onchange = async e => { const f = e.target.files[0]; if (f) await openTattoo(f); e.target.value = ''; };
 async function openFile(f, ok) { const u = URL.createObjectURL(f); try { await ok(await loadImage(u)); } catch (x) { console.error(x); hint('Non riesco ad aprire questo file. Usa JPG, PNG o WebP (le foto HEIC vanno convertite).'); } finally { URL.revokeObjectURL(u); } }
-const openPhoto = f => openFile(f, async im => { if (S.v3) S.v3 = false; if (S.tool) tool(S.tool); past.length = next.length = 0; const go = setPhoto(im, true); ph.blob = f; S.layers.forEach(l => { [l.x, l.y] = center(); l.dirty = true; }); ui(); draw(); await go; });
+const openPhoto = f => openFile(f, async im => { if (S.v3) S.v3 = false; if (S.tool) tool(S.tool); past.length = next.length = 0; cover.reset(); const go = setPhoto(im, true); ph.blob = f; if (waiting !== null) { if (arts.has(waiting) && !S.layers.length) place(waiting); waiting = null; } S.layers.forEach(l => { [l.x, l.y] = center(); l.dirty = true; }); ui(); draw(); await go; });
 const openTattoo = f => openFile(f, im => { const id = art(im, .08, { blob: f, name: f.name || '' }); if (!id) return hint('Il disegno sembra vuoto.'); lib(); place(id); });
-const place = id => { if (!ph) return hint('Stencil aggiunto. Ora carica la foto del cliente.'); const a = arts.get(id); addLayer(id, a.sample !== undefined ? SAMPLES[a.sample][2] : Math.max(1, PARTS[partAt(...center())][1] * .7)); };
+let waiting = null; const place = id => { if (!ph) { waiting = id; return hint('Stencil aggiunto. Ora carica la foto del cliente.'); } const a = arts.get(id); addLayer(id, a.sample !== undefined ? SAMPLES[a.sample][2] : Math.max(1, PARTS[partAt(...center())][1] * .7)); };
 stage.addEventListener('dragover', e => e.preventDefault()); stage.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) (f.type === 'image/png' || f.type === 'image/svg+xml' ? openTattoo : openPhoto)(f); });
 /** Offre un file all'utente. Ritorna false se non e' stato salvato. */
 async function download(name, b) {
@@ -325,22 +327,38 @@ function lib() {
   $('lib').replaceChildren(...own, ...SAMPLES.map(([n], i) => { const b = document.createElement('button'); b.append(thumb(demo[i])); b.setAttribute('aria-label', 'Aggiungi ' + n); b.title = n + ' (esempio)'; b.onclick = () => place([...arts].find(([, a]) => a.sample === i)?.[0] || art(demo[i], .08, { sample: i, name: n })); return b; }));
 }
 
+/** Aggiunge un disegno (Blob immagine) agli stencil in lavorazione; swap: prende il posto di quello selezionato sulla pelle. */
+async function addArt(blob, name, { swap = null, put = true, cut = .08 } = {}) {
+  const u = URL.createObjectURL(blob); try { const id = art(await loadImage(u), cut, { blob, name }); if (!id) { hint('Il disegno è vuoto.'); return null; } lib(); const l = swap !== null && S.layers.find((q, i) => q.art === swap && (i === S.sel || !S.layers[S.sel] || S.layers[S.sel].art !== swap)); if (l) { mark(); l.art = id; l.h = lim(l.w * arts.get(id).canvas.height / arts.get(id).canvas.width); ui(); draw(); } else if (put) place(id); return id; } finally { URL.revokeObjectURL(u); }
+}
+/** Finestra per scegliere un disegno: progetto, stencil salvati, esempi. */
+async function pickArt() {
+  const box = $('pick-list'), d = $('pick'), saved = await studio.saved(), tiles = (t, list) => { if (!list.length) return []; const h = document.createElement('h3'), q = document.createElement('div'); h.textContent = t; q.className = 'tiles'; q.append(...list.map(([c, n, f]) => { const b = document.createElement('button'); b.append(thumb(c)); b.title = n; b.setAttribute('aria-label', n); b.onclick = () => { d.close(); f(); }; return b; })); return [h, q]; };
+  $('pick-t').textContent = 'Scegli il disegno'; box.replaceChildren(...tiles('In questo progetto', [...arts].filter(([, a]) => a.sample === undefined).map(([id, a]) => [a.canvas, a.name || 'Stencil', () => place(id)])), ...tiles('I miei stencil', saved.map(s => [s.canvas, s.name, () => addArt(s.blob, s.name)])), ...tiles('Esempi', SAMPLES.map(([n], i) => [demo[i], n, () => place([...arts].find(([, a]) => a.sample === i)?.[0] || art(demo[i], .08, { sample: i, name: n }))]))); d.showModal();
+}
+/** Sezioni dell'app: home (progetti), edit (prova), studio (stencil), cover (cover-up). */
+let now = 'home'; function section(v) {
+  if (S.tool && v !== now) tool(''); now = v; const b = document.body.classList; for (const k of ['home', 'studio', 'cover']) b.toggle(k, v === k); $('home').hidden = v !== 'home'; $('studio').hidden = v !== 'studio'; for (const e of [stage, document.querySelector('aside')]) { e.inert = v === 'home' || v === 'studio'; e.hidden = e.inert; }
+  $('p-edit').hidden = v === 'cover'; $('p-cover').hidden = v !== 'cover'; for (const k of ['home', 'edit', 'studio', 'cover']) $('r-' + k).toggleAttribute('aria-current', false); $('r-' + v).setAttribute('aria-current', 'page'); cover?.show(v === 'cover'); studio?.show(v === 'studio'); if (v === 'edit' || v === 'cover') { ui(); if (ph) fitView(); draw(); }
+}
+
 /* ---------- collegamento con i progetti ---------- */
 const refs = new WeakMap(); let refN = 0; const ref = o => { if (!o) return 0; if (!refs.has(o)) refs.set(o, ++refN); return refs.get(o); };
 const layersOut = () => S.layers.map(({ art, x, y, w, h, rot, flip, opacity }) => ({ art, x, y, w, h, rot, flip, opacity }));
 function reset() {
-  if (S.tool) tool(''); for (const l of S.layers) R.del(l.uvT); for (const a of arts.values()) R.del(a.tex); arts.clear(); nid = 1; past.length = next.length = 0; ph = null; zoneKey = shown = '';
+  if (S.tool) tool(''); for (const l of S.layers) R.del(l.uvT); for (const a of arts.values()) R.del(a.tex); arts.clear(); nid = 1; past.length = next.length = 0; ph = null; zoneKey = shown = ''; cover?.reset();
   Object.assign(S, { layers: [], sel: -1, age: 1, part: 'avambraccio', depth: 1, rel: 1, cm: null, v3: false, grid: false, zones: false, zbox: false, want: null }); hint(''); $('cal').hidden = true; $('ruler').setAttribute('hidden', '');
 }
 const api = {
   S, PARTS, hint, download, exportPhoto, tool, fitView, zoom, place, colors, fileName: () => 'prova-tatuaggio', inVersions: () => false, get ph() { return ph; },
+  view: section, toScreen, render: () => R.export(S.layers.filter(l => l.uvT), g, AGES[S.age][1], false), mark, ui, draw, moving: () => fast || !!act, art: id => arts.get(id), altPhoto: c => { R.setAlt(c); draw(); }, get g() { return g; }, addArt, pickArt, who: () => ({ client: '', title: '' }), resetCover: () => cover?.reset(),
   busy: () => !!(act || S.tool || fast || (ph && ph.busy)),
-  sig: () => JSON.stringify([layersOut(), S.age, S.part, S.depth, S.rel, S.cm, ref(ph && ph.blob), ref(ph && ph.mask), ref(ph && ph.kind), ref(ph && ph.D), [...arts].map(([id, a]) => [id, a.cut])]),
-  scanSig: () => ph ? [ref(ph.blob), ref(ph.mask), ref(ph.kind), ref(ph.D)].join() : '',
+  sig: () => JSON.stringify([layersOut(), S.age, S.part, S.depth, S.rel, S.cm, ref(ph && ph.blob), ref(ph && ph.mask), ref(ph && ph.kind), ref(ph && ph.D), ref(ph && ph.paint), [...arts].map(([id, a]) => [id, a.cut])]),
+  scanSig: () => ph ? [ref(ph.blob), ref(ph.mask), ref(ph.kind), ref(ph.D), ref(ph.paint)].join() : '',
   work: () => ({ layers: layersOut(), age: S.age, sel: S.sel, params: { part: S.part, depth: S.depth, rel: S.rel, cm: S.cm } }),
   arts: () => [...arts].map(([id, a]) => ({ id, cut: a.cut, name: a.name || '', blob: a.blob, ...(a.sample === undefined ? {} : { sample: a.sample }) })),
   photo: async () => ph ? ph.blob ||= await (await fetch('samples/braccio.jpg')).blob() : null,
-  scan: () => { if (!ph || ph.busy) return null; const b = new Uint8Array(Math.ceil(ph.mask.length / 8)); ph.mask.forEach((v, i) => { if (v) b[i >> 3] |= 1 << (i & 7); }); return { w: ph.w, h: ph.h, mask: b, kind: ph.kind, D: ph.D || null, net: ph.net || null, v: 4, fixed: !!ph.fixed, sure: ph.sure, how: ph.how, want: S.want }; },
+  scan: () => { if (!ph || ph.busy) return null; const b = new Uint8Array(Math.ceil(ph.mask.length / 8)); ph.mask.forEach((v, i) => { if (v) b[i >> 3] |= 1 << (i & 7); }); return { w: ph.w, h: ph.h, mask: b, kind: ph.kind, D: ph.D || null, net: ph.net || null, v: 4, fixed: !!ph.fixed, sure: ph.sure, how: ph.how, want: S.want, paint: ph.paint || null }; },
   found: () => ph && ph.zones ? ph.zones.slice(0, 1).map(z => PARTS[z.part][0]).join() : '',
   thumb: async (m = 480) => { if (!ph) return null; for (const l of S.layers) { layerTex(l); if (l.dirty || !l.uvT) wrap(l); } const c = R.export(S.layers, g, AGES[S.age][1], false), k = Math.min(1, m / Math.max(c.width, c.height)), t = canvas(c.width * k, c.height * k), x = t.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, t.width, t.height); draw(); return new Promise(r => t.toBlob(r, 'image/jpeg', .82)); },
   apply: w => { mark(); restore(JSON.stringify({ sel: Math.min(w.sel, w.layers.length - 1), age: w.age, l: w.layers })); },
@@ -357,7 +375,7 @@ const api = {
 };
 
 /* ---------- avvio ---------- */
-initInfo(); addEventListener('keydown', e => { if (S.tool || e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || document.body.classList.contains('home') || document.querySelector('dialog[open]')) return; const id = { g: 'grid', v: 'v3d', f: 'fit' }[e.key.toLowerCase()]; if (id && ph) $(id).click(); else if (e.key.toLowerCase() === 'z') colors(); });
-try { R = new Renderer(view); demo = SAMPLES.map(([, f]) => f()); lib(); ui(); await initProjects(api); }
-catch (x) { console.error(x); $('home').hidden = true; hint(/WebGL2/.test(x.message) ? 'Questo browser non supporta WebGL2: aggiorna il browser o usa Chrome, Edge o Safari recenti.' : 'Qualcosa non si è avviato: ricarica la pagina.', true); }
-window.__app = { S, g, api, get ph() { return ph; }, openPhoto, draw };
+initInfo(); addEventListener('keydown', e => { if (S.tool || e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || document.body.classList.contains('home') || document.body.classList.contains('studio') || document.querySelector('dialog[open]')) return; const id = { g: 'grid', v: 'v3d', f: 'fit' }[e.key.toLowerCase()]; if (id && ph) $(id).click(); else if (e.key.toLowerCase() === 'z') colors(); });
+try { R = new Renderer(view); demo = SAMPLES.map(([, f]) => f()); lib(); studio = initStudio(api); cover = initCover(api); $('pick-no').onclick = () => $('pick').close(); $('to-studio').onclick = () => { const l = S.layers[S.sel]; if (l) studio.openArt(l.art); }; ui(); await initProjects(api); }
+catch (x) { console.error(x); section('edit'); hint(/WebGL2/.test(x.message) ? 'Questo browser non supporta WebGL2: aggiorna il browser o usa Chrome, Edge o Safari recenti.' : 'Qualcosa non si è avviato: ricarica la pagina.', true); }
+window.__app = { S, g, api, get cover() { return cover; }, get studio() { return studio; }, get ph() { return ph; }, openPhoto, draw };

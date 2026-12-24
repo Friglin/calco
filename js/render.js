@@ -121,9 +121,12 @@ export class Renderer {
   }
   del(t) { if (t) this.gl.deleteTexture(t); }
   setPhoto(full, work) { // canvas a piena risoluzione e di lavoro
+    this.setAlt(null);
     this.del(this.photoFull); this.del(this.photo); this.photo = this.tex(work, { mip: true }); this.photoFull = full === work ? null : this.tex(full, { mip: true });
     this.work = [work.width, work.height]; this.full = [full.width, full.height]; this.fbo = this.targets(...this.work, this.fbo);
   }
+  /** Foto al posto dell'originale (stessa misura di lavoro), per esempio con il vecchio tatuaggio schiarito; null per tornare all'originale. */
+  setAlt(c) { this.del(this.alt); this.alt = c ? this.tex(c, { mip: true }) : null; }
   targets(w, h, old) {
     const gl = this.gl; if (old) for (const o of old) { gl.deleteTexture(o.t); gl.deleteFramebuffer(o.f); }
     return [0, 1].map(() => {
@@ -156,7 +159,7 @@ export class Renderer {
   }
   /** Applica tutti i tatuaggi. Ritorna la texture risultante. */
   compose(layers, g, look, full = false) {
-    const gl = this.gl, big = full && this.photoFull, photo = big ? this.photoFull : this.photo, [w, h] = big ? this.full : this.work, fb = big ? this.targets(w, h) : this.fbo;
+    const gl = this.gl, big = full && this.photoFull && !this.alt, photo = big ? this.photoFull : this.alt || this.photo, [w, h] = big ? this.full : this.work, fb = big ? this.targets(w, h) : this.fbo;
     let src = photo, dst = null, k = 0; gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.quad); gl.viewport(0, 0, w, h);
     for (const l of layers) {
       if (!l.uvT || !l.tex) continue; dst = fb[k & 1]; k++; gl.bindFramebuffer(gl.FRAMEBUFFER, dst.f);
