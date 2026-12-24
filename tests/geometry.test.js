@@ -129,3 +129,22 @@ test('una mano davanti alla pancia resta mano e non trasforma la pancia in avamb
   for (let y = 100; y < 135; y++) for (let x = 8; x < 25; x++) { const i = y * w + x; m[i] = 1; parts[i] = 3; P[3][i] = .97; P[2][i] = .7; P[4][i] = .5; }
   const r = bodyParts(P, m, thickness(m, w, h), w, h, new Float32Array(n), parts), k = frontView(r.kind, m, w, h), at = (x, y) => KINDS[k[y * w + x]]; assert.deepEqual([at(90, 20), at(15, 115), at(35, 110), at(80, 90), at(50, 20)], ['mano', 'mano', 'mano', 'addome', 'addome']);
 });
+
+test('collo e viso: orecchio nel viso, collo intero fra mandibola e spalle, scala dal collo', async () => {
+  const { bodyParts, thickness, KINDS } = await import('../js/geometry.js'), w = 200, h = 140, n = w * h, mask = new Uint8Array(n), face = new Float32Array(n), P = [...Array(8)].map(() => new Float32Array(n)), K = k => KINDS.indexOf(k);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, d = Math.abs(x - 100), head = y < 50 && d < 38, ear = y > 14 && y < 34 && d >= 38 && d < 48, neck = y >= 50 && y < 90 && d < 28, bust = y >= 90 && d < 28 + (y - 90) * 6; if (!(head || ear || neck || bust)) continue; mask[i] = 1; face[i] = head || ear ? 1 : 0; P[ear && x > 100 ? K('mano') : y < 68 ? K('testa') : K('schiena')][i] = 1; }
+  const r = bodyParts(P, mask, thickness(mask, w, h), w, h, face), at = (x, y) => KINDS[r.kind[y * w + x]];
+  assert.equal(at(143, 24), 'testa'); assert.equal(at(57, 24), 'testa'); assert.equal(at(100, 30), 'testa'); for (const [x, y] of [[100, 56], [76, 60], [124, 60], [100, 84], [76, 82]]) assert.equal(at(x, y), 'collo', `${x},${y}`);
+  assert.equal(at(100, 130), 'schiena'); assert.equal(at(8, 128), 'spalla'); assert.equal(at(192, 128), 'spalla'); assert.ok(Math.abs(r.neck - 55) < 4, `collo ${r.neck}`);
+});
+
+test('scala della profondita\': un cilindro di raggio noto si ritrova dall\'AI senza unita\'', async () => {
+  const { depthScale } = await import('../js/geometry.js'), w = 120, h = 160, n = w * h, mask = new Uint8Array(n), D = new Float32Array(n), R = 40;
+  for (let i = 0; i < n; i++) { const d = i % w - 60; if (Math.abs(d) < R) { mask[i] = 1; D[i] = 3 + Math.sqrt(R * R - d * d) / 25; } } const s = depthScale(mask, new Uint8Array(n), D, new Float32Array(n).fill(1), Int32Array.from(mask), w, h); assert.ok(Math.abs(s.all / 25 - 1) < .08, `scala ${s.all}`);
+});
+
+test('bordo della pelle: via lo sfondo grigio attaccato, resta il tatuaggio nero sul bordo', async () => {
+  const { trimEdge } = await import('../js/geometry.js'), w = 200, h = 200, n = w * h, L = new Float32Array(n).fill(95), A = new Float32Array(n), B = new Float32Array(n), mask = new Uint8Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, body = x >= 50 && x < 150, ink = body && x < 66 && y > 120 && y < 150; if (body) { mask[i] = 1; L[i] = ink ? 15 : 65; A[i] = ink ? 0 : 12; B[i] = ink ? 0 : 18; } else if (x >= 150 && x < 162 && y > 40 && y < 60) mask[i] = 1; }
+  const o = trimEdge(mask, { L, A, B }, [65, 12, 18], w, h); assert.equal(o[50 * w + 155], 0); assert.equal(o[135 * w + 58], 1); assert.equal(o[50 * w + 148], 1);
+});

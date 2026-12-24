@@ -81,11 +81,11 @@ void main(){
 }`;
 
 const MESHV = `#version 300 es
-in vec3 p; out vec2 v; uniform mat3 uRot; uniform vec4 uCam; uniform vec3 uC; uniform vec2 uGrid; // uCam: scala.xy, distanza
-void main(){ v=(p.xy+.5)/uGrid; vec3 q=uRot*(vec3(p.x,-p.y,p.z)-uC); float w=uCam.z-q.z; gl_Position=vec4(q.xy*uCam.xy*uCam.z,(q.z/uCam.z)*-.3*w,w); }`;
+in vec4 p; out vec2 v; out float rim; uniform mat3 uRot; uniform vec4 uCam; uniform vec3 uC; uniform vec2 uGrid; // uCam: scala.xy, distanza
+void main(){ v=(p.xy+.5)/uGrid; rim=p.w; vec3 q=uRot*(vec3(p.x,-p.y,p.z)-uC); float w=uCam.z-q.z; gl_Position=vec4(q.xy*uCam.xy*uCam.z,(q.z/uCam.z)*-.3*w,w); }`;
 const MESHF = `#version 300 es
-precision highp float; in vec2 v; out vec4 o; uniform sampler2D uImg,uMask;
-void main(){ if(texture(uMask,v).r<.62) discard; o=vec4(texture(uImg,v).rgb,1.); }`;
+precision highp float; in vec2 v; in float rim; out vec4 o; uniform sampler2D uImg,uMask;
+void main(){ if(rim<.3||texture(uMask,v).r<.62) discard; o=vec4(texture(uImg,v).rgb,1.); }`;
 
 export class Renderer {
   constructor(canvas) {
@@ -140,13 +140,13 @@ export class Renderer {
     const t = old || gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, d);
     for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); return t;
   }
-  setMesh(H, w, h, lab, base) {
-    const gl = this.gl, v = new Float32Array(w * h * 3); let top = 0;
-    for (let i = 0; i < w * h; i++) { v[i * 3] = i % w; v[i * 3 + 1] = (i / w) | 0; v[i * 3 + 2] = H[i]; if (H[i] > top) top = H[i]; }
+  setMesh(H, w, h, lab, rim) { // rim: 0 sul profilo, 1 al centro del corpo; sotto .3 la pelle e' di taglio e non si disegna
+    const gl = this.gl, v = new Float32Array(w * h * 4); let top = 0;
+    for (let i = 0; i < w * h; i++) { v[i * 4] = i % w; v[i * 4 + 1] = (i / w) | 0; v[i * 4 + 2] = H[i]; v[i * 4 + 3] = rim[i]; if (H[i] > top) top = H[i]; }
     const id = new Uint32Array((w - 1) * (h - 1) * 6); let k = 0;
-    for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) { const a = y * w + x; const c = [a, a + 1, a + w, a + w + 1], on = c.filter(j => lab[j]); if (!on.length || on.some(j => lab[j] !== lab[on[0]])) continue; for (const j of c) if (!lab[j]) v[j * 3 + 2] = Math.max(v[j * 3 + 2], base[lab[on[0]]]); id.set([a, a + 1, a + w, a + 1, a + w + 1, a + w], k); k += 6; }
+    for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) { const a = y * w + x; const c = [a, a + 1, a + w, a + w + 1], on = c.filter(j => lab[j]); if (!on.length || on.some(j => lab[j] !== lab[on[0]])) continue; id.set([a, a + 1, a + w, a + 1, a + w + 1, a + w], k); k += 6; }
     if (!this.mv) { this.mv = gl.createVertexArray(); this.mb = gl.createBuffer(); this.mi = gl.createBuffer(); }
-    gl.bindVertexArray(this.mv); gl.bindBuffer(gl.ARRAY_BUFFER, this.mb); gl.bufferData(gl.ARRAY_BUFFER, v, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(this.mv); gl.bindBuffer(gl.ARRAY_BUFFER, this.mb); gl.bufferData(gl.ARRAY_BUFFER, v, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.mi); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, id.subarray(0, k), gl.DYNAMIC_DRAW); this.mn = k; this.mtop = top; gl.bindVertexArray(null);
   }
   bind(P, list) { const gl = this.gl; gl.useProgram(P.p); list.forEach(([n, t], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(P.u[n], i); }); gl.activeTexture(gl.TEXTURE0); }
