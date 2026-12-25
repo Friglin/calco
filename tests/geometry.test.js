@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inflate, expMap, segment, toLab, autoSeed } from '../js/geometry.js';
+import { fitSize, inflate, expMap, segment, toLab, autoSeed } from '../js/geometry.js';
 
 const W = 260, H = 260, R = 80;
 const strip = ang => { // fascia di raggio R inclinata di ang
@@ -100,3 +100,4 @@ test('bordo della pelle: via lo sfondo grigio attaccato, resta il tatuaggio nero
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, body = x >= 50 && x < 150, ink = body && x < 66 && y > 120 && y < 150; if (body) { mask[i] = 1; L[i] = ink ? 15 : 65; A[i] = ink ? 0 : 12; B[i] = ink ? 0 : 18; } else if (x >= 150 && x < 162 && y > 40 && y < 60) mask[i] = 1; }
   const o = trimEdge(mask, { L, A, B }, [65, 12, 18], w, h); assert.equal(o[50 * w + 155], 0); assert.equal(o[135 * w + 58], 1); assert.equal(o[50 * w + 148], 1);
 });
+test('i limiti di misura non deformano il disegno', () => { for (const [w, h] of [[62, 92], [.2, .3], [10, 15], [300, 2], [5, 400]]) { const [a, b] = fitSize(w, h); assert.ok(Math.abs(a / b - w / h) < 1e-9 && Math.max(a, b) <= 80 + 1e-9); } assert.deepEqual(fitSize(10, 15), [10, 15]); });

@@ -439,3 +439,6 @@ export function spread(kind, known, mask, w, h) {
   const o = kind.slice(), n = w * h, seen = Uint8Array.from(mask, (v, i) => v && known[i] ? 1 : 0); let f = []; for (let i = 0; i < n; i++) if (seen[i]) f.push(i);
   while (f.length) { const g = []; for (const i of f) { const x = i % w; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < n && mask[j] && !seen[j]) { seen[j] = 1; o[j] = o[i]; g.push(j); } } f = g; } return o;
 }
+
+/** Misura in cm riportata fra lo e hi senza cambiare le proporzioni; se non ci stanno tutte e due (strisce molto sottili) vince il lato lungo. */
+export function fitSize(w, h, lo = .5, hi = 80) { const k = Math.min(hi / Math.max(w, h), Math.max(1, lo / Math.min(w, h))); return [w * k, h * k]; }

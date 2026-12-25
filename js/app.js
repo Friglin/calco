@@ -112,7 +112,7 @@ function wrap(l) {
 
 /* ---------- tatuaggi ---------- */
 function art(src, cut, more = {}) { const c = clean(src, src.naturalWidth || src.width, src.naturalHeight || src.height, cut); if (!c) return null; const id = more.id || nid; nid = Math.max(nid, id) + 1; arts.set(id, { ...more, src, cut, canvas: c, tex: R.tex(c, { mip: true, premul: true }) }); return id; }
-function addLayer(aid, cm) { if (!ph) return hint('Carica prima la foto del cliente.'); const c = arts.get(aid).canvas, [x, y] = center(); mark(); S.zones = false; S.layers.push({ art: aid, x, y, w: cm, h: cm * c.height / c.width, rot: 0, flip: false, opacity: .94, dirty: true, born: calm.matches ? 0 : performance.now() }); S.sel = S.layers.length - 1; ui(); draw(); }
+function addLayer(aid, cm) { if (!ph) return hint('Carica prima la foto del cliente.'); const c = arts.get(aid).canvas, [x, y] = center(); mark(); S.zones = false; const [lw, lh] = G.fitSize(cm, cm * c.height / c.width); S.layers.push({ art: aid, x, y, w: lw, h: lh, rot: 0, flip: false, opacity: .94, dirty: true, born: calm.matches ? 0 : performance.now() }); S.sel = S.layers.length - 1; ui(); draw(); }
 const layerTex = l => { l.tex = arts.get(l.art).tex; };
 const past = [], next = []; const snap = () => JSON.stringify({ sel: S.sel, age: S.age, l: layersOut() });
 function mark() { const s = snap(); if (past.at(-1) !== s) { past.push(s); if (past.length > 80) past.shift(); } next.length = 0; }
@@ -191,7 +191,8 @@ function hit(u, v) { if (!onSkin(u, v)) return -1; for (const k of [S.sel, ...S.
 
 /* ---------- gesti ---------- */
 const pts = new Map(); let act = null; const pos = e => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-const lim = v => Math.min(80, Math.max(.5, v)), resize = (l, w) => { w = lim(w); l.h = lim(l.h * w / l.w); l.w = w; }; const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
+const lim = v => Math.min(80, Math.max(.5, v)), shape = (l, w, h) => { [l.w, l.h] = G.fitSize(w, h); }, resize = (l, w) => shape(l, w, l.h * w / l.w); // il limite vale per il disegno intero: le proporzioni non cambiano mai da sole
+ const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
 const mh = []; let lastWand = null; const keepMask = () => { mh.push(ph.mask.slice()); if (mh.length > 25) mh.shift(); $('e-undo').disabled = false; }, showMask = () => { R.setMask(G.blur(ph.mask, ph.w, ph.h, 1, 1), ph.w, ph.h); draw(); };
 const cell = p => { const [u, v] = toPhoto(...p); return u < 0 || v < 0 || u >= 1 || v >= 1 ? null : [Math.floor(u * ph.w), Math.floor(v * ph.h)]; };
 function stamp(p, on) { // con "Segui i bordi" dipinge solo cio' che somiglia al centro del pennello
@@ -272,7 +273,7 @@ for (const [n, sx, sy, sd] of HS) {
     if (n === 'rot') { let r = wrapA(s.r + Math.atan2(p[1] - s.c[1], p[0] - s.c[0]) - s.a); const q = Math.round(r / (Math.PI / 4)) * Math.PI / 4; if (Math.abs(r - q) < .035) r = q; l.rot = r; }
     else if (sd) { const o = under(s.map, p); if (!o || !s.o) return; const k = sx ? 'w' : 'h', dir = sx || sy, v = lim(s[k] + (o[sx ? 0 : 1] - s.o[sx ? 0 : 1]) * dir), m = (v - s[k]) / 2 * dir; // il lato opposto resta fermo
       if (e.altKey) l[k] = lim(s[k] + 2 * (v - s[k])); else { const c = locate(s.map, sx ? m : 0, sx ? 0 : m); l[k] = v; if (c && c[2] < 1 && onSkin(c[0], c[1])) { l.x = c[0]; l.y = c[1]; l.dirty = true; } } }
-    else { const f = Math.hypot(p[0] - s.c[0], p[1] - s.c[1]) / s.d; if (e.shiftKey) { l.w = lim(s.w * f); l.h = lim(s.h * f); } else { l.w = s.w; l.h = s.h; resize(l, s.w * f); } }
+    else { const f = Math.hypot(p[0] - s.c[0], p[1] - s.c[1]) / s.d; shape(l, s.w * f, s.h * f); }
     ui(); draw(); });
   for (const k of ['pointerup', 'pointercancel']) h.addEventListener(k, () => { s = null; settle(); });
 }
@@ -314,7 +315,7 @@ addEventListener('keydown', e => { if (S.tool !== 'mask' || /text|number/.test(e
 const live = (id, f) => { let on = false; $(id).addEventListener('input', () => { if (!on) { mark(); on = true; } f(parseFloat($(id).value)); ui(); draw(); }); $(id).addEventListener('change', () => (on = false)); };
 const side = (k, v) => { const l = sel(); if (!l || !(v > 0)) return; if (S.lock) resize(l, k === 'w' ? v : l.w * v / l.h); else l[k] = lim(v); };
 live('size', v => side('w', S2W(v))); live('size-cm', v => side('w', v)); live('hgt', v => side('h', S2W(v))); live('hgt-cm', v => side('h', v)); $('lock').onchange = e => (S.lock = e.target.checked);
-$('ratio').onclick = () => { const l = sel(), c = arts.get(l.art).canvas; mark(); l.h = lim(l.w * c.height / c.width); ui(); draw(); }; live('rot', v => sel() && (sel().rot = v * Math.PI / 180)); live('op', v => sel() && (sel().opacity = v));
+$('ratio').onclick = () => { const l = sel(), c = arts.get(l.art).canvas; mark(); shape(l, l.w, l.w * c.height / c.width); ui(); draw(); }; live('rot', v => sel() && (sel().rot = v * Math.PI / 180)); live('op', v => sel() && (sel().opacity = v));
 $('cut').addEventListener('input', () => { const l = sel(), a = l && arts.get(l.art), v = +$('cut').value; if (!a) return; const c = clean(a.src, a.src.naturalWidth || a.src.width, a.src.naturalHeight || a.src.height, v); if (!c) return; const old = a.canvas.height / a.canvas.width; a.cut = v; a.canvas = c; R.del(a.tex); a.tex = R.tex(c, { mip: true, premul: true }); S.layers.forEach(q => { if (q.art === l.art) q.h *= c.height / c.width / old; }); ui(); draw(); });
 [...$('shape').children].forEach((b, i) => (b.onclick = () => { S.depth = SHAPES[i]; showForm(); surface(); }));
 $('auto').onclick = () => { S.depth = S.rel = 1; showForm(); volume(); };
@@ -381,7 +382,7 @@ function lib() {
 
 /** Aggiunge un disegno (Blob immagine) agli stencil in lavorazione; swap: prende il posto di quello selezionato sulla pelle. */
 async function addArt(blob, name, { swap = null, put = true, cut = .08 } = {}) {
-  const u = URL.createObjectURL(blob); try { const id = art(await loadImage(u), cut, { blob, name }); if (!id) { hint('Il disegno è vuoto.'); return null; } lib(); const l = swap !== null && S.layers.find((q, i) => q.art === swap && (i === S.sel || !S.layers[S.sel] || S.layers[S.sel].art !== swap)); if (l) { mark(); l.art = id; l.h = lim(l.w * arts.get(id).canvas.height / arts.get(id).canvas.width); ui(); draw(); } else if (put) place(id); return id; } finally { URL.revokeObjectURL(u); }
+  const u = URL.createObjectURL(blob); try { const id = art(await loadImage(u), cut, { blob, name }); if (!id) { hint('Il disegno è vuoto.'); return null; } lib(); const l = swap !== null && S.layers.find((q, i) => q.art === swap && (i === S.sel || !S.layers[S.sel] || S.layers[S.sel].art !== swap)); if (l) { mark(); l.art = id; shape(l, l.w, l.w * arts.get(id).canvas.height / arts.get(id).canvas.width); ui(); draw(); } else if (put) place(id); return id; } finally { URL.revokeObjectURL(u); }
 }
 /** Finestra per scegliere un disegno: progetto, stencil salvati, esempi. */
 async function pickArt() {
