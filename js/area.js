@@ -1,0 +1,65 @@
+// Aree del corpo su cui un tatuaggio puo' stare: petto e addome, un braccio, una gamba... Funzioni pure.
+// Un disegno resta nella sua area: dal busto non passa sulle braccia, neanche se nella foto si toccano.
+import { KINDS, zones } from './geometry.js';
+
+const FAM = { schiena: 'busto', petto: 'busto', addome: 'busto', fianco: 'busto', braccio: 'braccio', avambraccio: 'braccio', mano: 'braccio', coscia: 'gamba', polpaccio: 'gamba', piede: 'gamba', testa: 'testa', collo: 'testa', spalla: 'spalla' };
+export const ALL = 'tutto';
+
+function title(fam, parts, side) {
+  const has = k => (parts[k] || 0) > 0, tot = Object.values(parts).reduce((a, b) => a + b, 0), most = k => (parts[k] || 0) > .9 * tot, m = { s: ' sinistro', d: ' destro' }[side] || '', f = { s: ' sinistra', d: ' destra' }[side] || '';
+  if (fam === 'busto') return (parts.schiena || 0) > .5 * tot ? 'Schiena' : has('petto') && has('addome') ? 'Petto e addome' : has('petto') ? 'Petto' : has('addome') ? 'Addome' : has('schiena') ? 'Schiena' : 'Fianco';
+  if (fam === 'braccio') return most('mano') ? 'Mano' + f : most('avambraccio') ? 'Avambraccio' + m : 'Braccio' + m;
+  if (fam === 'gamba') return most('piede') ? 'Piede' + m : most('polpaccio') ? 'Polpaccio' + m : most('coscia') ? 'Coscia' + f : 'Gamba' + f;
+  return fam === 'spalla' ? 'Spalla' + f : has('testa') ? 'Viso e collo' : 'Collo';
+}
+
+/**
+ * kind: parte per cella, mask: pelle, left: > .5 = lato sinistro della persona (o null), smooth(a, b): vero se fra le zone a e b
+ * la pelle continua senza un bordo. Ritorna { at, list }: list = { id, name, area, zones: Set di zone }, at = zona per cella.
+ */
+export function areas(kind, mask, w, h, left = null, smooth = () => false) {
+  const { at, list } = zones(kind, mask, w, h), tot = list.reduce((a, z) => a + z.area, 0) || 1, lato = new Float64Array(list.length + 1), rim = new Float64Array(list.length + 1), up = list.map((_, i) => i), find = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  for (let i = 0; i < at.length; i++) { const z = at[i]; if (!z) continue; if (left) lato[z] += left[i]; const x = i % w; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j < 0 || j >= at.length || at[j] !== z) rim[z]++; }
+  // un viso sta sopra un collo: se non lo tocca e la pelle continua in un'altra parte e' una lettura sbagliata (di solito un ritratto tatuato)
+  const as = new Map(); for (const z of list) { if (KINDS[z.k] !== 'testa' || [...z.near.keys()].some(q => KINDS[list[q - 1].k] === 'collo')) continue; const o = [...z.near].filter(([q]) => FAM[KINDS[list[q - 1].k]] !== 'testa' && smooth(z.id, q)).sort((a, b) => b[1] - a[1])[0]; if (o) as.set(z.id, list[o[0] - 1]); }
+  const fam = z => FAM[KINDS[(as.get(z.id) || z).k]], limb = z => /braccio|gamba/.test(fam(z)), side = z => { if (!left || !limb(z)) return ''; const v = lato[z.id] / z.area; return v > .7 ? 's' : v < .3 ? 'd' : ''; }, big = list.filter(z => z.area >= .03 * tot);
+  const sides = new Map(list.map(z => [z.id - 1, side(z)])), join = (a, b) => { a = find(a); b = find(b); if (a === b) return; const s = sides.get(a) || sides.get(b); up[b] = a; sides.set(a, s); };
+  const clash = (a, b) => { const s = sides.get(find(a)), t = sides.get(find(b)); return s && t && s !== t; };
+  // pezzi dello stesso arto; braccio e gamba che continuano uno nell'altro senza un bordo sono lo stesso arto letto male
+  for (const z of [...list].sort((a, b) => b.area - a.area)) for (const q of z.near.keys()) { const o = list[q - 1]; if (o.area > z.area || !limb(z) || !limb(o)) continue; if (fam(o) === fam(z) ? !clash(z.id - 1, q - 1) : smooth(z.id, q)) join(z.id - 1, q - 1); }
+  const G = new Map(); for (const z of list) { const f = fam(z), r = find(z.id - 1), key = limb(z) ? 'arto' + r : f; if (!G.has(key)) G.set(key, { fam: f, zones: new Set(), parts: {}, by: {}, area: 0, side: limb(z) ? sides.get(r) : '' }); const e = G.get(key); e.zones.add(z.id); e.area += z.area; e.by[f] = (e.by[f] || 0) + z.area; { const k = KINDS[(as.get(z.id) || z).k]; e.parts[k] = (e.parts[k] || 0) + z.area; } }
+  let A = [...G.values()]; for (const e of A) if (e.by.gamba && e.by.braccio) { e.fam = e.by.gamba > e.by.braccio ? 'gamba' : 'braccio'; for (const k in e.parts) if (FAM[k] !== e.fam) delete e.parts[k]; }
+  // due pezzi separati dello stesso arto (una manica rimboccata, un bracciale) sono la stessa area
+  A = A.filter(e => { const f = e.side && A.find(o => o.fam === e.fam && o.side === e.side); if (!f || f === e) return true; for (const z of e.zones) f.zones.add(z); for (const k in e.parts) f.parts[k] = (f.parts[k] || 0) + e.parts[k]; f.area += e.area; e.gone = 1; return false; });
+  const get = f => A.filter(e => e.fam === f), touch = (e, z) => [...z.near.keys()].some(q => e.zones.has(q));
+  A.forEach(e => (e.core = e.area));
+  // la spalla fa parte del busto e del braccio che le e' attaccato; il collo anche del busto
+  const sp = get('spalla')[0], trunk = get('busto')[0], head = get('testa')[0]; if (sp) { let used = 0; for (const id of sp.zones) { const z = list[id - 1]; for (const e of A) if (e !== sp && (e === trunk || (e.fam === 'braccio' && touch(e, z)))) { e.zones.add(id); used++; } } if (used) A = A.filter(e => e !== sp); }
+  if (trunk && head) for (const id of [...head.zones]) if (KINDS[list[id - 1].k] === 'collo' && touch(trunk, list[id - 1])) trunk.zones.add(id);
+  // l'anca continua nella coscia: li' il disegno puo' passare, se la pelle non ha un bordo
+  if (trunk) for (const e of get('gamba')) for (const id of [...e.zones]) { const z = list[id - 1]; if (KINDS[z.k] === 'coscia') for (const q of z.near.keys()) if (FAM[KINDS[list[q - 1].k]] === 'busto' && smooth(id, q)) trunk.zones.add(id); }
+  // macchie lette male: un pezzo piccolo chiuso dentro un'area ne fa parte
+  for (const z of list) { if (z.area > .05 * tot) continue; for (const e of A) { if (e.zones.has(z.id)) continue; let c = 0; for (const [q, n] of z.near) if (e.zones.has(q)) c += n; if (c > .7 * rim[z.id]) { e.zones.add(z.id); } } }
+  const n = {}; A = A.filter(e => e.core >= .012 * tot || A.length === 1).sort((a, b) => b.core - a.core); for (const e of A) { const k = e.side ? e.fam + '-' + e.side : e.fam; n[k] = (n[k] || 0) + 1; e.id = k + (n[k] > 1 ? n[k] : ''); e.name = title(e.fam, e.parts, e.side); }
+  const names = {}; for (const e of A) names[e.name] = (names[e.name] || 0) + 1; const seen = {}; for (const e of A) if (names[e.name] > 1) { seen[e.name] = (seen[e.name] || 0) + 1; e.name += ' ' + seen[e.name]; }
+  return { at, list: A.map(({ id, name, zones, core, fam }) => ({ id, name, zones, area: core, fam })) };
+}
+
+/** Area di partenza per un disegno appoggiato in una cella: quella di cui la zona fa parte davvero; per la spalla il braccio, se si vede. */
+export function areaAt(A, zone, kind) {
+  const l = A.list.filter(e => e.zones.has(zone)); if (l.length < 2) return l[0] || null; const f = FAM[KINDS[kind]]; return l.find(e => e.fam === f) || (f === 'spalla' && l.find(e => e.fam === 'braccio')) || l[0];
+}
+
+/** Cella dell'area piu' vicina a (x, y) in celle, o -1. */
+export function nearest(on, w, h, x, y) {
+  let b = Infinity, k = -1; for (let i = 0; i < on.length; i++) { if (!on[i]) continue; const d = (i % w - x) ** 2 + (((i / w) | 0) - y) ** 2; if (d < b) { b = d; k = i; } } return k;
+}
+
+/** Dice se fra due zone vicine la pelle continua: niente salto di profondita' (parts) ne' bordo di colore (L, A, B sulla foto ew x eh). */
+export function seams(at, parts, { L, A, B }, w, h, ew, eh) {
+  const by = new Map(), inn = new Map(), diff = (p, q) => Math.hypot((L[p] - L[q]) * .5, A[p] - A[q], B[p] - B[q]), px = (x, y) => Math.min(eh - 1, ((y + .5) * eh / h) | 0) * ew + Math.min(ew - 1, ((x + .5) * ew / w) | 0), r = 3;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (!at[i]) continue; for (const [a, b] of [[1, 0], [0, 1]]) { const X = x + a, Y = y + b; if (X >= w || Y >= h) continue; const j = Y * w + X; if (!at[j]) continue; if (at[j] === at[i]) { if ((x + 3 * y) % 7 === 0 && x > a * r && y > b * r && X + a * r < w && Y + b * r < h) { const o = (y - b * r) * w + x - a * r, u = (Y + b * r) * w + X + a * r; if (at[o] === at[i] && at[u] === at[i]) { if (!inn.has(at[i])) inn.set(at[i], []); inn.get(at[i]).push(diff(px(x - a * r, y - b * r), px(X + a * r, Y + b * r))); } } continue; } const k = Math.min(at[i], at[j]) + '-' + Math.max(at[i], at[j]); if (!by.has(k)) by.set(k, []);
+    const x0 = x - a * r, y0 = y - b * r, x1 = X + a * r, y1 = Y + b * r; if (x0 < 0 || y0 < 0 || x1 >= w || y1 >= h) continue; const p = px(x0, y0), q = px(x1, y1); by.get(k).push(parts && parts[i] !== parts[j] ? 99 : diff(p, q)); } }
+  const usual = z => { const v = (inn.get(z) || []).sort((p, q) => p - q); return v.length ? v[(v.length * .6) | 0] : 0; }; // sulla pelle tatuata il contrasto e' alto ovunque
+  const memo = new Map(); return (a, b) => { const k = Math.min(a, b) + '-' + Math.max(a, b); if (!memo.has(k)) { const v = (by.get(k) || []).sort((p, q) => p - q); memo.set(k, v.length > 4 && v[(v.length * .6) | 0] < Math.max(5, 1.25 * Math.max(usual(a), usual(b)))); } return memo.get(k); };
+}

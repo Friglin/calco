@@ -66,7 +66,7 @@ form#cal{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
 #lib,.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}#lib .own{display:contents}#lib div{position:relative;display:grid}
 :is(#lib,#placed,.tiles) button:not(.x){position:relative;background:#fff!important;padding:5px;aspect-ratio:1;display:grid;place-items:center;overflow:hidden;border-radius:12px}:is(#lib,#placed,.tiles) canvas{position:absolute;inset:6px;width:calc(100% - 12px);height:calc(100% - 12px);object-fit:contain}
 .x{position:absolute;right:-5px;top:-5px;width:24px;height:24px;min-height:0!important;border-radius:50%!important;padding:0!important;background:var(--h2);font-size:15px;line-height:1;z-index:1}
-#placed{display:flex;flex-wrap:wrap;gap:8px}#placed button{width:54px;min-height:0}#placed button[aria-pressed=true]{box-shadow:0 0 0 3px var(--v2)}
+#placed{display:flex;flex-wrap:wrap;gap:8px}#placed button:not(.x){width:54px;min-height:0}#placed button[aria-pressed=true]{box-shadow:0 0 0 3px var(--v2)}
 #v-list{list-style:none;margin:0;padding:0}#v-list li{display:grid;grid-template-columns:52px minmax(0,1fr) auto auto;gap:8px;align-items:center;margin-top:8px}#v-list img{width:52px;height:44px;object-fit:cover;border-radius:8px;background:var(--g0)}#v-list input{background:none;padding:0 2px;font-size:15px}#v-list button{min-height:38px;padding:6px 11px;font-size:14px}
 
 /* spiegazioni */
@@ -143,3 +143,13 @@ dialog[open]{animation:rise .2s ease-out}dialog[open]::backdrop{animation:in .2s
 @media(max-width:1180px){:is(main,#st-stage) .bottom,.st-tools{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;right:auto;max-width:calc(100% - 28px)}:is(main,#st-stage) .bottom>*,.st-tools>*{flex:none}}
 @media(max-width:900px) and (min-width:681px){#cv-modes{top:auto;bottom:62px;left:14px;right:auto}#cv-key{display:none!important}}
 @media(max-height:480px){#st-empty p{display:none}#st-empty h2{font-size:17px}#v3-bar{flex-direction:row;overflow-x:auto;scrollbar-width:none;left:14px;max-width:calc(100% - 28px)}#v3-bar .pill{flex:none}.in3d .bar.top{display:none}}
+/* comandi accanto al tatuaggio, area del corpo, schede del pannello */
+#veil{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none;opacity:0}#veil.on{opacity:1}
+#tatbar{position:absolute;left:0;top:0;z-index:2;display:flex;gap:2px;padding:4px;background:#12141df2;border-radius:14px;box-shadow:0 6px 24px #0007}#tatbar button{background:none;display:flex;align-items:center;gap:7px;min-height:38px;padding:4px 12px 4px 9px;font-size:14px}#tatbar button:hover{background:var(--h)}
+:is(#tatbar,.icons) svg{width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}.icons button{display:flex;align-items:center;justify-content:center;gap:6px}button.bad{color:var(--bad)}
+#tabs{margin-bottom:12px;background:var(--p)}#tabs button{min-height:42px;position:relative}
+#p-edit[data-tab=foto]>section:not([data-t=foto]),#p-edit[data-tab=tat]>section:not([data-t=tat]),#p-edit[data-tab=vers]>section:not([data-t=vers]){display:none}
+#p-edit:has(:is(#fam-ask,#o-ask):not([hidden])):not([data-tab=foto]) #tabs [data-t=foto]::after{content:"";position:absolute;right:8px;top:8px;width:8px;height:8px;border-radius:50%;background:var(--amber)}
+#edit .icons{margin-top:0}#area-box .line .sub{margin-top:14px}#placed div{position:relative}#hint span:has(button){pointer-events:auto;display:inline-flex;align-items:center;gap:12px;padding:6px 6px 6px 14px}#hint button{background:var(--lilac);color:var(--dark);font-weight:600;min-height:34px;padding:4px 12px;font-size:14px}
+@media(max-width:680px){#tatbar button{padding:4px 10px}#tatbar span{display:none}}
+@media(prefers-reduced-motion:no-preference){#veil{transition:opacity .18s}#tatbar{animation:in .15s}}

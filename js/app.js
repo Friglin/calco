@@ -1,6 +1,7 @@
 import * as G from './geometry.js';
 import * as A from './scan.js';
 import * as B from './body.js';
+import * as Z from './area.js';
 import { Renderer } from './render.js';
 import { body, camera } from './view3d.js';
 import { sheets, layout } from './print.js';
@@ -22,11 +23,11 @@ const partAt = (x, y) => G.KINDS[ph.kind[Math.min(g.grid[1] - 1, Math.floor(y * 
 const SHAPES = [.55, 1, 1.4];
 const AGES = [['Fresco', { fresh: 1, age: 0, spread: .008 }], ['Guarito', { fresh: 0, age: 0, spread: .022 }], ['5 anni', { fresh: 0, age: .45, spread: .034 }], ['15 anni', { fresh: 0, age: 1, spread: .052 }]];
 
-let R; const S = { layers: [], sel: -1, age: 1, part: 'avambraccio', depth: 1, rel: 1, cm: null, tool: '', add: true, bs: 36, wt: 40, lock: true, view: { x: 0, y: 0, s: 1 }, v3: false, clay: false, grid: false, before: false };
+let R; const S = { layers: [], sel: -1, age: 1, part: 'avambraccio', depth: 1, rel: 1, cm: null, tool: '', add: true, bs: 36, wt: 40, lock: true, view: { x: 0, y: 0, s: 1 }, tab: 'foto', v3: false, clay: false, grid: false, before: false };
 const g = { grid: [1, 1], perCm: 1, skin: [.4, .25, .18] };
 let ph = null, nid = 1; const arts = new Map(); // disegni caricati: id -> {src, cut, canvas, tex}
 const sel = () => S.layers[S.sel];
-let hintT; const hint = (t, keep) => { clearTimeout(hintT); const e = $('hint'); e.replaceChildren(); if (t) { const s = document.createElement('span'); s.textContent = t; e.append(s); if (!keep) hintT = setTimeout(() => e.replaceChildren(), 5000); } };
+let hintT; const hint = (t, keep, act) => { clearTimeout(hintT); const e = $('hint'); e.replaceChildren(); if (t) { const s = document.createElement('span'); s.textContent = t; if (act) { const b = document.createElement('button'); b.textContent = act[0]; b.onclick = () => { hint(''); act[1](); }; s.append(b); } e.append(s); if (!keep) hintT = setTimeout(() => e.replaceChildren(), act ? 9000 : 5000); } }; // act: [testo, azione]
 
 /* ---------- foto e scansione ---------- */
 async function loadImage(src) { const im = new Image(); im.src = src; await im.decode(); return im; }
@@ -54,7 +55,7 @@ async function aiScan(keepSkin) {
     const o = await aiBody(me.sg, p => { if (ph === me && p < 1) hint(`Scarico l'AI: ${Math.round(p * 100)}%`, true); }); if (ph !== me) return;
     const f = keepSkin || S.tool === 'mask' ? me.mask : A.skinOf(me, o); me.net = B.pack(o); me.D = G.bilinear(o.dep.d, o.dep.w, o.dep.h, ...g.grid); me.scan = '';
     if (f) { me.mask = f; me.how = 'Pelle riconosciuta con l\'AI, sul dispositivo.'; } else me.how = 'L\'AI non ha trovato pelle: uso il colore.';
-    volume(); S.layers.forEach(l => { if (me.keep) keepOnSkin(l); else [l.x, l.y] = center(); l.dirty = true; }); if (S.tool === 'mask') showMask();
+    volume(); S.layers.forEach(l => { if (me.keep) keepOnSkin(l); else { [l.x, l.y] = center(); delete l.area; } l.dirty = true; }); if (S.tool === 'mask') showMask();
   } catch (x) { console.warn('AI non disponibile', x); if (ph !== me) return; me.how = 'AI non disponibile qui: uso il colore.'; me.scan = S.want ? '' : 'Riconoscimento delle parti non disponibile: scegli tu la zona.'; if (S.want) { me.kind = limit(me.kind); listZones(); mainPart(); volume(); } }
   hint(''); ui(); draw();
 }
@@ -93,26 +94,40 @@ let probe = null; const gridLayer = () => sel() || (probe ||= (([x, y]) => ({ x,
 function surface() {
   if (!ph) return;
   const [w, h] = g.grid; g.perCm = A.scaleOf(ph, w, h, S, ph.W); A.solid(ph, w, h, S, g.perCm); ph.mesh = false; probe = null;
-  { const [w, h] = g.grid, W = Math.round(w / 2), H = Math.round(h / 2); ph.lo = { grid: [W, H], m: new Int32Array(W * H), v: new Float32Array(W * H) }; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = Math.min(h - 1, y * 2) * w + Math.min(w - 1, x * 2), o = y * W + x; ph.lo.m[o] = ph.parts[i]; ph.lo.v[o] = ph.vol[i] / 2; } }
+  { const [w, h] = g.grid, W = Math.round(w / 2), H = Math.round(h / 2); ph.lo = { grid: [W, H], pick: a => { const o = new Uint8Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) o[y * W + x] = a[Math.min(h - 1, y * 2) * w + Math.min(w - 1, x * 2)]; return o; }, m: new Int32Array(W * H), v: new Float32Array(W * H) }; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = Math.min(h - 1, y * 2) * w + Math.min(w - 1, x * 2), o = y * W + x; ph.lo.m[o] = ph.parts[i]; ph.lo.v[o] = ph.vol[i] / 2; } }
   S.layers.forEach(l => l.uvT && keepOnSkin(l)); S.layers.forEach(l => (l.dirty = true)); ui(); draw();
 }
 const onSkin = (x, y) => { const [w, h] = g.grid, X = Math.floor(x * w), Y = Math.floor(y * h); return X >= 0 && Y >= 0 && X < w && Y < h && ph.gm[Y * w + X] > 0; };
 function center() { const [w, h] = g.grid; let b = -1, k = 0; for (let i = 0; i < ph.base.length; i++) { const x = i % w / w - .5, y = ((i / w) | 0) / h - .5, v = ph.thick[i] / ph.r * .5 + ph.base[i] / ph.r * .5 - 1.6 * (x * x + y * y); if (ph.gm[i] && v > b) { b = v; k = i; } } return [(k % w + .5) / w, (((k / w) | 0) + .5) / h]; }
-function keepOnSkin(l) { if (ph && !onSkin(l.x, l.y)) [l.x, l.y] = center(); }
+/* Area del corpo di un disegno: da li' non esce. l.area = nome dell'area, oppure Z.ALL per tutto il corpo. */
+const cellAt = (x, y) => Math.floor(y * g.grid[1]) * g.grid[0] + Math.floor(x * g.grid[0]);
+function areasOf() { if (ph.aKey?.[0] !== ph.kind || ph.aKey[1] !== ph.gm || ph.aKey[2] !== ph.parts) { const [w, h] = g.grid, { at } = G.zones(ph.kind, ph.gm, w, h); ph.areas = Z.areas(ph.kind, ph.gm, w, h, ph.left, Z.seams(at, ph.parts, ph.even, w, h, ph.w, ph.h)); ph.aKey = [ph.kind, ph.gm, ph.parts]; } return ph.areas; }
+const areaAt = (x, y) => { const i = cellAt(x, y), A = areasOf(); return A.at[i] ? Z.areaAt(A, A.at[i], ph.kind[i]) : null; };
+/* Se il riconoscimento e' incerto (primi piani difficili) si parte da tutto il corpo: meglio non tagliare il disegno su un confine sbagliato. */
+function areaOf(l) { if (l.area === Z.ALL) return null; const A = areasOf(); let e = A.list.find(e => e.id === l.area); if (!e && onSkin(l.x, l.y)) { e = ph.net && !ph.fixed && ph.sure < .6 ? null : areaAt(l.x, l.y); l.area = e ? e.id : Z.ALL; } return e || null; }
+const areaMask = e => e ? e.on ||= ph.areas.at.map(z => z && e.zones.has(z) ? 1 : 0) : ph.gm;
+const inArea = (l, x, y) => onSkin(x, y) && areaMask(areaOf(l))[cellAt(x, y)] > 0;
+const nearIn = (l, x, y) => { const [w, h] = g.grid, k = Z.nearest(areaMask(areaOf(l)), w, h, x * w - .5, y * h - .5); return k < 0 ? null : [(k % w + .5) / w, (((k / w) | 0) + .5) / h]; };
+/** Sposta il centro del disegno; se il punto e' fuori dalla sua area segue il bordo. */
+function moveTo(l, x, y) { if (!inArea(l, x, y)) { const p = !S.v3 && nearIn(l, x, y); if (!p) return; [x, y] = p; } l.x = x; l.y = y; l.dirty = true; }
+/** Cambia area; p: punto dove appoggiarlo, altrimenti il punto piu' largo dell'area. */
+function setArea(l, id, p) { mark(); l.area = id; l.dirty = true; if (p && inArea(l, ...p)) [l.x, l.y] = p; else if (!inArea(l, l.x, l.y)) { const [w, h] = g.grid, m = areaMask(areaOf(l)), d = G.edgeDistance(m, w, h); let b = -1, k = -1, X = 0, Y = 0, c = 0; for (let i = 0; i < m.length; i++) if (m[i]) { X += i % w; Y += (i / w) | 0; c++; } X /= c; Y /= c; for (let i = 0; i < m.length; i++) if (m[i]) { const v = Math.min(d[i], w) - .15 * Math.hypot(i % w - X, ((i / w) | 0) - Y); if (v > b || k < 0) { b = v; k = i; } } if (k >= 0) [l.x, l.y] = [(k % w + .5) / w, (((k / w) | 0) + .5) / h]; } S.rest = false; flash(); ui(); draw(); }
+let veilT = 0; const flash = () => { veilT = performance.now() + 1300; setTimeout(draw, 1350); }; // mostra per un attimo l'area scelta
+function keepOnSkin(l) { if (ph && !inArea(l, l.x, l.y)) { const p = nearIn(l, l.x, l.y); [l.x, l.y] = p || center(); } }
 let peek = 0, peekT = 0; const gridOn = () => S.grid || peek; // la griglia appare da sola mentre si regola la forma
 const showForm = () => { peek = 1; clearTimeout(peekT); peekT = setTimeout(() => { peek = 0; draw(); }, 2500); };
 let fast = false, fastT = 0; const settle = () => { clearTimeout(fastT); if (fast) { fast = false; S.layers.forEach(l => { if (l.grid === ph.lo.grid) l.dirty = true; }); draw(); } }, quick = ms => { fast = true; clearTimeout(fastT); if (ms) fastT = setTimeout(settle, ms); };
 function wrap(l) {
   // mentre si trascina basta mezza risoluzione; al rilascio si ricalcola fine
   const lo = fast && ph.lo, [w, h] = l.grid = lo ? lo.grid : g.grid, k = lo ? 2 : 1, need = Math.hypot(l.w, l.h) / 2 * g.perCm * 1.12 * (S.reach || 1) + 14;
-  const P = lo ? lo.m : ph.parts, me = ph.parts[Math.floor(l.y * g.grid[1]) * g.grid[0] + Math.floor(l.x * g.grid[0])]; // il tatuaggio resta sulla parte del corpo toccata
-  l.uv = G.tattooMap(lo ? lo.v : ph.vol, P.map(v => v === me ? 1 : 0), w, h, l.x * w - .5, l.y * h - .5, gridOn() ? 1e4 : need / k, Math.min(Math.hypot(l.w, l.h) * .3 * g.perCm, g.grid[0] / 3) / k); if (lo) for (let i = 0; i < l.uv.length; i++) l.uv[i] *= 2;
+  const P = lo ? lo.m : ph.parts, me = ph.parts[cellAt(l.x, l.y)], e = areaOf(l), M = e && (lo ? e.lo ||= lo.pick(areaMask(e)) : areaMask(e)); // il tatuaggio resta sulla parte del corpo toccata
+  l.uv = G.tattooMap(lo ? lo.v : ph.vol, P.map((v, i) => v === me && (!M || M[i]) ? 1 : 0), w, h, l.x * w - .5, l.y * h - .5, gridOn() ? 1e4 : need / k, Math.min(Math.hypot(l.w, l.h) * .3 * g.perCm, g.grid[0] / 3) / k); if (lo) for (let i = 0; i < l.uv.length; i++) l.uv[i] *= 2;
   l.reach = gridOn() ? 1e4 : need; l.uvT = R.uvTexture(l.uv, w, h, l.uvT); l.dirty = false;
 }
 
 /* ---------- tatuaggi ---------- */
 function art(src, cut, more = {}) { const c = clean(src, src.naturalWidth || src.width, src.naturalHeight || src.height, cut); if (!c) return null; const id = more.id || nid; nid = Math.max(nid, id) + 1; arts.set(id, { ...more, src, cut, canvas: c, tex: R.tex(c, { mip: true, premul: true }) }); return id; }
-function addLayer(aid, cm) { if (!ph) return hint('Carica prima la foto del cliente.'); const c = arts.get(aid).canvas, [x, y] = center(); mark(); S.zones = false; const [lw, lh] = G.fitSize(cm, cm * c.height / c.width); S.layers.push({ art: aid, x, y, w: lw, h: lh, rot: 0, flip: false, opacity: .94, dirty: true, born: calm.matches ? 0 : performance.now() }); S.sel = S.layers.length - 1; S.rest = false; ui(); draw(); }
+function addLayer(aid, cm) { if (!ph) return hint('Carica prima la foto del cliente.'); const c = arts.get(aid).canvas, [x, y] = center(); mark(); S.zones = false; const [lw, lh] = G.fitSize(cm, cm * c.height / c.width); S.layers.push({ art: aid, x, y, w: lw, h: lh, rot: 0, flip: false, opacity: .94, dirty: true, born: calm.matches ? 0 : performance.now() }); S.sel = S.layers.length - 1; S.rest = false; S.tab = 'tat'; ui(); draw(); }
 const layerTex = l => { l.tex = arts.get(l.art).tex; };
 const past = [], next = []; const snap = () => JSON.stringify({ sel: S.sel, age: S.age, l: layersOut() });
 function mark() { const s = snap(); if (past.at(-1) !== s) { past.push(s); if (past.length > 80) past.shift(); } next.length = 0; }
@@ -124,7 +139,7 @@ let cover = null, studio = null, raf = 0; const draw = () => { raf ||= requestAn
 const dpr = () => Math.min(2, devicePixelRatio || 1);
 function paint() {
   raf = 0; const D = dpr(), W = Math.round(stage.clientWidth * D), H = Math.round(stage.clientHeight * D); if (view.width !== W || view.height !== H) { view.width = W; view.height = H; }
-  if (!ph) { R.clear(BG); for (const n of ['handles', 'zones', 'tags']) $(n).hidden = true; $('frame').setAttribute('hidden', ''); return; }
+  if (!ph) { R.clear(BG); for (const n of ['handles', 'zones', 'tags', 'tatbar']) $(n).hidden = true; $('veil').classList.remove('on'); $('frame').setAttribute('hidden', ''); return; }
   for (const l of S.layers) { layerTex(l); if (l.dirty || (gridOn() && l.reach < 1e4 && l === sel()) || l.reach < Math.hypot(l.w, l.h) / 2 * g.perCm) wrap(l); }
   { let more = false; for (const l of S.layers) if (l.born) { l.fade = Math.min(1, Math.max(0, (performance.now() - l.born) / 240)); if (l.fade < 1) more = true; else l.born = 0; } if (more) draw(); } // un disegno appena messo appare in un quarto di secondo
   const t = S.before || S.tool === 'mask' || S.tool === 'ink' ? R.photo : R.compose(S.layers, g, AGES[S.age][1]).tex, bg = BG, l = sel();
@@ -132,7 +147,7 @@ function paint() {
   if (S.v3) { if (!ph.mesh) { ph.mesh = true; R.setMesh(body(ph, ...g.grid), ...g.grid); } const more = cam.step(performance.now()); R.draw3d(S.clay && !S.layers.length ? R.photo : t, cam.c, q, g, { clay: S.clay, grid: gridOn(), box: l && act && act.t === 'move' }); if (more) draw(); }
   else R.draw(t, { x: S.view.x * D, y: S.view.y * D, s: S.view.s * D }, q, g, { bg, grid: gridOn() && !S.before, box: l && !S.rest && !S.before && !S.split && !S.tool && !S.zones, tint: S.tool === 'mask' });
   { const on = S.split && !S.v3 && !S.tool && !S.zones && !S.before && S.layers.length; $('cmp').hidden = !on; if (on) { const X = S.split * stage.clientWidth; R.draw(R.photo, { x: S.view.x * D, y: S.view.y * D, s: S.view.s * D }, null, g, { cut: X * D }); $('cmp').style.transform = `translateX(${X}px)`; $('cmp').setAttribute('aria-valuenow', Math.round(S.split * 100)); } }
-  placeHandle(); placeZones(); cover?.tick();
+  placeHandle(); placeZones(); placeVeil(); cover?.tick();
 }
 /** Porta l'inquadratura a v con un movimento breve; ogni altro gesto lo interrompe. */
 let glide = 0; function moveView(v, ms = 200) { const a = { ...S.view }, t0 = performance.now(), me = ++glide; if (calm.matches || !a.s) { S.view = v; return draw(); } let last = null; const f = () => { if (me !== glide || (last && S.view !== last)) return; const t = Math.min(1, (performance.now() - t0) / ms), k = 1 - (1 - t) ** 3, s = a.s * (v.s / a.s) ** k, q = Math.abs(v.s - a.s) < 1e-6 ? k : (s - a.s) / (v.s - a.s); S.view = last = { s, x: a.x + (v.x - a.x) * q, y: a.y + (v.y - a.y) * q }; paint(); if (t < 1) requestAnimationFrame(f); }; f(); }
@@ -157,7 +172,7 @@ function locate(l, X, Y) {
 const HS = [['tl', -1, -1], ['tr', 1, -1], ['br', 1, 1], ['bl', -1, 1], ['l', -1, 0, 1], ['r', 1, 0, 1], ['t', 0, -1, 1], ['b', 0, 1, 1], ['rot', 0, -1]];
 const HN = { l: 'Allunga a sinistra', r: 'Allunga a destra', t: 'Allunga in alto', b: 'Allunga in basso', rot: 'Ruota' };
 function placeHandle() {
-  const l = sel(), off = !l || S.rest || S.zones || S.v3 || S.before || S.split || !!S.tool || !l.uv; $('handles').hidden = off; $('frame').toggleAttribute('hidden', !!off); if (off) return;
+  const l = sel(), off = !l || S.rest || S.zones || S.v3 || S.before || S.split || !!S.tool || !l.uv; $('handles').hidden = off; $('frame').toggleAttribute('hidden', !!off); if (off) return placeBar(null);
   const C = toScreen(l.x, l.y), at = [], pt = {}, k = S.view.s * ph.W / g.grid[0] * g.perCm, c = Math.cos(l.rot), s = Math.sin(l.rot);
   for (const [n, sx, sy] of HS) {
     const e = $('h-' + n), up = n === 'rot' ? 34 / k : 0, X = sx * l.w / 2, Y = sy * l.h / 2 - up; let p, f = 1;
@@ -170,7 +185,18 @@ function placeHandle() {
     e.hidden = at.some(q => Math.hypot(q[0] - x, q[1] - y) < 20) && n !== 'rot'; if (!e.hidden) at.push([x, y]);
     e.style.transform = `translate(${x}px,${y}px)`; if (n !== 'rot') e.style.cursor = ['ew', 'nwse', 'ns', 'nesw'][((Math.round(Math.atan2(y - C[1], x - C[0]) / (Math.PI / 4)) % 4) + 4) % 4] + '-resize';
   }
-  const ring = ['tl', 't', 'tr', 'r', 'br', 'b', 'bl', 'l']; $('frame').firstElementChild.setAttribute('d', ring.map((a, i) => { const p = pt[a], q = pt[ring[(i + 1) % 8]]; return p[2] || q[2] ? `M${p[0]} ${p[1]}L${q[0]} ${q[1]}` : ''; }).join(''));
+  const ring = ['tl', 't', 'tr', 'r', 'br', 'b', 'bl', 'l']; placeBar([C, ...at]); $('frame').firstElementChild.setAttribute('d', ring.map((a, i) => { const p = pt[a], q = pt[ring[(i + 1) % 8]]; return p[2] || q[2] ? `M${p[0]} ${p[1]}L${q[0]} ${q[1]}` : ''; }).join(''));
+}
+/** Mentre si trascina il resto del corpo si scurisce: si vede dove il disegno puo' stare. */
+function placeVeil() {
+  const c = $('veil'), l = sel(), e = l && !S.v3 && !S.tool && !S.zones && !S.before && ((act && act.t === 'move' && act.m) || performance.now() < veilT) && ph.zones && areasOf().list.length > 1 ? areaOf(l) : null; c.classList.toggle('on', !!e); if (!e) return; const [w, h] = g.grid;
+  if (c.of !== e || c.width !== w || c.height !== h) { c.of = e; c.width = w; c.height = h; const x = c.getContext('2d'), d = x.createImageData(w, h), M = areaMask(e); for (let i = 0; i < w * h; i++) if (ph.gm[i] && !M[i]) d.data.set([7, 8, 13, 150], i * 4); x.putImageData(d, 0, 0); }
+  c.style.transform = `translate(${S.view.x}px,${S.view.y}px) scale(${ph.W * S.view.s / w},${ph.H * S.view.s / h})`;
+}
+/** Comandi accanto al disegno: sopra la cornice, o sotto se sopra non c'e' posto. */
+function placeBar(P) {
+  const b = $('tatbar'); b.hidden = !P || (act && act.m); if (b.hidden) return; const W = stage.clientWidth, H = stage.clientHeight, bw = b.offsetWidth / 2, ys = P.map(p => p[1]), top = Math.min(...ys) - 44, low = Math.max(...ys) + 44, y = top > 84 ? top : low < H - 84 ? low : H - 96, x = Math.max(bw + 10, Math.min(W - bw - 10, P[0][0]));
+  b.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`;
 }
 /** Colori e nomi delle zone sopra la foto. */
 function placeZones() {
@@ -236,17 +262,19 @@ view.addEventListener('pointerdown', e => {
   if (S.v3) { const k = e.button || e.shiftKey ? -1 : hit(u, v); if (k < 0) act = { t: e.button || e.shiftKey ? 'slide' : 'orbit' }; else { S.sel = k; const q = sel(); act = { t: 'move', dx: q.x - u, dy: q.y - v }; quick(); } ui(); draw(); }
   else if (S.tool === 'ruler') { act = { t: 'ruler', a: [u, v] }; }
   else if (S.tool === 'mask') maskDown(p, e.altKey); else if (S.tool === 'ink') { zh.push((ph.paint ||= new Int8Array(ph.kind.length)).slice()); if (zh.length > 25) zh.shift(); act = { t: 'zone' }; zoneStroke(p, p); } else if (S.tool === 'zone') { zh.push(zoneSnap()); if (zh.length > 25) zh.shift(); ph.mask = ph.mask.slice(); ph.gm = ph.gm.slice(); act = { t: 'zone' }; zoneStroke(p, p); }
-  else { const k = hit(u, v); if (k >= 0) { S.sel = k; S.rest = false; const q = sel(); act = { t: 'move', dx: q.x - u, dy: q.y - v }; S.zones = false; quick(); ui(); draw(); } else act = { t: 'pan', p, x: S.view.x, y: S.view.y, tap: !e.button }; }
+  else { const k = hit(u, v); if (k >= 0) { S.sel = k; S.rest = false; S.tab = 'tat'; const q = sel(); act = { t: 'move', dx: q.x - u, dy: q.y - v }; S.zones = false; quick(); ui(); draw(); } else act = { t: 'pan', p, x: S.view.x, y: S.view.y, tap: !e.button }; }
 });
 view.addEventListener('pointermove', e => {
   if (!pts.has(e.pointerId) || !act) return; const p = pos(e); const prev = pts.get(e.pointerId); pts.set(e.pointerId, p); const [u, v] = /move|ruler/.test(act.t) ? at(p) : [0, 0], l = sel();
-  if (act.t === 'move') { if (!act.m) { if (Math.hypot(p[0] - prev[0], p[1] - prev[1]) < .5) return; mark(); act.m = 1; } const x = u + act.dx, y = v + act.dy; if (onSkin(x, y)) { l.x = x; l.y = y; l.dirty = true; } draw(); }
+  if (act.t === 'move') { if (!act.m) { if (Math.hypot(p[0] - prev[0], p[1] - prev[1]) < .5) return; mark(); act.m = 1; } moveTo(l, u + act.dx, v + act.dy); stay(l, u, v); draw(); }
   else if (act.t === 'pan') { if (act.tap && Math.hypot(p[0] - act.p[0], p[1] - act.p[1]) > (e.pointerType === 'touch' ? 10 : 4)) act.tap = false; S.view.x = act.x + p[0] - act.p[0]; S.view.y = act.y + p[1] - act.p[1]; draw(); }
   else if (act.t === 'orbit') cam.turn((p[0] - prev[0]) * .008, (p[1] - prev[1]) * .008); else if (act.t === 'slide') cam.pan((p[0] - prev[0]) / stage.clientWidth * 2, (prev[1] - p[1]) / stage.clientHeight * 2);
   else if (act.t === 'zone') zoneStroke(prev, p);
   else if (act.t === 'brush') { stroke(prev, p, act.on); draw(); } else if (act.t === 'ruler') drawRuler(act.a, [u, v]);
   else if (act.t === 'pinch' && pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), r = Math.atan2(b[1] - a[1], b[0] - a[0]); if (act.tat && l) { resize(l, act.w * d / act.d); l.rot = wrapA(act.rot + r - act.r); ui(); draw(); } else { const c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; zoom(d / act.d, ...c); if (S.v3) cam.pan((c[0] - act.c[0]) / stage.clientWidth * 2, (act.c[1] - c[1]) / stage.clientHeight * 2); else { S.view.x += c[0] - act.c[0]; S.view.y += c[1] - act.c[1]; } act.d = d; act.c = c; } }
 });
+/** Il cursore e' finito su un'altra parte del corpo mentre si trascina: il disegno resta dov'e', ma si puo' spostare con un clic. */
+function stay(l, u, v) { const e = areaOf(l); if (!e || act.told || !onSkin(u, v) || areaMask(e)[cellAt(u, v)]) return; const o = areaAt(u, v); if (!o || o.id === e.id) return; act.told = 1; hint(`Il disegno resta su: ${e.name.toLowerCase()}.`, false, [`Sposta su: ${o.name.toLowerCase()}`, () => S.layers.includes(l) && setArea(l, o.id, [u, v])]); }
 const up = e => { pts.delete(e.pointerId); if (!act) return; if (act.t === 'move') settle(); if (act.tap && e.type === 'pointerup' && sel() && !S.rest) { S.rest = true; draw(); } if (act.t === 'orbit') cam.drop(); if (act.t === 'ruler' && S.line) { $('cal').hidden = false; $('cal-cm').focus(); hint('Scrivi quanto misura il tratto nel pannello.', true); } if (act.t === 'zone') { if (S.tool === 'zone') listZones(); editor(); draw(); } act = null; ui(); };
 view.addEventListener('pointerup', up); view.addEventListener('pointercancel', up);
 // la cornice sparisce toccando altrove o con Esc e torna quando si tocca il tatuaggio o un suo comando
@@ -255,7 +283,7 @@ for (const n of ['input', 'click']) $('edit').addEventListener(n, e => { if (S.r
 let wh = null, whT = 0;
 const isMouse = e => e.deltaMode === 1 || (!e.deltaX && Math.abs(e.deltaY) >= 50 && Math.abs(e.wheelDeltaY || 0) % 120 === 0);
 const target = p => { const l = sel(); return !S.tool && l && (S.v3 || !S.rest) && hit(...at(p)) === S.sel ? l : null; };
-const slide = (l, dx, dy) => { const f = S.v3 ? R.scale3(cam.c, g, stage.clientWidth, stage.clientHeight) * g.grid[0] / ph.W : S.view.s, x = wh.x + dx / f / ph.W, y = wh.y + dy / f / ph.H; wh.x = x; wh.y = y; if (onSkin(x, y)) { l.x = x; l.y = y; l.dirty = true; } };
+const slide = (l, dx, dy) => { const f = S.v3 ? R.scale3(cam.c, g, stage.clientWidth, stage.clientHeight) * g.grid[0] / ph.W : S.view.s, x = wh.x + dx / f / ph.W, y = wh.y + dy / f / ph.H; wh.x = x; wh.y = y; moveTo(l, x, y); };
 view.addEventListener('wheel', e => {
   e.preventDefault(); if (!ph) return; const p = pos(e); if (!wh) { const l = target(p); wh = { l, x: l && l.x, y: l && l.y, mouse: isMouse(e) }; if (l) mark(); } clearTimeout(whT); whT = setTimeout(() => { wh = null; }, 220);
   const l = wh.l, pinch = Math.exp(-Math.max(-50, Math.min(50, e.deltaY)) * .01), wheel = Math.exp(-e.deltaY * (e.deltaMode ? .03 : .0012));
@@ -274,12 +302,12 @@ for (const [n, sx, sy, sd] of HS) {
   h.addEventListener('pointermove', e => { const l = sel(); if (!s || !l) return; const p = pos(e);
     if (n === 'rot') { let r = wrapA(s.r + Math.atan2(p[1] - s.c[1], p[0] - s.c[0]) - s.a); const q = Math.round(r / (Math.PI / 4)) * Math.PI / 4; if (Math.abs(r - q) < .035) r = q; l.rot = r; }
     else if (sd) { const o = under(s.map, p); if (!o || !s.o) return; const k = sx ? 'w' : 'h', dir = sx || sy, v = lim(s[k] + (o[sx ? 0 : 1] - s.o[sx ? 0 : 1]) * dir), m = (v - s[k]) / 2 * dir; // il lato opposto resta fermo
-      if (e.altKey) l[k] = lim(s[k] + 2 * (v - s[k])); else { const c = locate(s.map, sx ? m : 0, sx ? 0 : m); l[k] = v; if (c && c[2] < 1 && onSkin(c[0], c[1])) { l.x = c[0]; l.y = c[1]; l.dirty = true; } } }
+      if (e.altKey) l[k] = lim(s[k] + 2 * (v - s[k])); else { const c = locate(s.map, sx ? m : 0, sx ? 0 : m); l[k] = v; if (c && c[2] < 1 && inArea(l, c[0], c[1])) { l.x = c[0]; l.y = c[1]; l.dirty = true; } } }
     else { const f = Math.hypot(p[0] - s.c[0], p[1] - s.c[1]) / s.d; shape(l, s.w * f, s.h * f); }
     ui(); draw(); });
   for (const k of ['pointerup', 'pointercancel']) h.addEventListener(k, () => { s = null; settle(); });
 }
-view.addEventListener('keydown', e => { const turn = S.v3 && { ArrowLeft: [-.12, 0], ArrowRight: [.12, 0], ArrowUp: [0, -.12], ArrowDown: [0, .12] }[e.key]; if (turn) { e.preventDefault(); cam.grab(); if (!S.v3) return; cam.turn(...turn); return cam.grab(); } const l = sel(), d = e.shiftKey ? .01 : .002, m = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key]; if (!l || (S.rest && !S.v3)) return; if (m) { e.preventDefault(); mark(); if (onSkin(l.x + m[0], l.y + m[1])) { l.x += m[0]; l.y += m[1]; l.dirty = true; draw(); } } else if ({ q: 1, e: 1 }[e.key.toLowerCase()]) { mark(); l.rot = wrapA(l.rot + (e.key.toLowerCase() === 'q' ? -1 : 1) * (e.shiftKey ? 5 : 1) * Math.PI / 180); ui(); draw(); } else if (/^[+=-]$/.test(e.key)) { mark(); resize(l, l.w * (e.key === '-' ? .98 : 1.02)); ui(); draw(); } else if (e.key === 'Delete' || e.key === 'Backspace') $('del').click(); });
+view.addEventListener('keydown', e => { const turn = S.v3 && { ArrowLeft: [-.12, 0], ArrowRight: [.12, 0], ArrowUp: [0, -.12], ArrowDown: [0, .12] }[e.key]; if (turn) { e.preventDefault(); cam.grab(); if (!S.v3) return; cam.turn(...turn); return cam.grab(); } const l = sel(), d = e.shiftKey ? .01 : .002, m = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key]; if (!l || (S.rest && !S.v3)) return; if (m) { e.preventDefault(); mark(); if (inArea(l, l.x + m[0], l.y + m[1])) { l.x += m[0]; l.y += m[1]; l.dirty = true; draw(); } } else if ({ q: 1, e: 1 }[e.key.toLowerCase()]) { mark(); l.rot = wrapA(l.rot + (e.key.toLowerCase() === 'q' ? -1 : 1) * (e.shiftKey ? 5 : 1) * Math.PI / 180); ui(); draw(); } else if (/^[+=-]$/.test(e.key)) { mark(); resize(l, l.w * (e.key === '-' ? .98 : 1.02)); ui(); draw(); } });
 addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && e.target.type !== 'number') { e.preventDefault(); if (S.tool === 'mask') return $('e-undo').click(); if (S.tool === 'zone' || S.tool === 'ink') return $('z-undo').click(); if (document.body.classList.contains('studio')) return studio.undo(e.shiftKey); (e.shiftKey ? $('redo') : $('undo')).click(); } });
 
 /* ---------- pannello ---------- */
@@ -289,14 +317,20 @@ const setFam = f => { ph.fam = f; zoneKey = ''; volume(); S.layers.forEach(keepO
 let zoneKey = ''; function panelZones() {
   { const free = ph && ph.net && !ph.busy && !ph.fixed && !S.want, [A, L] = [/braccio|mano/, /coscia|polpaccio|piede/].map(q => free ? ph.zones.reduce((t, z) => t + (q.test(z.part) ? z.share : 0), 0) : 0), ask = free && !ph.fam && ph.doubt >= B.ASK && A + L >= .4; // con solo una mano sul bordo la domanda non serve
     $('fam-ask').hidden = !ask; const s = $('swap-fam'); s.hidden = !(free && !ask && A + L >= .4); s.dataset.f = L > A ? 'braccio' : 'gamba'; s.textContent = L > A ? 'È un braccio, non una gamba' : 'È una gamba, non un braccio'; }
-  $('z-box').hidden = !S.zbox; $('z-toggle').setAttribute('aria-expanded', !!S.zbox); if (!ph) $('zone-note').textContent = ''; if (!ph || !ph.zones) return; $('z-sum').textContent = ph.zones.length ? zoneName(ph.zones[0]) + (ph.zones.length > 1 ? ` + ${ph.zones.length - 1}` : '') : 'nessuna'; $('zone-note').textContent = ph.scan || (ph.sure !== undefined && ph.sure < .7 && $('fam-ask').hidden ? 'Non sono sicuro di cosa si vede: apri "Zone del corpo" e correggi se serve.' : ''); $('show-zones').setAttribute('aria-pressed', !!S.zones); { const l = sel(); $('where').textContent = l ? 'Sulla zona: ' + PARTS[partAt(l.x, l.y)][0].toLowerCase() : ''; }
+  $('z-box').hidden = !S.zbox; $('z-toggle').setAttribute('aria-expanded', !!S.zbox); if (!ph) $('zone-note').textContent = ''; if (!ph || !ph.zones) return; $('z-sum').textContent = ph.zones.length ? zoneName(ph.zones[0]) + (ph.zones.length > 1 ? ` + ${ph.zones.length - 1}` : '') : 'nessuna'; $('zone-note').textContent = ph.scan || (ph.sure !== undefined && ph.sure < .7 && $('fam-ask').hidden ? 'Non sono sicuro di cosa si vede: apri "Zone del corpo" e correggi se serve.' : ''); $('show-zones').setAttribute('aria-pressed', !!S.zones); 
   $('swap').hidden = !ph.zones.some(z => /schiena|petto|addome/.test(z.part)); $('swap').textContent = ph.zones.some(z => z.part === 'schiena') ? 'È il petto, non la schiena' : 'È la schiena, non il petto';
   const key = ph.zones.map(z => z.id + z.part + z.side + Math.round(z.share * 100)).join() + !!ph.back; if (key === zoneKey) return; zoneKey = key;
   $('list').replaceChildren(...ph.zones.map((z, i) => { const li = document.createElement('li'), dot = document.createElement('i'), s = document.createElement('select'), o = document.createElement('span'); dot.style.background = HUE[z.part]; s.setAttribute('aria-label', 'Zona ' + (i + 1)); s.append(...Object.entries(PARTS).map(([k]) => new Option(k === z.part ? zoneName(z) : PARTS[k][0], k))); if (ph.zones.length > 1) s.append(new Option('Togli questa zona', 'x')); s.value = z.part;
     s.onchange = () => { if (s.value === 'x') return cutZone(z); const k = G.KINDS.indexOf(s.value); ph.kind = ph.kind.map((v, j) => ph.at[j] === z.id ? k : v); S.zones = true; zoneKey = ''; fixParts(); }; o.textContent = Math.max(1, Math.round(z.share * 100)) + '%'; li.append(dot, s, o); return li; }), ...(ph.back ? [Object.assign(document.createElement('li'), { className: 'back' })] : []));
   if (ph.back) { const b = document.createElement('button'); b.textContent = 'Rimetti la zona tolta'; b.onclick = () => { const q = ph.back; Object.assign(ph, { mask: q.mask, kind: q.kind }); const fixed = q.fixed; ph.gm = G.resample(ph.mask, ph.w, ph.h, ...g.grid).map(v => v > .5 ? 1 : 0); fixParts(); ph.fixed = fixed; hint(''); }; $('list').lastChild.append(b); }
 }
+let areaKey = ''; function panelArea() {
+  const l = sel(), A = l && ph && ph.zones && !ph.busy ? areasOf().list : [], on = A.length > 1; $('area-box').hidden = !on; if (!on) return; const e = areaOf(l), id = e ? e.id : Z.ALL, key = A.map(a => a.id + a.name).join() + id; if (key === areaKey) return; areaKey = key;
+  $('area').replaceChildren(...[...A.map(a => [a.id, a.name]), [Z.ALL, 'Tutto il corpo']].map(([k, n]) => { const b = document.createElement('button'); b.textContent = n; b.setAttribute('aria-pressed', k === id); b.onclick = () => setArea(sel(), k); return b; }));
+}
+const tab = t => { S.tab = t; ui(); }; for (const b of $('tabs').children) b.onclick = () => tab(b.dataset.t);
 let shown = ''; function ui() {
+  panelArea(); $('p-edit').dataset.tab = S.tab; for (const b of $('tabs').children) b.setAttribute('aria-pressed', b.dataset.t === S.tab); $('no-tat').hidden = !!S.layers.length;
   const l = sel(); $('edit').hidden = !l; $('op').disabled = !l; $('undo').disabled = !past.length; $('redo').disabled = !next.length;
   if (l) { $('dims').textContent = `${nf(l.w)} cm`; $('hgt').value = W2S(l.h); if (document.activeElement !== $('hgt-cm')) $('hgt-cm').value = l.h.toFixed(1); { const q = arts.get(l.art).canvas, k = l.h / l.w * q.width / q.height; $('stretch-o').textContent = nf(l.h) + ' cm' + (Math.abs(k - 1) > .01 ? `, ${k > 1 ? 'allungato' : 'schiacciato'} ${Math.round(Math.abs(k - 1) * 100)}%` : ''); $('ratio').hidden = Math.abs(k - 1) <= .01; } $('size').value = W2S(l.w); if (document.activeElement !== $('size-cm')) $('size-cm').value = l.w.toFixed(1); const d = Math.round(l.rot * 180 / Math.PI); $('rot').value = d; $('rot-o').textContent = d + '°'; $('op').value = l.opacity; $('op-o').textContent = Math.round(l.opacity * 100) + '%'; const c = arts.get(l.art).cut; $('cut').value = c; $('cut-o').textContent = Math.round(c * 200) + '%'; }
   $('depth').value = S.depth; $('depth-o').textContent = Math.round(S.depth * 100) + '%'; $('rel').value = S.rel; $('rel-o').textContent = Math.round(S.rel * 100) + '%'; $('how').textContent = !ph || /con l'AI/.test(ph.how) ? '' : ph.how; document.body.classList.toggle('nophoto', !ph); document.body.classList.toggle('in3d', S.v3 && !!ph); if (now === 'cover') cover?.panel(); else cover?.old(); $('empty').hidden = !!ph; $('sweep').hidden = !(ph && ph.busy); $('on-skin').hidden = !S.layers.length; panelZones();
@@ -304,10 +338,10 @@ let shown = ''; function ui() {
   { const k = S.depth; [...$('shape').children].forEach((b, i) => b.setAttribute('aria-pressed', Math.abs(k - SHAPES[i]) < .03)); }
   [...$('age').children].forEach((b, i) => b.setAttribute('aria-pressed', i === S.age)); for (const t of ['ruler', 'mask', 'zone']) $('t-' + t).setAttribute('aria-pressed', S.tool === t);
   $('grid').setAttribute('aria-pressed', S.grid); $('v3d').setAttribute('aria-pressed', S.v3 && !cam.leaving); $('split').setAttribute('aria-pressed', !!S.split); $('v3-bar').hidden = !S.v3 || !ph; $('cv-modes').hidden = now !== 'cover' || S.v3; $('v3-spin').setAttribute('aria-pressed', cam.spinning); $('v3-clay').setAttribute('aria-pressed', S.clay); view.classList.toggle('aim', !!S.tool);
-  const key = S.layers.map(l => l.art + ':' + arts.get(l.art).cut).join() + '|' + S.sel; if (key !== shown) { shown = key; $('placed').replaceChildren(...S.layers.map((l, i) => { const b = document.createElement('button'); b.append(thumb(arts.get(l.art).canvas)); b.setAttribute('aria-label', 'Seleziona tatuaggio ' + (i + 1)); b.setAttribute('aria-pressed', i === S.sel); b.onclick = () => { S.sel = i; S.rest = false; ui(); draw(); }; return b; })); }
+  const key = S.layers.map(l => l.art + ':' + arts.get(l.art).cut).join() + '|' + S.sel; if (key !== shown) { shown = key; $('placed').replaceChildren(...S.layers.map((l, i) => { const b = document.createElement('button'); b.append(thumb(arts.get(l.art).canvas)); b.setAttribute('aria-label', 'Seleziona tatuaggio ' + (i + 1)); b.setAttribute('aria-pressed', i === S.sel); b.onclick = () => { S.sel = i; S.rest = false; ui(); draw(); }; const d = document.createElement('div'), x = document.createElement('button'); x.className = 'x'; x.textContent = '×'; x.title = 'Rimuovi dalla pelle'; x.setAttribute('aria-label', 'Rimuovi tatuaggio ' + (i + 1)); x.onclick = () => drop(i); d.append(b, x); return d; })); }
 }
 const HINTS = { ruler: 'Trascina una linea sul righello, o tra due punti di cui sai la distanza.', mask: '', zone: 'Colora la pelle con la zona scelta, o passa a Togli per escluderla.', ink: 'Colora i tatuaggi che mancano, oppure togli quello che non è inchiostro.' };
-function tool(t) { if (!ph) return hint('Carica prima la foto del cliente.'); const was = S.tool; S.tool = S.tool === t ? '' : t; if (S.v3 && S.tool) S.v3 = false; hint(S.tool ? HINTS[S.tool] : '', S.tool !== 'zone'); if (S.tool !== 'ruler') { $('ruler').setAttribute('hidden', ''); $('cal').hidden = true; S.line = null; } if (was === 'mask' && S.tool !== 'mask') { ph.back = null; ph.mask = G.cleanMask(ph.mask, ph.w, ph.h); volume(); S.layers.forEach(keepOnSkin); } if (S.tool === 'mask') { mh.length = 0; lastWand = null; } if (S.tool === 'zone' || S.tool === 'ink') { zh.length = 0; S.zk = S.part; S.add = true; whole = { mask: ph.mask, gm: ph.gm }; } if (was === 'zone' && S.tool !== 'zone' && zh.length) fixParts(); editor(); ui(); draw(); }
+function tool(t) { if (!ph) return hint('Carica prima la foto del cliente.'); const was = S.tool; S.tool = S.tool === t ? '' : t; if (S.tool && S.tool !== 'ink') S.tab = 'foto'; if (S.v3 && S.tool) S.v3 = false; hint(S.tool ? HINTS[S.tool] : '', S.tool !== 'zone'); if (S.tool !== 'ruler') { $('ruler').setAttribute('hidden', ''); $('cal').hidden = true; S.line = null; } if (was === 'mask' && S.tool !== 'mask') { ph.back = null; ph.mask = G.cleanMask(ph.mask, ph.w, ph.h); volume(); S.layers.forEach(keepOnSkin); } if (S.tool === 'mask') { mh.length = 0; lastWand = null; } if (S.tool === 'zone' || S.tool === 'ink') { zh.length = 0; S.zk = S.part; S.add = true; whole = { mask: ph.mask, gm: ph.gm }; } if (was === 'zone' && S.tool !== 'zone' && zh.length) fixParts(); editor(); ui(); draw(); }
 for (const t of ['ruler', 'mask']) $('t-' + t).onclick = () => tool(t);
 $('cal').onsubmit = e => { e.preventDefault(); const cm = parseFloat($('cal-cm').value); if (!(cm > 0) || !S.line) return; const [a, b] = S.line, d = Math.hypot((a[0] - b[0]) * ph.W, (a[1] - b[1]) * ph.H); if (d < 5) return; S.cm = d / cm; tool('ruler'); surface(); hint('Scala impostata: le misure del tatuaggio ora sono reali.'); };
 $('m-add').onclick = () => { S.add = true; editor(); }; $('m-sub').onclick = () => { S.add = false; editor(); }; $('e-wand').onclick = () => { S.etool = 'wand'; editor(); }; $('e-brush').onclick = () => { S.etool = 'brush'; editor(); };
@@ -329,8 +363,9 @@ $('swap-fam').onclick = e => setFam(e.currentTarget.dataset.f);
 $('swap').onclick = () => { const back = ph.zones.some(z => z.part === 'schiena'); ph.kind = back ? G.frontView(ph.kind, ph.gm, ...g.grid) : G.backView(ph.kind); S.zones = true; zoneKey = ''; fixParts(); };
 $('age').append(...AGES.map(([n], i) => { const b = document.createElement('button'); b.textContent = n; b.onclick = () => { mark(); S.age = i; ui(); draw(); }; return b; }));
 $('undo').onclick = () => step(past, next); $('redo').onclick = () => step(next, past);
-$('flip').onclick = () => { mark(); sel().flip = !sel().flip; draw(); }; $('del').onclick = () => { if (!sel()) return; mark(); R.del(sel().uvT); S.layers.splice(S.sel, 1); S.sel = S.layers.length - 1; ui(); draw(); };
-$('dup').onclick = () => { const l = sel(); mark(); const y = l.y + .08; S.layers.push({ ...l, uvT: null, uv: null, y: onSkin(l.x, y) ? y : l.y, dirty: true }); S.sel = S.layers.length - 1; ui(); draw(); };
+$('flip').onclick = () => { mark(); sel().flip = !sel().flip; draw(); }; $('del').onclick = () => drop(S.sel); for (const b of $('tatbar').children) b.onclick = () => $(b.dataset.do).click();
+function drop(i) { const l = S.layers[i]; if (!l) return; mark(); R.del(l.uvT); S.layers.splice(i, 1); S.sel = i === S.sel ? S.layers.length - 1 : S.sel - (i < S.sel); ui(); draw(); hint('Tatuaggio rimosso.', false, ['Annulla', () => $('undo').click()]); }
+$('dup').onclick = () => { const l = sel(); mark(); const y = l.y + .08; S.layers.push({ ...l, uvT: null, uv: null, y: inArea(l, l.x, y) ? y : l.y, dirty: true }); S.sel = S.layers.length - 1; ui(); draw(); };
 $('zin').onclick = () => zoomBtn(1.25); $('zout').onclick = () => zoomBtn(.8); $('fit').onclick = fitAll;
 $('split').onclick = () => { if (!ph) return; if (!S.layers.length) return hint('Metti prima un disegno sulla pelle.'); S.split = S.split ? 0 : .5; if (S.split) { S.zones = false; S.v3 = false; if (S.tool) tool(S.tool); hint('Trascina la linea per confrontare prima e dopo.'); } else hint(''); ui(); draw(); };
 { const c = $('cmp'), to = x => { S.split = Math.min(.98, Math.max(.02, x)); draw(); }; c.onpointerdown = e => { e.stopPropagation(); c.setPointerCapture(e.pointerId); c.on = true; }; c.onpointermove = e => { if (c.on) { e.stopPropagation(); to(pos(e)[0] / stage.clientWidth); } }; c.onpointerup = c.onpointercancel = e => { e.stopPropagation(); c.on = false; }; c.onkeydown = e => { const d = { ArrowLeft: -.02, ArrowRight: .02 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); to(S.split + d); } }; }
@@ -350,7 +385,7 @@ view.addEventListener('dblclick', () => { if (ph && !S.tool) fitAll(); }); view.
 for (const n of ['photo-file', 'photo-file2']) $(n).onchange = async e => { const f = e.target.files[0]; if (f) await openPhoto(f); e.target.value = ''; }; $('tattoo-file').onchange = async e => { const f = e.target.files[0]; if (f) await openTattoo(f); e.target.value = ''; };
 async function openFile(f, ok) { const u = URL.createObjectURL(f); try { await ok(await loadImage(u)); } catch (x) { console.error(x); hint('Non riesco ad aprire questo file. Usa JPG, PNG o WebP (le foto HEIC vanno convertite).'); } finally { URL.revokeObjectURL(u); } }
 for (const k of ['r-edit', 'r-cover']) $(k).addEventListener('click', () => { if (!navigator.connection?.saveData) warm(); }, { once: true }); // con il risparmio dati attivo la rete si scarica solo alla prima foto
-const openPhoto = f => openFile(f, async im => { if (S.v3) S.v3 = false; if (S.tool) tool(S.tool); past.length = next.length = 0; cover.reset(); const go = setPhoto(im, true); ph.blob = f; if (waiting !== null) { if (arts.has(waiting) && !S.layers.length) place(waiting); waiting = null; } S.layers.forEach(l => { [l.x, l.y] = center(); l.dirty = true; }); ui(); draw(); await go; });
+const openPhoto = f => openFile(f, async im => { if (S.v3) S.v3 = false; if (S.tool) tool(S.tool); past.length = next.length = 0; cover.reset(); const go = setPhoto(im, true); ph.blob = f; if (waiting !== null) { if (arts.has(waiting) && !S.layers.length) place(waiting); waiting = null; } S.layers.forEach(l => { [l.x, l.y] = center(); delete l.area; l.dirty = true; }); ui(); draw(); await go; });
 const openTattoo = f => openFile(f, im => { const id = art(im, .08, { blob: f, name: f.name || '' }); if (!id) return hint('Il disegno sembra vuoto.'); lib(); place(id); });
 let waiting = null; const place = id => { if (!ph) { waiting = id; return hint('Stencil aggiunto. Ora carica la foto del cliente.'); } const a = arts.get(id); addLayer(id, a.sample !== undefined ? SAMPLES[a.sample][2] : Math.max(1, PARTS[partAt(...center())][1] * .7)); };
 stage.addEventListener('dragover', e => e.preventDefault()); stage.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) (f.type === 'image/png' || f.type === 'image/svg+xml' ? openTattoo : openPhoto)(f); });
@@ -406,14 +441,14 @@ let now = 'home'; function section(v) {
 
 /* ---------- collegamento con i progetti ---------- */
 const refs = new WeakMap(); let refN = 0; const ref = o => { if (!o) return 0; if (!refs.has(o)) refs.set(o, ++refN); return refs.get(o); };
-const layersOut = () => S.layers.map(({ art, x, y, w, h, rot, flip, opacity, skip }) => ({ art, x, y, w, h, rot, flip, opacity, ...(skip ? { skip } : {}) }));
+const layersOut = () => S.layers.map(({ art, x, y, w, h, rot, flip, opacity, skip, area }) => ({ art, x, y, w, h, rot, flip, opacity, ...(skip ? { skip } : {}), ...(area ? { area } : {}) }));
 function reset() {
   if (S.tool) tool(''); for (const l of S.layers) R.del(l.uvT); for (const a of arts.values()) R.del(a.tex); arts.clear(); nid = 1; past.length = next.length = 0; ph = null; zoneKey = shown = ''; cover?.reset();
-  Object.assign(S, { layers: [], sel: -1, age: 1, part: 'avambraccio', depth: 1, rel: 1, cm: null, v3: false, clay: false, grid: false, zones: false, zbox: false, want: null }); hint(''); $('cal').hidden = true; $('ruler').setAttribute('hidden', '');
+  Object.assign(S, { layers: [], sel: -1, age: 1, part: 'avambraccio', depth: 1, rel: 1, cm: null, tab: 'foto', v3: false, clay: false, grid: false, zones: false, zbox: false, want: null }); hint(''); $('cal').hidden = true; $('ruler').setAttribute('hidden', '');
 }
 const api = {
   S, PARTS, hint, download, exportPhoto, exportPair, video, export3, tool, fitView: fitAll, zoom, cam, place, colors, fileName: () => 'prova-tatuaggio', inVersions: () => false, get ph() { return ph; },
-  view: section, toScreen, render: () => R.export(S.layers.filter(l => l.uvT), g, AGES[S.age][1], false), mark, ui, draw, moving: () => fast || !!act, keep: (m, w, h) => { R.setKeep(m, w, h); draw(); }, zoneAt: (z, at) => { const n = {}; if (ph.at) for (let i = 0; i < ph.at.length; i++) if (at ? at[i] === z.id : false) n[ph.at[i]] = (n[ph.at[i]] || 0) + 1; delete n[0]; const k = +Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0], q = ph.zones && ph.zones.find(e => e.id === k); return q ? zoneName(q) : z.kinds.length ? PARTS[G.KINDS[z.kinds[0]]][0] : 'questa zona'; }, art: id => arts.get(id), altPhoto: c => { R.setAlt(c); draw(); }, get g() { return g; }, addArt, pickArt, who: () => ({ client: '', title: '' }), resetCover: () => cover?.reset(),
+  view: section, toScreen, render: () => R.export(S.layers.filter(l => l.uvT), g, AGES[S.age][1], false), mark, ui, draw, moving: () => fast || !!act, keep: (m, w, h) => { R.setKeep(m, w, h); draw(); }, zoneAt: (z, at) => { const n = {}; if (ph.at) for (let i = 0; i < ph.at.length; i++) if (at ? at[i] === z.id : false) n[ph.at[i]] = (n[ph.at[i]] || 0) + 1; delete n[0]; const k = +Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0], q = ph.zones && ph.zones.find(e => e.id === k); return q ? zoneName(q) : z.kinds.length ? PARTS[G.KINDS[z.kinds[0]]][0] : 'questa zona'; }, art: id => arts.get(id), altPhoto: c => { R.setAlt(c); draw(); }, get g() { return g; }, areaMask: l => areaMask(areaOf(l)), areaFrom: l => { delete l.area; }, addArt, pickArt, who: () => ({ client: '', title: '' }), resetCover: () => cover?.reset(),
   busy: () => !!(act || filming || S.tool || fast || (ph && ph.busy)),
   sig: () => JSON.stringify([layersOut(), S.age, S.part, S.depth, S.rel, S.cm, ref(ph && ph.blob), ref(ph && ph.mask), ref(ph && ph.kind), ref(ph && ph.D), ref(ph && ph.paint), [...arts].map(([id, a]) => [id, a.cut])]),
   scanSig: () => ph ? [ref(ph.blob), ref(ph.mask), ref(ph.kind), ref(ph.D), ref(ph.paint)].join() : '',
@@ -429,15 +464,15 @@ const api = {
     reset(); const read = async b => { const u = URL.createObjectURL(b); try { return await loadImage(u); } finally { URL.revokeObjectURL(u); } }; S.want = p.zones && p.zones.length ? p.zones : null; let lost = 0;
     for (const a of p.arts) { try { const im = a.sample !== undefined ? demo[a.sample] : await read(a.blob); if (!art(im, a.cut, { id: a.id, blob: a.blob, name: a.name, ...(a.sample === undefined ? {} : { sample: a.sample }) })) lost++; } catch (x) { console.warn('Stencil illeggibile', x); lost++; } }
     let done = Promise.resolve(); if (p.photo) { const im = await read(p.photo); done = setPhoto(im, true, { scan: p.scan, params: p.work && p.work.params }); ph.blob = p.photo; }
-    if (p.work && ph) { S.age = p.work.age; S.layers = p.work.layers.filter(l => arts.has(l.art)).map(l => ({ ...l, dirty: true })); S.layers.forEach(keepOnSkin); S.sel = Math.min(p.work.sel, S.layers.length - 1); }
+    if (p.work && ph) { S.age = p.work.age; S.layers = p.work.layers.filter(l => arts.has(l.art)).map(l => ({ ...l, dirty: true })); S.layers.forEach(keepOnSkin); S.sel = Math.min(p.work.sel, S.layers.length - 1); if (S.layers.length) S.tab = 'tat'; }
     lib(); ui(); draw(); if (lost) hint('Uno stencil del progetto non si apre più.'); return { done };
   },
-  async demo() { reset(); setPhoto(await loadImage('samples/braccio.jpg')); ph.how = ''; place(art(demo[0], .08, { sample: 0, name: SAMPLES[0][0] })); const l = sel(); resize(l, 7); l.x -= .02; l.y = .4; l.dirty = true; past.length = 0; lib(); ui(); draw(); },
+  async demo() { reset(); setPhoto(await loadImage('samples/braccio.jpg')); ph.how = ''; place(art(demo[0], .08, { sample: 0, name: SAMPLES[0][0] })); const l = sel(); resize(l, 7); l.x -= .02; l.y = .4; delete l.area; l.dirty = true; past.length = 0; lib(); ui(); draw(); },
   reset() { reset(); lib(); ui(); draw(); },
 };
 
 /* ---------- avvio ---------- */
-initInfo(); addEventListener('keydown', e => { if (S.tool || e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || document.body.classList.contains('home') || document.body.classList.contains('studio') || document.querySelector('dialog[open]')) return; if (e.key === 'Escape' && sel()) { S.rest = true; return draw(); } const id = { g: 'grid', v: 'v3d', f: 'fit' }[e.key.toLowerCase()]; if (id && ph) $(id).click(); else if (e.key.toLowerCase() === 'z') colors(); });
+initInfo(); addEventListener('keydown', e => { if (S.tool || e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || document.body.classList.contains('home') || document.body.classList.contains('studio') || document.querySelector('dialog[open]')) return; if (e.key === 'Escape' && sel()) { S.rest = true; return draw(); } if ((e.key === 'Delete' || e.key === 'Backspace') && sel() && !S.rest) { e.preventDefault(); return drop(S.sel); } const id = { g: 'grid', v: 'v3d', f: 'fit' }[e.key.toLowerCase()]; if (id && ph) $(id).click(); else if (e.key.toLowerCase() === 'z') colors(); });
 try { R = new Renderer(view); demo = SAMPLES.map(([, f]) => f()); lib(); studio = initStudio(api); cover = initCover(api); $('pick-no').onclick = () => $('pick').close(); $('to-studio').onclick = () => { const l = S.layers[S.sel]; if (l) studio.openArt(l.art); }; ui(); await initProjects(api); }
 catch (x) { console.error(x); section('edit'); hint(/WebGL2/.test(x.message) ? 'Questo browser non supporta WebGL2: aggiorna il browser o usa Chrome, Edge o Safari recenti.' : 'Qualcosa non si è avviato: ricarica la pagina.', true); }
 window.__app = { S, g, api, get cover() { return cover; }, get studio() { return studio; }, get ph() { return ph; }, openPhoto, draw, at, cam };

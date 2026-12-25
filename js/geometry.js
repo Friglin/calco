@@ -145,7 +145,8 @@ export function relief(L, mask, w, h, R) { // R: raggio del corpo in celle, cosi
  * Ritorna uv intercalati (NaN = non raggiunto), in unita' di griglia.
  */
 export function expMap(H, mask, w, h, ax, ay, maxR) {
-  const n = w * h, uv = new Float32Array(n * 2).fill(NaN), done = new Uint8Array(n), dist = new Float32Array(n).fill(Infinity);
+  const n = w * h, uv = new Float32Array(n * 2).fill(NaN), done = new Uint8Array(n), dist = new Float32Array(n).fill(Infinity), geo = new Float32Array(n); // geo: strada piu' corta percorsa sulla pelle
+  const back = (d, l) => l > 1.45 * d + 10; // la strada e' molto piu' lunga della distanza sul disegno: la mappa si e' ripiegata su se stessa, come facendo il giro da addome a braccio, spalla e petto
   const E = new Float32Array(n * 3), N = new Float32Array(n * 3); // asse e1 trasportato e normale
   const on = i => mask[i] > .5;
   const normal = i => {
@@ -189,24 +190,41 @@ export function expMap(H, mask, w, h, ax, ay, maxR) {
     const x = i % w, y = (i / w) | 0;
     if (i !== s) {
       normal(i); done[i] = 1;
-      let W = 0, U = 0, V = 0, ex = 0, ey = 0, ez = 0;
+      let W = 0, U = 0, V = 0, ex = 0, ey = 0, ez = 0, far = Infinity;
       for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) {
         if (!dx && !dy || x + dx < 0 || x + dx >= w || y + dy < 0 || y + dy >= h) continue;
         const q = i + dy * w + dx; if (!done[q]) continue;
         const l = local(q, i), k = 1 / (l * l);
-        W += k; U += k * (uv[q * 2] + T[0]); V += k * (uv[q * 2 + 1] + T[1]); ex += k * E[q * 3]; ey += k * E[q * 3 + 1]; ez += k * E[q * 3 + 2];
+        if (geo[q] + l < far) far = geo[q] + l; W += k; U += k * (uv[q * 2] + T[0]); V += k * (uv[q * 2 + 1] + T[1]); ex += k * E[q * 3]; ey += k * E[q * 3 + 1]; ez += k * E[q * 3 + 2];
       }
-      uv[i * 2] = U / W; uv[i * 2 + 1] = V / W; frame(i, ex, ey, ez);
+      geo[i] = far; uv[i * 2] = U / W; uv[i * 2 + 1] = V / W; frame(i, ex, ey, ez); if (back(Math.hypot(uv[i * 2], uv[i * 2 + 1]), far)) { uv[i * 2] = uv[i * 2 + 1] = NaN; done[i] = 0; dist[i] = -1; continue; }
     } else done[i] = 1;
     if (Math.hypot(uv[i * 2], uv[i * 2 + 1]) > maxR) continue;
     for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) {
       if (!dx && !dy || x + dx < 0 || x + dx >= w || y + dy < 0 || y + dy >= h) continue;
       const r = i + dy * w + dx; if (done[r] || !on(r)) continue;
-      local(i, r); const d = Math.hypot(uv[i * 2] + T[0], uv[i * 2 + 1] + T[1]);
-      if (d < dist[r]) { dist[r] = d; push(r, d); }
+      const l = local(i, r), d = Math.hypot(uv[i * 2] + T[0], uv[i * 2 + 1] + T[1]);
+      if (d < dist[r] && !back(d, geo[i] + l)) { dist[r] = d; push(r, d); }
     }
   }
-  return uv;
+  return unfold(uv, geo, w, h, s);
+}
+
+/**
+ * Toglie le copie: sulla pelle due punti distano almeno quanto distano sulla foto, quindi celle lontane fra loro non possono
+ * cadere nello stesso punto del disegno. Quando succede (la superficie si e' ripiegata, come fra torace e braccio) resta la cella
+ * raggiunta per la via piu' diretta, e poi solo il pezzo attaccato al centro. s: cella di partenza.
+ */
+function unfold(uv, geo, w, h, s) {
+  const n = w * h, X0 = s % w, Y0 = (s / w) | 0, out = []; let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+  for (let i = 0; i < n; i++) { const u = uv[i * 2], v = uv[i * 2 + 1]; if (u !== u) continue; if (u < a0) a0 = u; if (u > a1) a1 = u; if (v < b0) b0 = v; if (v > b1) b1 = v; }
+  const B = Math.max(4, Math.sqrt((a1 - a0) * (b1 - b0) / 4e6)), W = Math.floor((a1 - a0) / B) + 3, bins = new Int32Array(W * (Math.floor((b1 - b0) / B) + 3)).fill(-1), at = new Int32Array(n).fill(-1), cost = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const u = uv[i * 2]; if (u !== u) continue; const x = i % w - X0, y = ((i / w) | 0) - Y0, k = (Math.floor((uv[i * 2 + 1] - b0) / B) + 1) * W + Math.floor((u - a0) / B) + 1; cost[i] = geo[i] + Math.sqrt(x * x + y * y); at[i] = k; if (bins[k] < 0 || cost[i] < cost[bins[k]]) bins[k] = i; }
+  for (let i = 0; i < n; i++) { const k = at[i]; if (k < 0) continue; const x = i % w, y = (i / w) | 0;
+    for (let q = 0; q < 9; q++) { const o = bins[k + (q % 3 - 1) + (((q / 3) | 0) - 1) * W]; if (o < 0 || cost[o] >= cost[i]) continue; const X = x - o % w, Y = y - ((o / w) | 0), d = X * X + Y * Y; if (d <= 100) continue; const U = uv[i * 2] - uv[o * 2], V = uv[i * 2 + 1] - uv[o * 2 + 1], m = 2 * Math.sqrt(U * U + V * V) + 10; if (d > m * m) { out.push(i); break; } } }
+  if (!out.length) return uv; for (const i of out) uv[i * 2] = uv[i * 2 + 1] = NaN;
+  const seen = new Uint8Array(n), st = [s]; seen[s] = 1; while (st.length) { const i = st.pop(), x = i % w; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < n && !seen[j] && uv[j * 2] === uv[j * 2]) { seen[j] = 1; st.push(j); } }
+  for (let i = 0; i < n; i++) if (!seen[i]) uv[i * 2] = uv[i * 2 + 1] = NaN; return uv;
 }
 
 /** Prolunga la mappa di qualche cella oltre il bordo, per interpolare pulito sul contorno. */
