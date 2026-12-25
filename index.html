@@ -32,10 +32,11 @@
   <label class="file">Carica foto<input id="photo-file" type="file" accept="image/*"></label>
   <div class="line needs"><button id="t-mask" class="tool">Correggi pelle</button><i data-i="skin"></i></div><p class="note" id="how"></p>
   <p class="note" id="zone-note" role="status"></p>
+  <div class="ask" id="fam-ask" role="status" hidden><p>È un braccio o una gamba? Da questa inquadratura non si capisce bene.</p><div class="acts"><button data-f="braccio">Braccio</button><button data-f="gamba">Gamba</button><button data-f="both">Entrambi</button></div></div>
   <div class="line needs"><button id="z-toggle" class="fold" aria-expanded="false" aria-controls="z-box"><span>Zone del corpo</span><output id="z-sum"></output></button><i data-i="zones"></i></div>
   <div id="z-box" hidden><ul id="list"></ul>
     <div class="line"><button id="show-zones" class="tool" aria-pressed="false">Colori sulla foto</button><i data-i="colors"></i></div>
-    <div class="line"><button id="t-zone" class="tool">Correggi confini</button><i data-i="zfix"></i></div><button id="swap" class="tool" hidden></button></div>
+    <div class="line"><button id="t-zone" class="tool">Correggi confini</button><i data-i="zfix"></i></div><button id="swap" class="tool" hidden></button><button id="swap-fam" class="tool" hidden></button></div>
   <div class="line needs"><button id="o-toggle" class="fold" aria-expanded="false" aria-controls="o-box"><span>Tatuaggi presenti</span><output id="o-sum"></output></button><i data-i="old"></i></div>
   <div id="o-box" hidden><ul id="o-list"></ul><button id="o-show" class="tool" aria-pressed="false">Mostra sulla foto</button><div class="acts"><button id="o-fix">Correggi a mano</button><button id="o-cover">Valuta un cover-up</button></div></div>
   <div class="ask" id="o-ask" role="status" hidden></div></section>

@@ -27,9 +27,14 @@ export function wrapped(kind, mask, H, w, h, D = 3) {
   return [...out.values()].map(e => ({ ...e, big: [...e.near].some(id => TRUNK.has(list[id - 1].k) && list[id - 1].area > list[e.id - 1].area), quota: e.on / Math.max(1, e.per), low: e.low / Math.max(1, e.per) }));
 }
 
-/** Zone sulla griglia: { kind, sure, left } con left > .5 = lato sinistro della persona. */
-export function kindsOf(o, mask, w, h) {
-  const { w: a, h: b } = o.seg, s = probs(o.seg), P = ORDER.map((_, c) => G.bilinear(map(s, c + 3, a, b), a, b, w, h)), n = w * h, kind = new Uint8Array(n), r = Math.max(1, Math.round(Math.max(w, h) / 130)); let all = 0, good = 0;
+const FAMS = { braccio: ['braccio', 'avambraccio', 'mano'], gamba: ['coscia', 'polpaccio', 'piede'] }, CF = Object.fromEntries(Object.entries(FAMS).map(([k, v]) => [k, v.map(q => ORDER.indexOf(G.KINDS.indexOf(q)))]));
+/** Oltre questa quota di pelle contesa fra braccio e gamba conviene chiedere: su 272 foto vere prende 11 errori su 12 e disturba una volta su cento nelle foto normali. */
+export const ASK = .12;
+/** Zone sulla griglia: { kind, sure, left, doubt } con left > .5 = lato sinistro della persona e doubt = quota contesa fra braccio e gamba. fam: 'braccio' o 'gamba' se si sa gia' quale dei due e'. */
+export function kindsOf(o, mask, w, h, fam = null) {
+  const { w: a, h: b } = o.seg, s = probs(o.seg), hush = fam === 'braccio' ? CF.gamba : fam === 'gamba' ? CF.braccio : [], mate = hush === CF.gamba ? CF.braccio : CF.gamba, P = ORDER.map((_, c) => G.bilinear(map(s, c + 3, a, b), a, b, w, h)), n = w * h, kind = new Uint8Array(n), r = Math.max(1, Math.round(Math.max(w, h) / 130)); let all = 0, good = 0;
+  let doubt = 0; { let both = 0, one = 0; for (let i = 0; i < n; i++) if (mask[i]) { const [x, y] = [CF.braccio, CF.gamba].map(l => l.reduce((t, c) => t + P[c][i], 0)); both += Math.min(x, y); one += x + y; } doubt = one > .15 * mask.reduce((t, v) => t + v, 0) ? both / one : 0; }
+  hush.forEach((c, j) => { const A = P[c], B = P[mate[j]]; for (let i = 0; i < n; i++) { B[i] += A[i]; A[i] = 0; } }); // la probabilita' passa alla parte corrispondente: coscia e braccio, polpaccio e avambraccio, piede e mano
   // solo fra celle di pelle: lo sfondo non deve pesare sul bordo
   const den = G.blur(mask, w, h, r, 2), Q = P.map(p => { const f = G.blur(p.map((v, i) => mask[i] ? v + 1e-4 : 0), w, h, r, 2); return f; });
   for (let i = 0; i < n; i++) { let k = 0, t = 0; for (let c = 0; c < 13; c++) { const v = Q[c][i]; t += v; if (v > Q[k][i]) k = c; } kind[i] = k; if (mask[i]) { all++; good += Q[k][i] / Math.max(t, 1e-6); } }
@@ -44,7 +49,7 @@ export function kindsOf(o, mask, w, h) {
   for (let t = 0; H && t < 20; t++) { const e = wrapped(kind, mask, H, w, h).filter(e => e.k === ARM ? e.quota > .52 || e.low > .08 : SHIN.has(e.k) && e.quota > .1 && e.big ? true : e.quota > .36 && !(ENDS.has(e.k) && conf(e, e.at) > .8)).sort((x, y) => y.quota - x.quota)[0]; if (!e) break;
     const s = [...e.by.keys()].map(k => { let v = 0; for (let i = 0; i < n; i++) if (e.at[i] === e.id) v += Q[k][i]; return [v + 1e-3 * e.by.get(k), k]; }).sort((x, y) => y[0] - x[0])[0][1]; for (let i = 0; i < n; i++) if (e.at[i] === e.id) kind[i] = s; }
   const left = G.bilinear(map(o.tok.d, 1, o.tok.w, o.tok.h), o.tok.w, o.tok.h, w, h).map(v => 1 / (1 + Math.exp(-v)));
-  return { kind: kind.map(k => ORDER[k]), sure: good / Math.max(all, 1), left };
+  return { kind: kind.map(k => ORDER[k]), sure: good / Math.max(all, 1), left, doubt };
 }
 
 /** Celle per centimetro stimate dalla rete, media sulla pelle scelta (where: 0/1 per cella). */

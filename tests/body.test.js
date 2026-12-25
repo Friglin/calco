@@ -32,3 +32,10 @@ test('volume: dalle normali di un cilindro si ritrova il cilindro, anche con l\'
   const R = 70, z = x => Math.sqrt(R * R - (x - 80) ** 2), o = net(() => 'coscia', x => { const s = (x - 80) / R; return Math.abs(s) < .97 ? [s, 0, Math.sqrt(1 - s * s), .8 * z(x) / Math.sqrt(n)] : [0, 0, 1, 0]; }), m = all.map((_, i) => Math.abs(i % w - 80) < 55 ? 1 : 0), H = volumeOf(o, m, Int32Array.from(m), w, h);
   for (const x of [30, 50, 110, 130]) assert.ok(Math.abs((H[60 * w + 80] - H[60 * w + x]) - (z(80) - z(x))) < 2.5, `${x}: ${H[60 * w + 80] - H[60 * w + x]} invece di ${z(80) - z(x)}`);
 });
+
+test('braccio o gamba: il dubbio si misura e la risposta sposta tutto sulla famiglia scelta', () => {
+  const o = net(x => x < 80 ? 'braccio' : 'avambraccio'), N = a * b, C = k => 3 + NET.indexOf(k); assert.ok(kindsOf(o, all, w, h).doubt < .05);
+  for (let i = 0; i < N; i++) { const up = i % a < 40; o.seg.d[C(up ? 'coscia' : 'polpaccio') * N + i] = 3.3; } // la gamba vince di poco
+  const q = kindsOf(o, all, w, h), of = r => [r.kind[60 * w + 20], r.kind[60 * w + 140]].map(k => KINDS[k]); assert.ok(q.doubt > .3); assert.deepEqual(of(q), ['coscia', 'polpaccio']);
+  assert.deepEqual(of(kindsOf(o, all, w, h, 'braccio')), ['braccio', 'avambraccio']); assert.deepEqual(of(kindsOf(o, all, w, h, 'gamba')), ['coscia', 'polpaccio']);
+});
