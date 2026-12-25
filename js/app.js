@@ -43,7 +43,7 @@ async function setPhoto(im, ai, saved) {
   if (ok) { ph.mask = Uint8Array.from({ length: w * h }, (_, i) => old.mask[i >> 3] >> (i & 7) & 1); ph.kind = old.kind.map(k => Math.min(k, G.KINDS.length - 1)); if (old.D && old.D.length === ph.kind.length) ph.D = old.D; if (old.v === 8 && old.net) ph.net = old.net; ph.fixed = !!old.fixed; if (old.paint instanceof Int8Array && old.paint.length === ph.kind.length) { ph.paint = old.paint; ph.paintV = 1; } ph.sure = old.sure; ph.how = old.how || ''; ph.scan = ''; }
   else { ph.mask = colorScan(); ph.how = 'Pelle riconosciuta dal colore.'; }
   ph.keep = !!saved; volume(); listZones(); fitView(); const me = ph;
-  if (ai && (!ok || !ph.net)) { me.busy = true; try { await aiScan(ok && (ph.fixed || !/riconosciuta con l'AI/.test(ph.how))); } finally { me.busy = false; } } // progetto fatto con le reti di prima: si tiene quello che e' stato corretto a mano, il resto si rilegge
+  if (ai && (!ok || !ph.net)) { me.busy = true; try { await aiScan(ok && (ph.fixed || !/riconosciuta con l'AI/.test(ph.how))); } finally { me.busy = false; if (ph === me) { ui(); draw(); } } } // progetto fatto con le reti di prima: si tiene quello che e' stato corretto a mano, il resto si rilegge
   else if (ok && JSON.stringify(old.want || null) !== JSON.stringify(S.want)) { ph.fixed = false; readParts(); mainPart(); volume(); }
 }
 const colorScan = () => G.segment(ph.lab, ph.w, ph.h, ...G.autoSeed(ph.lab, ph.w, ph.h));
@@ -112,7 +112,7 @@ function wrap(l) {
 
 /* ---------- tatuaggi ---------- */
 function art(src, cut, more = {}) { const c = clean(src, src.naturalWidth || src.width, src.naturalHeight || src.height, cut); if (!c) return null; const id = more.id || nid; nid = Math.max(nid, id) + 1; arts.set(id, { ...more, src, cut, canvas: c, tex: R.tex(c, { mip: true, premul: true }) }); return id; }
-function addLayer(aid, cm) { if (!ph) return hint('Carica prima la foto del cliente.'); const c = arts.get(aid).canvas, [x, y] = center(); mark(); S.zones = false; S.layers.push({ art: aid, x, y, w: cm, h: cm * c.height / c.width, rot: 0, flip: false, opacity: .94, dirty: true }); S.sel = S.layers.length - 1; ui(); draw(); }
+function addLayer(aid, cm) { if (!ph) return hint('Carica prima la foto del cliente.'); const c = arts.get(aid).canvas, [x, y] = center(); mark(); S.zones = false; S.layers.push({ art: aid, x, y, w: cm, h: cm * c.height / c.width, rot: 0, flip: false, opacity: .94, dirty: true, born: calm.matches ? 0 : performance.now() }); S.sel = S.layers.length - 1; ui(); draw(); }
 const layerTex = l => { l.tex = arts.get(l.art).tex; };
 const past = [], next = []; const snap = () => JSON.stringify({ sel: S.sel, age: S.age, l: layersOut() });
 function mark() { const s = snap(); if (past.at(-1) !== s) { past.push(s); if (past.length > 80) past.shift(); } next.length = 0; }
@@ -126,16 +126,20 @@ function paint() {
   raf = 0; const D = dpr(), W = Math.round(stage.clientWidth * D), H = Math.round(stage.clientHeight * D); if (view.width !== W || view.height !== H) { view.width = W; view.height = H; }
   if (!ph) { R.clear(BG); for (const n of ['handles', 'zones', 'tags']) $(n).hidden = true; $('frame').setAttribute('hidden', ''); return; }
   for (const l of S.layers) { layerTex(l); if (l.dirty || (gridOn() && l.reach < 1e4 && l === sel()) || l.reach < Math.hypot(l.w, l.h) / 2 * g.perCm) wrap(l); }
+  { let more = false; for (const l of S.layers) if (l.born) { l.fade = Math.min(1, Math.max(0, (performance.now() - l.born) / 240)); if (l.fade < 1) more = true; else l.born = 0; } if (more) draw(); } // un disegno appena messo appare in un quarto di secondo
   const t = S.before || S.tool === 'mask' || S.tool === 'ink' ? R.photo : R.compose(S.layers, g, AGES[S.age][1]).tex, bg = BG, l = sel();
-  const q = gridOn() ? gridLayer() : l; if (q && q !== l && (q.dirty || !q.uvT)) wrap(q);
+  for (const l of S.layers) delete l.fade; const q = gridOn() ? gridLayer() : l; if (q && q !== l && (q.dirty || !q.uvT)) wrap(q);
   if (S.v3) { if (!ph.mesh) { ph.mesh = true; R.setMesh(body(ph, ...g.grid), ...g.grid); } const more = cam.step(performance.now()); R.draw3d(S.clay && !S.layers.length ? R.photo : t, cam.c, q, g, { clay: S.clay, grid: gridOn(), box: l && act && act.t === 'move' }); if (more) draw(); }
   else R.draw(t, { x: S.view.x * D, y: S.view.y * D, s: S.view.s * D }, q, g, { bg, grid: gridOn() && !S.before, box: l && !S.before && !S.split && !S.tool && !S.zones, tint: S.tool === 'mask' });
   { const on = S.split && !S.v3 && !S.tool && !S.zones && !S.before && S.layers.length; $('cmp').hidden = !on; if (on) { const X = S.split * stage.clientWidth; R.draw(R.photo, { x: S.view.x * D, y: S.view.y * D, s: S.view.s * D }, null, g, { cut: X * D }); $('cmp').style.transform = `translateX(${X}px)`; $('cmp').setAttribute('aria-valuenow', Math.round(S.split * 100)); } }
   placeHandle(); placeZones(); cover?.tick();
 }
-function fitView() { if (!ph) return; const w = stage.clientWidth, h = stage.clientHeight, s = Math.min(w / ph.W, h / ph.H) * .98; S.view = { s, x: (w - ph.W * s) / 2, y: (h - ph.H * s) / 2 }; draw(); }
-const fitAll = () => S.v3 ? cam.view() : fitView();
-function zoom(k, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2) { if (S.v3) return cam.zoom(k, 2 * cx / stage.clientWidth - 1, 1 - 2 * cy / stage.clientHeight); const v = S.view, s = Math.min(8, Math.max(.05, v.s * k)); v.x = cx - (cx - v.x) * s / v.s; v.y = cy - (cy - v.y) * s / v.s; v.s = s; draw(); }
+/** Porta l'inquadratura a v con un movimento breve; ogni altro gesto lo interrompe. */
+let glide = 0; function moveView(v, ms = 200) { const a = { ...S.view }, t0 = performance.now(), me = ++glide; if (calm.matches || !a.s) { S.view = v; return draw(); } let last = null; const f = () => { if (me !== glide || (last && S.view !== last)) return; const t = Math.min(1, (performance.now() - t0) / ms), k = 1 - (1 - t) ** 3, s = a.s * (v.s / a.s) ** k, q = Math.abs(v.s - a.s) < 1e-6 ? k : (s - a.s) / (v.s - a.s); S.view = last = { s, x: a.x + (v.x - a.x) * q, y: a.y + (v.y - a.y) * q }; paint(); if (t < 1) requestAnimationFrame(f); }; f(); }
+function fitView() { if (!ph) return; const w = stage.clientWidth, h = stage.clientHeight, s = Math.min(w / ph.W, h / ph.H) * .98; glide++; S.view = { s, x: (w - ph.W * s) / 2, y: (h - ph.H * s) / 2 }; draw(); }
+const fitAll = () => { if (S.v3) return cam.view(); if (!ph) return; const a = { ...S.view }; fitView(); const v = S.view; S.view = a; moveView(v); };
+const zoomBtn = k => { if (S.v3 || !ph) return ph && zoom(k); const a = { ...S.view }; zoom(k); const v = S.view; S.view = a; moveView(v, 160); };
+function zoom(k, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2) { if (S.v3) return cam.zoom(k, 2 * cx / stage.clientWidth - 1, 1 - 2 * cy / stage.clientHeight); glide++; const v = S.view, s = Math.min(8, Math.max(.05, v.s * k)); v.x = cx - (cx - v.x) * s / v.s; v.y = cy - (cy - v.y) * s / v.s; v.s = s; draw(); }
 const toPhoto = (x, y) => [(x - S.view.x) / S.view.s / ph.W, (y - S.view.y) / S.view.s / ph.H], toScreen = (u, v) => [u * ph.W * S.view.s + S.view.x, v * ph.H * S.view.s + S.view.y];
 const calm = matchMedia('(prefers-reduced-motion: reduce)'), cam = camera(draw, () => calm.matches);
 const flat3 = () => { const [w, h] = g.grid, W = stage.clientWidth, H = stage.clientHeight; return { z: S.view.s * ph.W / w / (.92 * Math.min(W / w, H / h)), x: (S.view.x + ph.W * S.view.s / 2) / W * 2 - 1, y: 1 - (S.view.y + ph.H * S.view.s / 2) / H * 2 }; }; // stessa inquadratura della foto piatta
@@ -226,7 +230,7 @@ let cur = [-999, -999]; const moveCursor = () => { $('cursor').style.transform =
 stage.addEventListener('pointermove', e => { cur = pos(e); if (S.tool === 'mask' || S.tool === 'zone' || S.tool === 'ink') { moveCursor(); $('cursor').hidden = (S.tool === 'mask' && S.etool !== 'brush') || e.target !== view; } });
 function drawRuler(a, b) { const s = $('ruler'); s.removeAttribute('hidden'); const [l, c, d] = s.children, A = toScreen(...a), B = toScreen(...b); l.setAttribute('x1', A[0]); l.setAttribute('y1', A[1]); l.setAttribute('x2', B[0]); l.setAttribute('y2', B[1]); c.setAttribute('cx', A[0]); c.setAttribute('cy', A[1]); d.setAttribute('cx', B[0]); d.setAttribute('cy', B[1]); S.line = [a, b]; }
 view.addEventListener('pointerdown', e => {
-  if (!ph) return; view.setPointerCapture(e.pointerId); const p = pos(e); pts.set(e.pointerId, p); const [u, v] = at(p), l = sel();
+  if (!ph) return; view.setPointerCapture(e.pointerId); glide++; const p = pos(e); pts.set(e.pointerId, p); const [u, v] = at(p), l = sel();
   if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), r = Math.atan2(b[1] - a[1], b[0] - a[0]); const tat = act && act.t === 'move' && l; if (tat && !act.m) mark(); act = { t: 'pinch', tat, d, r, w: l && l.w, rot: l && l.rot, c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; if (S.v3) cam.grab(); return; }
   if (S.v3) { cam.grab(); const k = e.button || e.shiftKey ? -1 : hit(u, v); if (k < 0) act = { t: e.button || e.shiftKey ? 'slide' : 'orbit' }; else { S.sel = k; const q = sel(); act = { t: 'move', dx: q.x - u, dy: q.y - v }; quick(); } ui(); draw(); }
   else if (S.tool === 'ruler') { act = { t: 'ruler', a: [u, v] }; }
@@ -253,7 +257,7 @@ view.addEventListener('wheel', e => {
   e.preventDefault(); if (!ph) return; const p = pos(e); if (!wh) { const l = target(p); wh = { l, x: l && l.x, y: l && l.y, mouse: isMouse(e) }; if (l) mark(); } clearTimeout(whT); whT = setTimeout(() => { wh = null; }, 220);
   const l = wh.l, pinch = Math.exp(-Math.max(-50, Math.min(50, e.deltaY)) * .01), wheel = Math.exp(-e.deltaY * (e.deltaMode ? .03 : .0012));
   if (S.tool === 'mask' && e.altKey) { S.bs = Math.min(140, Math.max(4, S.bs * wheel)); return editor(); }
-  if (!l) { if (e.ctrlKey) zoom(pinch, ...p); else if (wh.mouse) zoom(wheel, ...p); else if (S.v3) { cam.grab(); cam.turn(-e.deltaX * .005, -e.deltaY * .005); cam.grab(); } else { S.view.x -= e.deltaX; S.view.y -= e.deltaY; draw(); } return; }
+  if (!l) { glide++; if (e.ctrlKey) zoom(pinch, ...p); else if (wh.mouse) zoom(wheel, ...p); else if (S.v3) { cam.grab(); cam.turn(-e.deltaX * .005, -e.deltaY * .005); cam.grab(); } else { S.view.x -= e.deltaX; S.view.y -= e.deltaY; draw(); } return; }
   if (e.altKey || (e.shiftKey && wh.mouse)) l.rot = wrapA(l.rot + (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * .004); else if (e.ctrlKey) resize(l, l.w * pinch); else if (wh.mouse) resize(l, l.w * wheel); else { quick(160); slide(l, -e.deltaX, -e.deltaY); }
   ui(); draw();
 }, { passive: false });
@@ -289,7 +293,7 @@ let zoneKey = ''; function panelZones() {
 let shown = ''; function ui() {
   const l = sel(); $('edit').hidden = !l; $('op').disabled = !l; $('undo').disabled = !past.length; $('redo').disabled = !next.length;
   if (l) { $('dims').textContent = `${nf(l.w)} cm`; $('hgt').value = W2S(l.h); if (document.activeElement !== $('hgt-cm')) $('hgt-cm').value = l.h.toFixed(1); { const q = arts.get(l.art).canvas, k = l.h / l.w * q.width / q.height; $('stretch-o').textContent = nf(l.h) + ' cm' + (Math.abs(k - 1) > .01 ? `, ${k > 1 ? 'allungato' : 'schiacciato'} ${Math.round(Math.abs(k - 1) * 100)}%` : ''); $('ratio').hidden = Math.abs(k - 1) <= .01; } $('size').value = W2S(l.w); if (document.activeElement !== $('size-cm')) $('size-cm').value = l.w.toFixed(1); const d = Math.round(l.rot * 180 / Math.PI); $('rot').value = d; $('rot-o').textContent = d + '°'; $('op').value = l.opacity; $('op-o').textContent = Math.round(l.opacity * 100) + '%'; const c = arts.get(l.art).cut; $('cut').value = c; $('cut-o').textContent = Math.round(c * 200) + '%'; }
-  $('depth').value = S.depth; $('depth-o').textContent = Math.round(S.depth * 100) + '%'; $('rel').value = S.rel; $('rel-o').textContent = Math.round(S.rel * 100) + '%'; $('how').textContent = !ph || /con l'AI/.test(ph.how) ? '' : ph.how; document.body.classList.toggle('nophoto', !ph); document.body.classList.toggle('in3d', S.v3 && !!ph); if (now === 'cover') cover?.panel(); else cover?.old(); $('empty').hidden = !!ph; $('on-skin').hidden = !S.layers.length; panelZones();
+  $('depth').value = S.depth; $('depth-o').textContent = Math.round(S.depth * 100) + '%'; $('rel').value = S.rel; $('rel-o').textContent = Math.round(S.rel * 100) + '%'; $('how').textContent = !ph || /con l'AI/.test(ph.how) ? '' : ph.how; document.body.classList.toggle('nophoto', !ph); document.body.classList.toggle('in3d', S.v3 && !!ph); if (now === 'cover') cover?.panel(); else cover?.old(); $('empty').hidden = !!ph; $('sweep').hidden = !(ph && ph.busy); $('on-skin').hidden = !S.layers.length; panelZones();
   if (ph) { $('scale-o').textContent = S.cm ? 'Centimetri reali impostati.' : ph.net ? `Centimetri stimati dalla foto, larga ${nf(g.grid[0] / g.perCm, 0)} cm. Per misure esatte premi "Imposta i centimetri".` : `Centimetri stimati: suppongo ${PARTS[S.part][0].toLowerCase()} di ${nf(PARTS[S.part][1])} cm di larghezza.`; $('scale-o').classList.toggle('ok', !!S.cm); }
   { const k = S.depth; [...$('shape').children].forEach((b, i) => b.setAttribute('aria-pressed', Math.abs(k - SHAPES[i]) < .03)); }
   [...$('age').children].forEach((b, i) => b.setAttribute('aria-pressed', i === S.age)); for (const t of ['ruler', 'mask', 'zone']) $('t-' + t).setAttribute('aria-pressed', S.tool === t);
@@ -319,7 +323,7 @@ $('age').append(...AGES.map(([n], i) => { const b = document.createElement('butt
 $('undo').onclick = () => step(past, next); $('redo').onclick = () => step(next, past);
 $('flip').onclick = () => { mark(); sel().flip = !sel().flip; draw(); }; $('del').onclick = () => { if (!sel()) return; mark(); R.del(sel().uvT); S.layers.splice(S.sel, 1); S.sel = S.layers.length - 1; ui(); draw(); };
 $('dup').onclick = () => { const l = sel(); mark(); const y = l.y + .08; S.layers.push({ ...l, uvT: null, uv: null, y: onSkin(l.x, y) ? y : l.y, dirty: true }); S.sel = S.layers.length - 1; ui(); draw(); };
-$('zin').onclick = () => zoom(1.25); $('zout').onclick = () => zoom(.8); $('fit').onclick = fitAll;
+$('zin').onclick = () => zoomBtn(1.25); $('zout').onclick = () => zoomBtn(.8); $('fit').onclick = fitAll;
 $('split').onclick = () => { if (!ph) return; if (!S.layers.length) return hint('Metti prima un disegno sulla pelle.'); S.split = S.split ? 0 : .5; if (S.split) { S.zones = false; S.v3 = false; if (S.tool) tool(S.tool); hint('Trascina la linea per confrontare prima e dopo.'); } else hint(''); ui(); draw(); };
 { const c = $('cmp'), to = x => { S.split = Math.min(.98, Math.max(.02, x)); draw(); }; c.onpointerdown = e => { e.stopPropagation(); c.setPointerCapture(e.pointerId); c.on = true; }; c.onpointermove = e => { if (c.on) { e.stopPropagation(); to(pos(e)[0] / stage.clientWidth); } }; c.onpointerup = c.onpointercancel = e => { e.stopPropagation(); c.on = false; }; c.onkeydown = e => { const d = { ArrowLeft: -.02, ArrowRight: .02 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); to(S.split + d); } }; }
 /* ---------- stampa a misura ---------- */

@@ -188,7 +188,7 @@ export class Renderer {
     for (const l of layers) {
       if (!l.uvT || !l.tex) continue; dst = fb[k & 1]; k++; gl.bindFramebuffer(gl.FRAMEBUFFER, dst.f);
       this.bind(this.ink, [['uPhoto', src], ['uBase', photo], ['uMask', this.maskT], ['uTat', l.tex], ['uUV', l.uvT], ['uKeep', this.keepT || this.empty]]); gl.uniform1f(this.ink.u.uSkip, l.skip && this.keepT ? 1 : 0); this.xf(this.ink, l, g); const u = this.ink.u;
-      gl.uniform4f(u.uView, 2, 2, -1, -1); gl.uniform3f(u.uSkin, ...g.skin); gl.uniform1f(u.uOpacity, l.opacity); gl.uniform1f(u.uAge, look.age); gl.uniform1f(u.uFresh, look.fresh); gl.uniform1f(u.uSpread, look.spread);
+      gl.uniform4f(u.uView, 2, 2, -1, -1); gl.uniform3f(u.uSkin, ...g.skin); gl.uniform1f(u.uOpacity, l.opacity * (l.fade ?? 1)); gl.uniform1f(u.uAge, look.age); gl.uniform1f(u.uFresh, look.fresh); gl.uniform1f(u.uSpread, look.spread);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); src = dst.t;
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); if (!full && dst) { gl.bindTexture(gl.TEXTURE_2D, src); gl.generateMipmap(gl.TEXTURE_2D); }

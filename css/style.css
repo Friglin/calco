@@ -128,3 +128,12 @@ dialog{padding:16px}dialog footer{flex-wrap:wrap}#rep-pages{grid-template-column
 @media(max-width:680px){#zbar{height:auto;padding-bottom:max(16px,env(safe-area-inset-bottom,0px))}}
 @media(min-width:681px){body:is(.masking,.in3d) #hint{top:auto;bottom:66px}}@media(max-width:680px){.in3d .bar.top{display:none}#v3-bar{top:8px;bottom:auto;left:8px;right:8px;max-width:none;flex-direction:row;align-items:center;overflow-x:auto;scrollbar-width:none}#v3-bar .pill{flex:none}.in3d #hint{top:auto;bottom:58px}}
 .fold{gap:10px}.fold>span{flex:none}.fold>output{flex:1;min-width:0;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Movimento: breve e solo dove spiega cosa e' cambiato. Gli elementi nascosti ripartono da soli quando tornano visibili. */
+@keyframes in{from{opacity:0}}@keyframes rise{from{opacity:0;transform:translateY(10px)}}@keyframes drop{from{opacity:0;transform:translateY(-5px)}}@keyframes sweep{from{transform:translateY(-100%)}to{transform:translateY(100vh)}}
+@media(prefers-reduced-motion:no-preference){
+button,.file,select,summary{transition:background-color .14s,color .14s,opacity .14s,transform .1s}button:enabled:active,.file:active{transform:scale(.975)}.fold::after{transition:transform .2s}.fold:active{transform:none!important}
+dialog[open]{animation:rise .2s ease-out}dialog[open]::backdrop{animation:in .2s}.menu:not([hidden]){animation:drop .12s ease-out}
+#p-edit,#p-cover,#home,#studio{animation:in .18s}#z-box,#o-box,.ask,#editor,#zbar{animation:drop .18s ease-out}#hint span,#st-hint span{animation:drop .18s ease-out}#zones,#inkmap,#tags,#inktags,#cv-key,#handles,#frame,#cmp{animation:in .18s}
+#v3-bar{animation:in .25s}.track i,.bars i::before,.bars i::after{transition:width .35s ease-out}
+#sweep::before{animation:sweep 2.2s cubic-bezier(.45,0,.55,1) infinite}}
+#sweep{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:1}#sweep::before{content:"";position:absolute;left:0;right:0;top:0;height:120px;background:linear-gradient(#7a47f500,#8d61ff38 92%,#cabdff 99%,#cabdff00)}
