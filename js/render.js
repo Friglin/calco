@@ -80,12 +80,34 @@ void main(){
   o=vec4(c,1.);
 }`;
 
+// p: x, y, altezza davanti, altezza dietro (in celle); q: normale x, y e spostamento verso l'interno del colore vicino al profilo
 const MESHV = `#version 300 es
-in vec4 p; out vec2 v; out float rim; uniform mat3 uRot; uniform vec4 uCam; uniform vec3 uC; uniform vec2 uGrid; // uCam: scala.xy, distanza
-void main(){ v=(p.xy+.5)/uGrid; rim=p.w; vec3 q=uRot*(vec3(p.x,-p.y,p.z)-uC); float w=uCam.z-q.z; gl_Position=vec4(q.xy*uCam.xy*uCam.z,(q.z/uCam.z)*-.3*w,w); }`;
+in vec4 p; in vec4 q; out vec2 v; out vec2 vt; out vec3 n0; out vec3 n1; out vec3 eye; uniform mat3 uRot; uniform vec4 uCam; uniform vec3 uC; uniform vec2 uCells; uniform float uBack,uPop; uniform vec2 uPick; // uCam: scala.xy, distanza; uPick: spostamento sullo schermo
+void main(){ v=(p.xy+.5)/uCells; vt=(p.xy+.5+q.zw)/uCells; float s=uBack>.5?-1.:1.; n0=normalize(vec3(q.xy*uPop,s*sqrt(max(.02,1.-dot(q.xy,q.xy))))); n1=uRot*n0;
+  vec3 a=uRot*(vec3(p.x,-p.y,(uBack>.5?p.w:p.z)*uPop)-vec3(uC.xy,uC.z*uPop)); float w=uCam.z-a.z; eye=vec3(-a.xy,w); gl_Position=vec4(a.xy*uCam.xy*uCam.z+uPick*w,(a.z/uCam.z)*-.3*w,w); }`;
 const MESHF = `#version 300 es
-precision highp float; in vec2 v; in float rim; out vec4 o; uniform sampler2D uImg,uMask;
-void main(){ if(rim<.3||texture(uMask,v).r<.62) discard; o=vec4(texture(uImg,v).rgb,1.); }`;
+precision highp float; precision highp sampler2D; in vec2 v; in vec2 vt; in vec3 n0; in vec3 n1; in vec3 eye; out vec4 o; uniform sampler2D uImg,uMask; uniform float uBack,uClay,uGridOn,uBox;
+${UVLIB}
+const vec3 L=vec3(-.32,.42,.85);
+void main(){
+  float m=texture(uMask,v).r, a=clamp((m-.5)/max(fwidth(m),1e-4)+.5,0.,1.); if(a<.02) discard;
+  vec3 N=normalize(n1), E=normalize(eye); bool inner=uBack<.5&&dot(N,E)<-.02;
+  if(uBack>.5||inner){ float d=max(0.,dot(inner?-N:N,normalize(L))); o=vec4(vec3(.19,.195,.27)*(.45+.8*d)*(inner?.6:1.),a); return; } // quello che la foto non fa vedere resta neutro
+  float l=max(0.,dot(N,normalize(L))), l0=max(0.,dot(normalize(n0),normalize(L))); vec3 c;
+  if(uClay>.5){ float f=pow(1.-max(0.,dot(N,E)),3.); vec3 h=normalize(normalize(L)+E); c=vec3(.80,.78,.86)*(.14+.86*pow(l*.5+.5,2.2))+vec3(.35,.28,.6)*f*.5+pow(max(0.,dot(N,h)),40.)*.12; }
+  else c=texture(uImg,vt).rgb*clamp((.62+.38*l)/(.62+.38*l0),.66,1.05); // la luce della foto resta; girando il corpo cambia solo un poco
+  vec3 s=skinUV(v);
+  if(s.z>0.){ vec2 q=s.xy/uXf.z, w=max(fwidth(q),1e-5);
+    if(uGridOn>0.){ vec2 d=abs(fract(q+.5)-.5)/w, e=abs(q)/w; float R=max(uSize.x,uSize.y), k=1.-smoothstep(R*.8+4.,R+8.,length(q)), z=1.-smoothstep(.25,.6,max(w.x,w.y)); vec3 g=uClay>.5?vec3(.22,.2,.34):vec3(1.); c=mix(c,g,(1.-smoothstep(.4,1.3,min(d.x,d.y)))*.55*z*k); c=mix(c,vec3(.42,.26,1.),(1.-smoothstep(.8,1.8,min(e.x,e.y)))*k); }
+    if(uBox>0.){ vec2 t=toTat(s.xy), f=max(fwidth(t),1e-5), d=min(abs(t),abs(1.-t))/f, z=min(1.5*f,vec2(.03)); if(t.x>-z.x&&t.x<1.+z.x&&t.y>-z.y&&t.y<1.+z.y){ float k=1.-smoothstep(.5,1.5,min(d.x,d.y)); vec2 u=t*uSize; float al=d.x<d.y?u.y:u.x; c=mix(c,mix(vec3(1.),vec3(.36,.24,.95),step(.5,fract(al/max(uSize.x,uSize.y)*22.))),k*.95); } } }
+  o=vec4(c,a);
+}`;
+const PICKF = `#version 300 es
+precision highp float; in vec2 v; in vec3 n1; in vec3 eye; out vec4 o; uniform sampler2D uMask; uniform float uBack;
+void main(){ if(texture(uMask,v).r<.5) discard; if(uBack>.5||dot(n1,eye)<0.){ o=vec4(0.); return; } vec2 k=clamp(v,0.,1.)*65535., h=floor(k/256.); o=vec4(h.x,k.x-h.x*256.,h.y,k.y-h.y*256.)/255.; }`;
+const BACKF = `#version 300 es
+precision highp float; in vec2 v; out vec4 o; uniform float uK;
+void main(){ vec2 d=v-vec2(.5,.42); vec3 c=mix(vec3(.145,.135,.23),vec3(.027,.031,.051),smoothstep(.0,.72,length(d*vec2(uK,1.)))); c+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/255.; o=vec4(c,1.); }`; // un filo di grana: niente gradini nella sfumatura
 
 export class Renderer {
   constructor(canvas) {
@@ -93,7 +115,7 @@ export class Renderer {
     if (!gl) throw new Error('WebGL2 non disponibile');
     this.canvas = canvas; this.max = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), 8192);
     this.aniso = gl.getExtension('EXT_texture_filter_anisotropic');
-    this.ink = this.prog(FULL, INK); this.show = this.prog(FULL, SHOW); this.mesh = this.prog(MESHV, MESHF);
+    this.ink = this.prog(FULL, INK); this.show = this.prog(FULL, SHOW); this.mesh = this.prog(MESHV, MESHF); this.pickP = this.prog(MESHV, PICKF); this.backP = this.prog(FULL, BACKF);
     this.quad = gl.createVertexArray(); gl.bindVertexArray(this.quad);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
@@ -105,7 +127,7 @@ export class Renderer {
       const q = gl.createShader(t); gl.shaderSource(q, s); gl.compileShader(q);
       if (!gl.getShaderParameter(q, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(q)); gl.attachShader(p, q);
     }
-    gl.bindAttribLocation(p, 0, 'p'); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    gl.bindAttribLocation(p, 0, 'p'); gl.bindAttribLocation(p, 1, 'q'); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
     const u = {}; for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const n = gl.getActiveUniform(p, i).name; u[n] = gl.getUniformLocation(p, n); }
     return { p, u };
   }
@@ -143,14 +165,14 @@ export class Renderer {
     const t = old || gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, d);
     for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); return t;
   }
-  setMesh(H, w, h, lab, rim) { // rim: 0 sul profilo, 1 al centro del corpo; sotto .3 la pelle e' di taglio e non si disegna
-    const gl = this.gl, v = new Float32Array(w * h * 4); let top = 0;
-    for (let i = 0; i < w * h; i++) { v[i * 4] = i % w; v[i * 4 + 1] = (i / w) | 0; v[i * 4 + 2] = H[i]; v[i * 4 + 3] = rim[i]; if (H[i] > top) top = H[i]; }
-    const id = new Uint32Array((w - 1) * (h - 1) * 6); let k = 0;
-    for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) { const a = y * w + x; const c = [a, a + 1, a + w, a + w + 1], on = c.filter(j => lab[j]); if (!on.length || on.some(j => lab[j] !== lab[on[0]])) continue; id.set([a, a + 1, a + w, a + 1, a + w + 1, a + w], k); k += 6; }
-    if (!this.mv) { this.mv = gl.createVertexArray(); this.mb = gl.createBuffer(); this.mi = gl.createBuffer(); }
-    gl.bindVertexArray(this.mv); gl.bindBuffer(gl.ARRAY_BUFFER, this.mb); gl.bufferData(gl.ARRAY_BUFFER, v, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.mi); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, id.subarray(0, k), gl.DYNAMIC_DRAW); this.mn = k; this.mtop = top; gl.bindVertexArray(null);
+  /** H, back: altezza davanti e dietro in celle; nrm: normale x, y e spostamento del colore per cella; on: celle da disegnare. */
+  setMesh({ H, back, side, on }, w, h) {
+    const gl = this.gl, v = new Float32Array(w * h * 4), id = new Uint32Array((w - 1) * (h - 1) * 6); let top = 0, k = 0, x0 = w, x1 = 0, y0 = h, y1 = 0;
+    for (let i = 0; i < w * h; i++) { if (on[i]) { const x = i % w, y = (i / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } v[i * 4] = i % w; v[i * 4 + 1] = (i / w) | 0; v[i * 4 + 2] = H[i]; v[i * 4 + 3] = back[i]; if (on[i] && H[i] > top) top = H[i]; }
+    for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) { const a = y * w + x, l = on[a]; if (!l || on[a + 1] !== l || on[a + w] !== l || on[a + w + 1] !== l) continue; id[k++] = a; id[k++] = a + 1; id[k++] = a + w; id[k++] = a + 1; id[k++] = a + w + 1; id[k++] = a + w; }
+    if (!this.mv) { this.mv = gl.createVertexArray(); this.mb = gl.createBuffer(); this.ms = gl.createBuffer(); this.mi = gl.createBuffer(); }
+    gl.bindVertexArray(this.mv); [[this.mb, v], [this.ms, side]].forEach(([b, d], n) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(n); gl.vertexAttribPointer(n, 4, gl.FLOAT, false, 0, 0); });
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.mi); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, id.subarray(0, k), gl.DYNAMIC_DRAW); this.mn = k; this.mtop = top; this.mbox = k ? [(x0 + x1 + 1) / 2, (y0 + y1 + 1) / 2, Math.min(1.7, w / (x1 - x0 + 1), h / (y1 - y0 + 1))] : [w / 2, h / 2, 1]; gl.bindVertexArray(null);
   }
   bind(P, list) { const gl = this.gl; gl.useProgram(P.p); list.forEach(([n, t], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(P.u[n], i); }); gl.activeTexture(gl.TEXTURE0); }
   xf(P, l, g) {
@@ -178,12 +200,25 @@ export class Renderer {
     gl.uniform4f(u.uView, 2 * view.s * this.work[0] / W, -2 * view.s * this.work[1] / H, 2 * view.x / W - 1, 1 - 2 * view.y / H);
     gl.uniform1f(u.uGridOn, o.grid ? 1 : 0); gl.uniform1f(u.uBox, o.box ? 1 : 0); gl.uniform1f(u.uTint, o.tint ? 1 : 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
-  draw3d(tex, rx, ry, zoom, g, bg) {
-    const gl = this.gl, W = this.canvas.width, H = this.canvas.height, [gw, gh] = g.grid; this.clear(bg); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
-    this.bind(this.mesh, [['uImg', tex], ['uMask', this.maskT]]); const u = this.mesh.u, a = Math.cos(ry), b = Math.sin(ry), c = Math.cos(rx), d = Math.sin(rx);
-    gl.uniformMatrix3fv(u.uRot, false, [a, b * d, -b * c, 0, c, d, b, -a * d, a * c]); const s = zoom * 2 * .92 * Math.min(W / gw, H / gh);
-    gl.uniform4f(u.uCam, s / W, s / H, Math.max(gw, gh) * 3, 0); gl.uniform3f(u.uC, gw / 2, -gh / 2, this.mtop * .5); gl.uniform2f(u.uGrid, gw, gh);
-    gl.bindVertexArray(this.mv); gl.drawElements(gl.TRIANGLES, this.mn, gl.UNSIGNED_INT, 0); gl.bindVertexArray(null);
+  /** c: { rx, ry, z, x, y, pop }: angoli, zoom, spostamento in quote dello schermo, 0 = foto piatta e 1 = volume pieno. */
+  /** Pixel per cella; il corpo si centra e riempie la vista man mano che esce dalla foto (pop). */
+  scale3(c, g, W, H) { return c.z * .92 * Math.min(W / g.grid[0], H / g.grid[1]) * (1 + (this.mbox[2] - 1) * c.pop); }
+  cam(P, c, g, W, H, pick) {
+    const gl = this.gl, u = P.u, [gw, gh] = g.grid, a = Math.cos(c.ry), b = Math.sin(c.ry), e = Math.cos(c.rx), d = Math.sin(c.rx), s = 2 * this.scale3(c, g, W, H), [X, Y] = this.mbox;
+    gl.uniformMatrix3fv(u.uRot, false, [a, b * d, -b * e, 0, e, d, b, -a * d, a * e]); gl.uniform4f(u.uCam, s / W, s / H, Math.max(gw, gh) * 3, 0); gl.uniform3f(u.uC, gw / 2 + (X - gw / 2) * c.pop, -gh / 2 - (Y - gh / 2) * c.pop, this.mtop * .5); gl.uniform2f(u.uCells, gw, gh); gl.uniform1f(u.uPop, c.pop);
+    if (pick) { gl.uniform4f(u.uCam, s, s, Math.max(gw, gh) * 3, 0); gl.uniform2f(u.uPick, c.x * W - pick[0] * 2 + W, c.y * H + pick[1] * 2 - H); } else gl.uniform2f(u.uPick, c.x, c.y);
+  }
+  sheets(P) { const gl = this.gl; gl.bindVertexArray(this.mv); for (const k of [0, 1]) { gl.uniform1f(P.u.uBack, k); gl.drawElements(gl.TRIANGLES, this.mn, gl.UNSIGNED_INT, 0); } gl.bindVertexArray(null); }
+  draw3d(tex, c, sel, g, o) {
+    const gl = this.gl, W = this.canvas.width, H = this.canvas.height; this.clear([.027, .031, .051]); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.quad); gl.useProgram(this.backP.p); gl.uniform4f(this.backP.u.uView, 2, -2, -1, 1); gl.uniform1f(this.backP.u.uK, W / H); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); const P = this.mesh; this.bind(P, [['uImg', tex], ['uMask', this.maskT], ['uUV', sel ? sel.uvT : this.empty]]); this.xf(P, sel, g); this.cam(P, c, g, W, H);
+    gl.uniform1f(P.u.uClay, o.clay ? 1 : 0); gl.uniform1f(P.u.uGridOn, o.grid ? 1 : 0); gl.uniform1f(P.u.uBox, o.box ? 1 : 0); this.sheets(P); gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.disable(gl.DEPTH_TEST);
+  }
+  /** Punto della foto (0..1) sotto un pixel della vista 3D, o null. */
+  pick3d(c, g, x, y) {
+    const gl = this.gl; if (!this.mn) return null; if (!this.pf) { this.pf = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.pf); for (const [a, f] of [[gl.COLOR_ATTACHMENT0, gl.RGBA8], [gl.DEPTH_ATTACHMENT, gl.DEPTH_COMPONENT16]]) { const b = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, b); gl.renderbufferStorage(gl.RENDERBUFFER, f, 1, 1); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, a, gl.RENDERBUFFER, b); } }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.pf); gl.viewport(0, 0, 1, 1); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); this.bind(this.pickP, [['uMask', this.maskT]]); this.cam(this.pickP, c, g, this.canvas.width, this.canvas.height, [x, y]); this.sheets(this.pickP);
+    const d = new Uint8Array(4); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, d); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.disable(gl.DEPTH_TEST); return d[0] + d[1] + d[2] + d[3] ? [(d[0] * 256 + d[1]) / 65535, (d[2] * 256 + d[3]) / 65535] : null;
   }
   /** Immagine finale a piena risoluzione. */
   export(layers, g, look, big = true) {
