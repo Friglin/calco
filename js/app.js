@@ -6,7 +6,7 @@ import { body, camera } from './view3d.js';
 import { sheets, layout } from './print.js';
 import { stencil } from './studio.js';
 import { pdf } from './report.js';
-import { aiBody } from './body-ai.js';
+import { aiBody, warm } from './body-ai.js';
 import { SAMPLES, clean, canvas } from './designs.js';
 import { initInfo } from './info.js';
 import { initProjects } from './projects.js';
@@ -346,6 +346,7 @@ view.addEventListener('dblclick', () => { if (ph && !S.tool) fitAll(); }); view.
 { const b = $('before'), f = v => () => { S.before = v; draw(); }; b.onpointerdown = f(true); for (const k of ['pointerup', 'pointerleave', 'pointercancel', 'blur']) b.addEventListener(k, f(false)); b.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') f(true)(); }; b.onkeyup = f(false); }
 for (const n of ['photo-file', 'photo-file2']) $(n).onchange = async e => { const f = e.target.files[0]; if (f) await openPhoto(f); e.target.value = ''; }; $('tattoo-file').onchange = async e => { const f = e.target.files[0]; if (f) await openTattoo(f); e.target.value = ''; };
 async function openFile(f, ok) { const u = URL.createObjectURL(f); try { await ok(await loadImage(u)); } catch (x) { console.error(x); hint('Non riesco ad aprire questo file. Usa JPG, PNG o WebP (le foto HEIC vanno convertite).'); } finally { URL.revokeObjectURL(u); } }
+for (const k of ['r-edit', 'r-cover']) $(k).addEventListener('click', () => { if (!navigator.connection?.saveData) warm(); }, { once: true }); // con il risparmio dati attivo la rete si scarica solo alla prima foto
 const openPhoto = f => openFile(f, async im => { if (S.v3) S.v3 = false; if (S.tool) tool(S.tool); past.length = next.length = 0; cover.reset(); const go = setPhoto(im, true); ph.blob = f; if (waiting !== null) { if (arts.has(waiting) && !S.layers.length) place(waiting); waiting = null; } S.layers.forEach(l => { [l.x, l.y] = center(); l.dirty = true; }); ui(); draw(); await go; });
 const openTattoo = f => openFile(f, im => { const id = art(im, .08, { blob: f, name: f.name || '' }); if (!id) return hint('Il disegno sembra vuoto.'); lib(); place(id); });
 let waiting = null; const place = id => { if (!ph) { waiting = id; return hint('Stencil aggiunto. Ora carica la foto del cliente.'); } const a = arts.get(id); addLayer(id, a.sample !== undefined ? SAMPLES[a.sample][2] : Math.max(1, PARTS[partAt(...center())][1] * .7)); };
