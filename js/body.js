@@ -18,13 +18,13 @@ export const pack = o => ({ seg: { ...o.seg, d: Uint8Array.from(soft(o.seg.d, 16
 const probs = seg => seg.d instanceof Uint8Array ? Float32Array.from(seg.d, v => v / 255) : soft(seg.d, 16, seg.w * seg.h);
 export const headMap = (o, w, h) => G.bilinear(map(probs(o.seg), 3, o.seg.w, o.seg.h), o.seg.w, o.seg.h, w, h);
 
-const TRUNK = new Set(['schiena', 'petto', 'addome', 'fianco', 'spalla'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)))), LIMB = new Set(['braccio', 'avambraccio', 'mano', 'coscia', 'polpaccio', 'piede'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)))), ARM = ORDER.indexOf(G.KINDS.indexOf('braccio')), BELLY = ORDER.indexOf(G.KINDS.indexOf('addome')), ENDS = new Set(['mano', 'piede'].map(k => ORDER.indexOf(G.KINDS.indexOf(k))));
+const TRUNK = new Set(['schiena', 'petto', 'addome', 'fianco', 'spalla'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)))), LIMB = new Set(['braccio', 'avambraccio', 'mano', 'coscia', 'polpaccio', 'piede'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)))), ARM = ORDER.indexOf(G.KINDS.indexOf('braccio')), BELLY = ORDER.indexOf(G.KINDS.indexOf('addome')), SHIN = new Set(['polpaccio', 'piede'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)))), ENDS = new Set(['mano', 'piede'].map(k => ORDER.indexOf(G.KINDS.indexOf(k))));
 /** Per ogni pezzo d'arto, quota del contorno che continua liscia nel busto. H: rilievo sulla griglia; kind in ordine della rete. */
 export function wrapped(kind, mask, H, w, h, D = 3) {
-  const { at, list } = G.zones(kind, mask, w, h), S = Math.sqrt(w * h) / (2 * D + 1), out = new Map(), c = (t, m) => Math.min(m - 1, Math.max(0, t)); for (const z of list) if (LIMB.has(z.k)) out.set(z.id, { id: z.id, k: z.k, at, per: 0, on: 0, low: 0, by: new Map() });
+  const { at, list } = G.zones(kind, mask, w, h), S = Math.sqrt(w * h) / (2 * D + 1), out = new Map(), c = (t, m) => Math.min(m - 1, Math.max(0, t)); for (const z of list) if (LIMB.has(z.k)) out.set(z.id, { id: z.id, k: z.k, at, per: 0, on: 0, low: 0, near: new Set(), by: new Map() });
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, e = out.get(at[i]); if (!e) continue; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + dx, Y = y + dy, inn = X >= 0 && Y >= 0 && X < w && Y < h, j = Y * w + X; if (inn && at[j] === at[i]) continue; e.per++; if (!inn || !at[j] || !TRUNK.has(kind[j])) continue;
-    e.by.set(kind[j], (e.by.get(kind[j]) || 0) + 1); if (Math.abs(H[c(y - dy * D, h) * w + c(x - dx * D, w)] - H[c(Y + dy * D, h) * w + c(X + dx * D, w)]) * S < 1) { e.on++; if (kind[j] === BELLY) e.low++; } } }
-  return [...out.values()].map(e => ({ ...e, quota: e.on / Math.max(1, e.per), low: e.low / Math.max(1, e.per) }));
+    e.near.add(at[j]); e.by.set(kind[j], (e.by.get(kind[j]) || 0) + 1); if (Math.abs(H[c(y - dy * D, h) * w + c(x - dx * D, w)] - H[c(Y + dy * D, h) * w + c(X + dx * D, w)]) * S < 1) { e.on++; if (kind[j] === BELLY) e.low++; } } }
+  return [...out.values()].map(e => ({ ...e, big: [...e.near].some(id => TRUNK.has(list[id - 1].k) && list[id - 1].area > list[e.id - 1].area), quota: e.on / Math.max(1, e.per), low: e.low / Math.max(1, e.per) }));
 }
 
 /** Zone sulla griglia: { kind, sure, left } con left > .5 = lato sinistro della persona. */
@@ -39,9 +39,9 @@ export function kindsOf(o, mask, w, h) {
     if (!moved) break; }
   function open(z, at) { for (let i = 0; i < n; i++) if (at[i] === z.id) { const x = i % w; if (!x || x === w - 1 || i < w || i >= n - w || !mask[i - 1] || !mask[i + 1] || !mask[i - w] || !mask[i + w]) return true; } return false; } // arriva al profilo: una mano vera, non una macchia in mezzo
   function conf(z, at) { let s = 0, m = 0; for (let i = 0; i < n; i++) if (at[i] === z.id) { m++; s += Q[z.k][i] / Math.max(den[i], 1e-3); } return s / m; }
-  // un arto si stacca dal busto o ne esce: se la pelle del busto lo avvolge senza salti di profondita' (o un braccio continua liscio nella pancia), e' busto
+  // un arto si stacca dal busto o ne esce: se la pelle del busto lo avvolge senza salti di profondita' (o un braccio continua liscio nella pancia, o un polpaccio nella schiena), e' busto
   const g = o.geo && o.geo.w * o.geo.h, H = g && G.bilinear(o.geo.d.subarray(3 * g, 4 * g), o.geo.w, o.geo.h, w, h);
-  for (let t = 0; H && t < 20; t++) { const e = wrapped(kind, mask, H, w, h).filter(e => e.k === ARM ? e.quota > .52 || e.low > .08 : e.quota > .36 && !(ENDS.has(e.k) && conf(e, e.at) > .8)).sort((x, y) => y.quota - x.quota)[0]; if (!e) break;
+  for (let t = 0; H && t < 20; t++) { const e = wrapped(kind, mask, H, w, h).filter(e => e.k === ARM ? e.quota > .52 || e.low > .08 : SHIN.has(e.k) && e.quota > .1 && e.big ? true : e.quota > .36 && !(ENDS.has(e.k) && conf(e, e.at) > .8)).sort((x, y) => y.quota - x.quota)[0]; if (!e) break;
     const s = [...e.by.keys()].map(k => { let v = 0; for (let i = 0; i < n; i++) if (e.at[i] === e.id) v += Q[k][i]; return [v + 1e-3 * e.by.get(k), k]; }).sort((x, y) => y[0] - x[0])[0][1]; for (let i = 0; i < n; i++) if (e.at[i] === e.id) kind[i] = s; }
   const left = G.bilinear(map(o.tok.d, 1, o.tok.w, o.tok.h), o.tok.w, o.tok.h, w, h).map(v => 1 / (1 + Math.exp(-v)));
   return { kind: kind.map(k => ORDER[k]), sure: good / Math.max(all, 1), left };
