@@ -19,6 +19,13 @@ test('zone: ogni parte al suo posto e un pezzetto estraneo passa a chi lo circon
   assert.deepEqual([at(10, 60), at(40, 60), at(100, 60), at(140, 60)], ['schiena', 'schiena', 'spalla', 'braccio']); assert.ok(r.sure > .9); assert.ok(r.left[60 * w + 10] < .1 && r.left[60 * w + 150] > .9);
 });
 test('una mano piccola ma sicura resta', () => { const r = kindsOf(net((x, y) => x > 130 && y > 90 ? 'mano' : 'addome'), all, w, h); assert.equal(KINDS[r.kind[110 * w + 150]], 'mano'); });
+test('una coscia avvolta dalla pancia e\' pancia, ma non se sporge in avanti', () => {
+  const in_ = (x, y) => Math.abs(x - 40) < 24 && Math.abs(y - 60) < 30, at = r => KINDS[r.kind[60 * w + 40]], part = (x, y) => in_(x, y) ? 'coscia' : 'addome';
+  assert.equal(at(kindsOf(net(part), all, w, h)), 'addome'); assert.equal(at(kindsOf(net(part, (x, y) => [0, 0, 1, in_(x, y) ? .2 : 0]), all, w, h)), 'coscia');
+});
+test('un braccio non continua liscio nella pancia; nella spalla si\'', () => {
+  const f = k => KINDS[kindsOf(net(x => x < 50 ? 'braccio' : k), all, w, h).kind[60 * w + 20]]; assert.equal(f('addome'), 'addome'); assert.equal(f('spalla'), 'braccio');
+});
 test('il salvataggio compatto da\' le stesse zone', () => { const o = net((x, y) => y < 50 ? 'collo' : 'petto'), k = kindsOf(o, all, w, h).kind, p = kindsOf(pack(o), all, w, h).kind; assert.deepEqual([...k], [...p]); });
 test('scala: celle per centimetro come le dice la rete', () => assert.ok(Math.abs(netScale(net(() => 'schiena', undefined, 4.2), all, w, h) - 4.2) < .01));
 test('volume: dalle normali di un cilindro si ritrova il cilindro, anche con l\'altezza sbagliata', () => {
