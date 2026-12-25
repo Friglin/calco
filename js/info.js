@@ -22,7 +22,7 @@ const INFO = {
   age: ['Età del tatuaggio', 'Fresco è nero e nitido. Con gli anni l\'inchiostro si schiarisce e le linee si allargano. È una resa indicativa.'],
   ink: ['Intensità', 'Quanto è carico l\'inchiostro del tatuaggio selezionato.'],
   vers: ['Versioni', 'Salva la composizione com\'è adesso per confrontare più proposte con il cliente. Aprire una versione sostituisce i tatuaggi sulla foto; con Annulla torni indietro.'],
-  view: ['Vista', '"Prima" mostra la pelle senza tatuaggio finché la tieni premuta. "Griglia 1 cm" fa vedere come il disegno segue la pelle. "Vista 3D" gira il corpo ricostruito dalla foto.'],
+  view: ['Vista', '"Prima" mostra la pelle senza tatuaggio finché la tieni premuta, "Confronta" mette prima e dopo uno accanto all\'altro. "Griglia 1 cm" fa vedere come il disegno segue la pelle. "Vista 3D" gira il corpo ricostruito dalla foto.'],
   v3: ['Vista 3D', 'Trascina lo sfondo per girare e il tatuaggio per spostarlo. "Solo forma" toglie la foto e lascia il volume: con la griglia accesa controlli le curve. "Video" registra sei secondi da mandare al cliente. La parte grigia non si vede nella foto: è completata per simmetria.'],
   tools: ['Aggiungi o togli pelle', 'Bacchetta magica: un clic prende tutta la zona di colore simile; con la tolleranza alta ne prende di più.', 'Pennello: colori a mano. "Segui i bordi" evita di uscire dal contorno.', 'Tasti: W bacchetta, B pennello, X scambia aggiungi e togli, [ e ] grandezza, Esc fine.'],
   zpaint: ['Colora le zone', '"Colora": scegli la zona e trascina sulla pelle. "Togli": trascina su quello che non deve contare come pelle. Con Fatto la curvatura si aggiorna.'],
