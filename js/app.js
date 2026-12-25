@@ -112,7 +112,7 @@ function wrap(l) {
 
 /* ---------- tatuaggi ---------- */
 function art(src, cut, more = {}) { const c = clean(src, src.naturalWidth || src.width, src.naturalHeight || src.height, cut); if (!c) return null; const id = more.id || nid; nid = Math.max(nid, id) + 1; arts.set(id, { ...more, src, cut, canvas: c, tex: R.tex(c, { mip: true, premul: true }) }); return id; }
-function addLayer(aid, cm) { if (!ph) return hint('Carica prima la foto del cliente.'); const c = arts.get(aid).canvas, [x, y] = center(); mark(); S.zones = false; const [lw, lh] = G.fitSize(cm, cm * c.height / c.width); S.layers.push({ art: aid, x, y, w: lw, h: lh, rot: 0, flip: false, opacity: .94, dirty: true, born: calm.matches ? 0 : performance.now() }); S.sel = S.layers.length - 1; ui(); draw(); }
+function addLayer(aid, cm) { if (!ph) return hint('Carica prima la foto del cliente.'); const c = arts.get(aid).canvas, [x, y] = center(); mark(); S.zones = false; const [lw, lh] = G.fitSize(cm, cm * c.height / c.width); S.layers.push({ art: aid, x, y, w: lw, h: lh, rot: 0, flip: false, opacity: .94, dirty: true, born: calm.matches ? 0 : performance.now() }); S.sel = S.layers.length - 1; S.rest = false; ui(); draw(); }
 const layerTex = l => { l.tex = arts.get(l.art).tex; };
 const past = [], next = []; const snap = () => JSON.stringify({ sel: S.sel, age: S.age, l: layersOut() });
 function mark() { const s = snap(); if (past.at(-1) !== s) { past.push(s); if (past.length > 80) past.shift(); } next.length = 0; }
@@ -130,7 +130,7 @@ function paint() {
   const t = S.before || S.tool === 'mask' || S.tool === 'ink' ? R.photo : R.compose(S.layers, g, AGES[S.age][1]).tex, bg = BG, l = sel();
   for (const l of S.layers) delete l.fade; const q = gridOn() ? gridLayer() : l; if (q && q !== l && (q.dirty || !q.uvT)) wrap(q);
   if (S.v3) { if (!ph.mesh) { ph.mesh = true; R.setMesh(body(ph, ...g.grid), ...g.grid); } const more = cam.step(performance.now()); R.draw3d(S.clay && !S.layers.length ? R.photo : t, cam.c, q, g, { clay: S.clay, grid: gridOn(), box: l && act && act.t === 'move' }); if (more) draw(); }
-  else R.draw(t, { x: S.view.x * D, y: S.view.y * D, s: S.view.s * D }, q, g, { bg, grid: gridOn() && !S.before, box: l && !S.before && !S.split && !S.tool && !S.zones, tint: S.tool === 'mask' });
+  else R.draw(t, { x: S.view.x * D, y: S.view.y * D, s: S.view.s * D }, q, g, { bg, grid: gridOn() && !S.before, box: l && !S.rest && !S.before && !S.split && !S.tool && !S.zones, tint: S.tool === 'mask' });
   { const on = S.split && !S.v3 && !S.tool && !S.zones && !S.before && S.layers.length; $('cmp').hidden = !on; if (on) { const X = S.split * stage.clientWidth; R.draw(R.photo, { x: S.view.x * D, y: S.view.y * D, s: S.view.s * D }, null, g, { cut: X * D }); $('cmp').style.transform = `translateX(${X}px)`; $('cmp').setAttribute('aria-valuenow', Math.round(S.split * 100)); } }
   placeHandle(); placeZones(); cover?.tick();
 }
@@ -157,7 +157,7 @@ function locate(l, X, Y) {
 const HS = [['tl', -1, -1], ['tr', 1, -1], ['br', 1, 1], ['bl', -1, 1], ['l', -1, 0, 1], ['r', 1, 0, 1], ['t', 0, -1, 1], ['b', 0, 1, 1], ['rot', 0, -1]];
 const HN = { l: 'Allunga a sinistra', r: 'Allunga a destra', t: 'Allunga in alto', b: 'Allunga in basso', rot: 'Ruota' };
 function placeHandle() {
-  const l = sel(), off = !l || S.zones || S.v3 || S.before || S.split || !!S.tool || !l.uv; $('handles').hidden = off; $('frame').toggleAttribute('hidden', !!off); if (off) return;
+  const l = sel(), off = !l || S.rest || S.zones || S.v3 || S.before || S.split || !!S.tool || !l.uv; $('handles').hidden = off; $('frame').toggleAttribute('hidden', !!off); if (off) return;
   const C = toScreen(l.x, l.y), at = [], pt = {}, k = S.view.s * ph.W / g.grid[0] * g.perCm, c = Math.cos(l.rot), s = Math.sin(l.rot);
   for (const [n, sx, sy] of HS) {
     const e = $('h-' + n), up = n === 'rot' ? 34 / k : 0, X = sx * l.w / 2, Y = sy * l.h / 2 - up; let p, f = 1;
@@ -236,23 +236,25 @@ view.addEventListener('pointerdown', e => {
   if (S.v3) { const k = e.button || e.shiftKey ? -1 : hit(u, v); if (k < 0) act = { t: e.button || e.shiftKey ? 'slide' : 'orbit' }; else { S.sel = k; const q = sel(); act = { t: 'move', dx: q.x - u, dy: q.y - v }; quick(); } ui(); draw(); }
   else if (S.tool === 'ruler') { act = { t: 'ruler', a: [u, v] }; }
   else if (S.tool === 'mask') maskDown(p, e.altKey); else if (S.tool === 'ink') { zh.push((ph.paint ||= new Int8Array(ph.kind.length)).slice()); if (zh.length > 25) zh.shift(); act = { t: 'zone' }; zoneStroke(p, p); } else if (S.tool === 'zone') { zh.push(zoneSnap()); if (zh.length > 25) zh.shift(); ph.mask = ph.mask.slice(); ph.gm = ph.gm.slice(); act = { t: 'zone' }; zoneStroke(p, p); }
-  else { const k = hit(u, v); if (k >= 0) { S.sel = k; const q = sel(); act = { t: 'move', dx: q.x - u, dy: q.y - v }; S.zones = false; quick(); ui(); draw(); } else act = { t: 'pan', p, x: S.view.x, y: S.view.y }; }
+  else { const k = hit(u, v); if (k >= 0) { S.sel = k; S.rest = false; const q = sel(); act = { t: 'move', dx: q.x - u, dy: q.y - v }; S.zones = false; quick(); ui(); draw(); } else act = { t: 'pan', p, x: S.view.x, y: S.view.y, tap: !e.button }; }
 });
 view.addEventListener('pointermove', e => {
   if (!pts.has(e.pointerId) || !act) return; const p = pos(e); const prev = pts.get(e.pointerId); pts.set(e.pointerId, p); const [u, v] = /move|ruler/.test(act.t) ? at(p) : [0, 0], l = sel();
   if (act.t === 'move') { if (!act.m) { if (Math.hypot(p[0] - prev[0], p[1] - prev[1]) < .5) return; mark(); act.m = 1; } const x = u + act.dx, y = v + act.dy; if (onSkin(x, y)) { l.x = x; l.y = y; l.dirty = true; } draw(); }
-  else if (act.t === 'pan') { S.view.x = act.x + p[0] - act.p[0]; S.view.y = act.y + p[1] - act.p[1]; draw(); }
+  else if (act.t === 'pan') { if (act.tap && Math.hypot(p[0] - act.p[0], p[1] - act.p[1]) > (e.pointerType === 'touch' ? 10 : 4)) act.tap = false; S.view.x = act.x + p[0] - act.p[0]; S.view.y = act.y + p[1] - act.p[1]; draw(); }
   else if (act.t === 'orbit') cam.turn((p[0] - prev[0]) * .008, (p[1] - prev[1]) * .008); else if (act.t === 'slide') cam.pan((p[0] - prev[0]) / stage.clientWidth * 2, (prev[1] - p[1]) / stage.clientHeight * 2);
   else if (act.t === 'zone') zoneStroke(prev, p);
   else if (act.t === 'brush') { stroke(prev, p, act.on); draw(); } else if (act.t === 'ruler') drawRuler(act.a, [u, v]);
   else if (act.t === 'pinch' && pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), r = Math.atan2(b[1] - a[1], b[0] - a[0]); if (act.tat && l) { resize(l, act.w * d / act.d); l.rot = wrapA(act.rot + r - act.r); ui(); draw(); } else { const c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; zoom(d / act.d, ...c); if (S.v3) cam.pan((c[0] - act.c[0]) / stage.clientWidth * 2, (act.c[1] - c[1]) / stage.clientHeight * 2); else { S.view.x += c[0] - act.c[0]; S.view.y += c[1] - act.c[1]; } act.d = d; act.c = c; } }
 });
-const up = e => { pts.delete(e.pointerId); if (!act) return; if (act.t === 'move') settle(); if (act.t === 'orbit') cam.drop(); if (act.t === 'ruler' && S.line) { $('cal').hidden = false; $('cal-cm').focus(); hint('Scrivi quanto misura il tratto nel pannello.', true); } if (act.t === 'zone') { if (S.tool === 'zone') listZones(); editor(); draw(); } act = null; ui(); };
+const up = e => { pts.delete(e.pointerId); if (!act) return; if (act.t === 'move') settle(); if (act.tap && e.type === 'pointerup' && sel() && !S.rest) { S.rest = true; draw(); } if (act.t === 'orbit') cam.drop(); if (act.t === 'ruler' && S.line) { $('cal').hidden = false; $('cal-cm').focus(); hint('Scrivi quanto misura il tratto nel pannello.', true); } if (act.t === 'zone') { if (S.tool === 'zone') listZones(); editor(); draw(); } act = null; ui(); };
 view.addEventListener('pointerup', up); view.addEventListener('pointercancel', up);
+// la cornice sparisce toccando altrove o con Esc e torna quando si tocca il tatuaggio o un suo comando
+for (const n of ['input', 'click']) $('edit').addEventListener(n, e => { if (S.rest && e.target.closest('input,button:not(.info)')) { S.rest = false; draw(); } }, true);
 /* Touchpad: il browser manda le due dita come rotella e il pizzico come rotella + ctrl. Il bersaglio resta fisso per tutto il gesto. */
 let wh = null, whT = 0;
 const isMouse = e => e.deltaMode === 1 || (!e.deltaX && Math.abs(e.deltaY) >= 50 && Math.abs(e.wheelDeltaY || 0) % 120 === 0);
-const target = p => { const l = sel(); return !S.tool && l && hit(...at(p)) === S.sel ? l : null; };
+const target = p => { const l = sel(); return !S.tool && l && (S.v3 || !S.rest) && hit(...at(p)) === S.sel ? l : null; };
 const slide = (l, dx, dy) => { const f = S.v3 ? R.scale3(cam.c, g, stage.clientWidth, stage.clientHeight) * g.grid[0] / ph.W : S.view.s, x = wh.x + dx / f / ph.W, y = wh.y + dy / f / ph.H; wh.x = x; wh.y = y; if (onSkin(x, y)) { l.x = x; l.y = y; l.dirty = true; } };
 view.addEventListener('wheel', e => {
   e.preventDefault(); if (!ph) return; const p = pos(e); if (!wh) { const l = target(p); wh = { l, x: l && l.x, y: l && l.y, mouse: isMouse(e) }; if (l) mark(); } clearTimeout(whT); whT = setTimeout(() => { wh = null; }, 220);
@@ -277,7 +279,7 @@ for (const [n, sx, sy, sd] of HS) {
     ui(); draw(); });
   for (const k of ['pointerup', 'pointercancel']) h.addEventListener(k, () => { s = null; settle(); });
 }
-view.addEventListener('keydown', e => { const turn = S.v3 && { ArrowLeft: [-.12, 0], ArrowRight: [.12, 0], ArrowUp: [0, -.12], ArrowDown: [0, .12] }[e.key]; if (turn) { e.preventDefault(); cam.grab(); if (!S.v3) return; cam.turn(...turn); return cam.grab(); } const l = sel(), d = e.shiftKey ? .01 : .002, m = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key]; if (!l) return; if (m) { e.preventDefault(); mark(); if (onSkin(l.x + m[0], l.y + m[1])) { l.x += m[0]; l.y += m[1]; l.dirty = true; draw(); } } else if ({ q: 1, e: 1 }[e.key.toLowerCase()]) { mark(); l.rot = wrapA(l.rot + (e.key.toLowerCase() === 'q' ? -1 : 1) * (e.shiftKey ? 5 : 1) * Math.PI / 180); ui(); draw(); } else if (/^[+=-]$/.test(e.key)) { mark(); resize(l, l.w * (e.key === '-' ? .98 : 1.02)); ui(); draw(); } else if (e.key === 'Delete' || e.key === 'Backspace') $('del').click(); });
+view.addEventListener('keydown', e => { const turn = S.v3 && { ArrowLeft: [-.12, 0], ArrowRight: [.12, 0], ArrowUp: [0, -.12], ArrowDown: [0, .12] }[e.key]; if (turn) { e.preventDefault(); cam.grab(); if (!S.v3) return; cam.turn(...turn); return cam.grab(); } const l = sel(), d = e.shiftKey ? .01 : .002, m = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key]; if (!l || (S.rest && !S.v3)) return; if (m) { e.preventDefault(); mark(); if (onSkin(l.x + m[0], l.y + m[1])) { l.x += m[0]; l.y += m[1]; l.dirty = true; draw(); } } else if ({ q: 1, e: 1 }[e.key.toLowerCase()]) { mark(); l.rot = wrapA(l.rot + (e.key.toLowerCase() === 'q' ? -1 : 1) * (e.shiftKey ? 5 : 1) * Math.PI / 180); ui(); draw(); } else if (/^[+=-]$/.test(e.key)) { mark(); resize(l, l.w * (e.key === '-' ? .98 : 1.02)); ui(); draw(); } else if (e.key === 'Delete' || e.key === 'Backspace') $('del').click(); });
 addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && e.target.type !== 'number') { e.preventDefault(); if (S.tool === 'mask') return $('e-undo').click(); if (S.tool === 'zone' || S.tool === 'ink') return $('z-undo').click(); if (document.body.classList.contains('studio')) return studio.undo(e.shiftKey); (e.shiftKey ? $('redo') : $('undo')).click(); } });
 
 /* ---------- pannello ---------- */
@@ -302,7 +304,7 @@ let shown = ''; function ui() {
   { const k = S.depth; [...$('shape').children].forEach((b, i) => b.setAttribute('aria-pressed', Math.abs(k - SHAPES[i]) < .03)); }
   [...$('age').children].forEach((b, i) => b.setAttribute('aria-pressed', i === S.age)); for (const t of ['ruler', 'mask', 'zone']) $('t-' + t).setAttribute('aria-pressed', S.tool === t);
   $('grid').setAttribute('aria-pressed', S.grid); $('v3d').setAttribute('aria-pressed', S.v3 && !cam.leaving); $('split').setAttribute('aria-pressed', !!S.split); $('v3-bar').hidden = !S.v3 || !ph; $('cv-modes').hidden = now !== 'cover' || S.v3; $('v3-spin').setAttribute('aria-pressed', cam.spinning); $('v3-clay').setAttribute('aria-pressed', S.clay); view.classList.toggle('aim', !!S.tool);
-  const key = S.layers.map(l => l.art + ':' + arts.get(l.art).cut).join() + '|' + S.sel; if (key !== shown) { shown = key; $('placed').replaceChildren(...S.layers.map((l, i) => { const b = document.createElement('button'); b.append(thumb(arts.get(l.art).canvas)); b.setAttribute('aria-label', 'Seleziona tatuaggio ' + (i + 1)); b.setAttribute('aria-pressed', i === S.sel); b.onclick = () => { S.sel = i; ui(); draw(); }; return b; })); }
+  const key = S.layers.map(l => l.art + ':' + arts.get(l.art).cut).join() + '|' + S.sel; if (key !== shown) { shown = key; $('placed').replaceChildren(...S.layers.map((l, i) => { const b = document.createElement('button'); b.append(thumb(arts.get(l.art).canvas)); b.setAttribute('aria-label', 'Seleziona tatuaggio ' + (i + 1)); b.setAttribute('aria-pressed', i === S.sel); b.onclick = () => { S.sel = i; S.rest = false; ui(); draw(); }; return b; })); }
 }
 const HINTS = { ruler: 'Trascina una linea sul righello, o tra due punti di cui sai la distanza.', mask: '', zone: 'Colora la pelle con la zona scelta, o passa a Togli per escluderla.', ink: 'Colora i tatuaggi che mancano, oppure togli quello che non è inchiostro.' };
 function tool(t) { if (!ph) return hint('Carica prima la foto del cliente.'); const was = S.tool; S.tool = S.tool === t ? '' : t; if (S.v3 && S.tool) S.v3 = false; hint(S.tool ? HINTS[S.tool] : '', S.tool !== 'zone'); if (S.tool !== 'ruler') { $('ruler').setAttribute('hidden', ''); $('cal').hidden = true; S.line = null; } if (was === 'mask' && S.tool !== 'mask') { ph.back = null; ph.mask = G.cleanMask(ph.mask, ph.w, ph.h); volume(); S.layers.forEach(keepOnSkin); } if (S.tool === 'mask') { mh.length = 0; lastWand = null; } if (S.tool === 'zone' || S.tool === 'ink') { zh.length = 0; S.zk = S.part; S.add = true; whole = { mask: ph.mask, gm: ph.gm }; } if (was === 'zone' && S.tool !== 'zone' && zh.length) fixParts(); editor(); ui(); draw(); }
@@ -435,7 +437,7 @@ const api = {
 };
 
 /* ---------- avvio ---------- */
-initInfo(); addEventListener('keydown', e => { if (S.tool || e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || document.body.classList.contains('home') || document.body.classList.contains('studio') || document.querySelector('dialog[open]')) return; const id = { g: 'grid', v: 'v3d', f: 'fit' }[e.key.toLowerCase()]; if (id && ph) $(id).click(); else if (e.key.toLowerCase() === 'z') colors(); });
+initInfo(); addEventListener('keydown', e => { if (S.tool || e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || document.body.classList.contains('home') || document.body.classList.contains('studio') || document.querySelector('dialog[open]')) return; if (e.key === 'Escape' && sel()) { S.rest = true; return draw(); } const id = { g: 'grid', v: 'v3d', f: 'fit' }[e.key.toLowerCase()]; if (id && ph) $(id).click(); else if (e.key.toLowerCase() === 'z') colors(); });
 try { R = new Renderer(view); demo = SAMPLES.map(([, f]) => f()); lib(); studio = initStudio(api); cover = initCover(api); $('pick-no').onclick = () => $('pick').close(); $('to-studio').onclick = () => { const l = S.layers[S.sel]; if (l) studio.openArt(l.art); }; ui(); await initProjects(api); }
 catch (x) { console.error(x); section('edit'); hint(/WebGL2/.test(x.message) ? 'Questo browser non supporta WebGL2: aggiorna il browser o usa Chrome, Edge o Safari recenti.' : 'Qualcosa non si è avviato: ricarica la pagina.', true); }
 window.__app = { S, g, api, get cover() { return cover; }, get studio() { return studio; }, get ph() { return ph; }, openPhoto, draw, at, cam };

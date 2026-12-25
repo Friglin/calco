@@ -12,7 +12,7 @@ const INFO = {
   auto: ['Torna ad automatico', 'Rimette curvatura e rilievi come li ha stimati l\'AI.'],
   lib: ['Stencil', 'Tocca un disegno per metterlo sulla pelle. Prima trovi quelli del progetto, poi quattro esempi.'],
   design: ['Carica stencil', 'Va bene un\'immagine JPG, PNG, WebP o SVG. Lo sfondo bianco della carta viene tolto da solo.'],
-  placed: ['Sulla pelle', 'I tatuaggi già messi sulla foto. Toccane uno per selezionarlo e modificarlo.'],
+  placed: ['Sulla pelle', 'I tatuaggi già messi sulla foto. Toccane uno per selezionarlo e modificarlo. Tocca fuori dal disegno, o premi Esc, per nascondere la cornice tratteggiata; toccalo di nuovo per farla tornare.'],
   width: ['Larghezza', 'Larghezza del tatuaggio in centimetri, misurata sulla pelle seguendo la curva.'],
   height: ['Altezza', 'Altezza in centimetri. Togli "Mantieni le proporzioni" per allungare o schiacciare il disegno, oppure trascina i punti sui lati.'],
   lock: ['Mantieni le proporzioni', 'Se attivo, larghezza e altezza cambiano insieme e il disegno non si deforma.'],
