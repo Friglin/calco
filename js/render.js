@@ -21,8 +21,8 @@ vec2 toTat(vec2 uv){ vec2 c=uv/uXf.z; c=vec2(uXf.x*c.x+uXf.y*c.y,-uXf.y*c.x+uXf.
 const INK = `#version 300 es
 precision highp float; precision highp sampler2D;
 in vec2 v; out vec4 o;
-uniform sampler2D uPhoto,uBase,uMask,uTat;
-uniform vec3 uSkin; uniform float uOpacity,uAge,uFresh,uSpread;
+uniform sampler2D uPhoto,uBase,uMask,uTat,uKeep;
+uniform vec3 uSkin; uniform float uOpacity,uAge,uFresh,uSpread,uSkip;
 ${UVLIB}
 vec3 lin(vec3 c){ return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(.04045,c)); }
 vec3 srgb(vec3 c){ c=clamp(c,0.,1.); return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c)); }
@@ -33,7 +33,7 @@ void main(){
   vec3 s=skinUV(v); vec2 t=toTat(s.xy);
   vec2 dx=dFdx(t), dy=dFdy(t);
   if(s.z<=0.||any(lessThan(t,vec2(-.25)))||any(greaterThan(t,vec2(1.25)))) return;
-  float m=smoothstep(.35,.75,texture(uMask,v).r);
+  float m=smoothstep(.35,.75,texture(uMask,v).r)*(1.-uSkip*smoothstep(.25,.6,texture(uKeep,v).r)); // il vecchio tatuaggio, se va lasciato libero
   // il pigmento si allarga un poco nel derma: media su un disco misurato in cm
   vec2 rad=uSpread/uSize; vec4 k=tat(t,dx,dy)*1.5; float W=1.5;
   for(int i=0;i<12;i++){ float a=float(i)*2.39996, r=sqrt((float(i)+.5)/12.); k+=tat(t+rad*r*vec2(cos(a),sin(a)),dx,dy); W+=1.; }
@@ -160,6 +160,8 @@ export class Renderer {
     const gl = this.gl, d = new Uint8Array(w * h * 4); for (let i = 0; i < w * h; i++) d[i * 4] = m[i] * 255;
     this.del(this.maskT); this.maskT = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.maskT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, d); this.par(false);
   }
+  /** Zona dei tatuaggi gia' presenti da lasciare libera (0..1), o null. */
+  setKeep(m, w, h) { const gl = this.gl; this.del(this.keepT); this.keepT = null; if (!m) return; const d = new Uint8Array(w * h * 4); for (let i = 0; i < w * h; i++) d[i * 4] = m[i] * 255; this.keepT = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.keepT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, d); this.par(false); }
   uvTexture(uv, w, h, old) {
     const gl = this.gl, d = new Float32Array(w * h * 4); for (let i = 0; i < w * h; i++) if (uv[i * 2] === uv[i * 2]) { d[i * 4] = uv[i * 2]; d[i * 4 + 1] = uv[i * 2 + 1]; d[i * 4 + 2] = 1; }
     const t = old || gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, d);
@@ -185,7 +187,7 @@ export class Renderer {
     let src = photo, dst = null, k = 0; gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.quad); gl.viewport(0, 0, w, h);
     for (const l of layers) {
       if (!l.uvT || !l.tex) continue; dst = fb[k & 1]; k++; gl.bindFramebuffer(gl.FRAMEBUFFER, dst.f);
-      this.bind(this.ink, [['uPhoto', src], ['uBase', photo], ['uMask', this.maskT], ['uTat', l.tex], ['uUV', l.uvT]]); this.xf(this.ink, l, g); const u = this.ink.u;
+      this.bind(this.ink, [['uPhoto', src], ['uBase', photo], ['uMask', this.maskT], ['uTat', l.tex], ['uUV', l.uvT], ['uKeep', this.keepT || this.empty]]); gl.uniform1f(this.ink.u.uSkip, l.skip && this.keepT ? 1 : 0); this.xf(this.ink, l, g); const u = this.ink.u;
       gl.uniform4f(u.uView, 2, 2, -1, -1); gl.uniform3f(u.uSkin, ...g.skin); gl.uniform1f(u.uOpacity, l.opacity); gl.uniform1f(u.uAge, look.age); gl.uniform1f(u.uFresh, look.fresh); gl.uniform1f(u.uSpread, look.spread);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); src = dst.t;
     }

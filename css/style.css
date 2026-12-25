@@ -121,6 +121,7 @@ main{grid-column:1;grid-row:2;border-radius:0}aside{grid-column:1;grid-row:3;pad
 dialog{padding:16px}dialog footer{flex-wrap:wrap}#rep-pages{grid-template-columns:minmax(0,1fr)}}
 .foot .st{flex:none}
 #cv-state:not(:empty){margin-bottom:12px}
+.ask{margin-top:10px;background:#2a2350;border-radius:12px;padding:12px 14px;font-size:14px}.ask p{margin:0}.ask .acts{margin-top:10px}.ask .opt{margin-top:8px}#edit .ask{margin:10px 0 4px}#o-list{list-style:none;margin:8px 0 0;padding:0;font-size:14px;color:var(--soft)}#o-list li{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--c);border-radius:12px;padding:9px 9px 9px 13px;margin-top:6px}#o-list b{display:block;color:var(--ink);font-weight:600;font-size:15px}#o-list button{min-height:34px;padding:4px 12px;font-size:13px;flex:none;background:var(--bg,#12141d)}#o-list li:not(:has(button)){background:none;padding:2px 0}
 #list li.back{display:block}#list .back button{width:100%;min-height:38px;font-size:14px}
 @media(max-width:680px){#zbar{height:auto;padding-bottom:max(16px,env(safe-area-inset-bottom,0px))}}
 @media(min-width:681px){body:is(.masking,.in3d) #hint{top:auto;bottom:66px}}@media(max-width:680px){.in3d .bar.top{display:none}#v3-bar{top:8px;bottom:auto;left:8px;right:8px;max-width:none;flex-direction:row;align-items:center;overflow-x:auto;scrollbar-width:none}#v3-bar .pill{flex:none}.in3d #hint{top:auto;bottom:58px}}

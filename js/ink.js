@@ -50,13 +50,16 @@ export function pigment(r, g, b) {
 export function smoothT(T, ink, w, h) { const r = Math.max(1, Math.round(Math.max(w, h) / 260)), k = G.blur(Float32Array.from(ink), w, h, r, 1); return T.map(t => { const b = G.blur(t.map((v, i) => v * ink[i]), w, h, r, 1); return t.map((v, i) => ink[i] ? b[i] / Math.max(1e-6, k[i]) : 1); }); }
 export const LEVELS = [['Leggero', .12], ['Medio', .4], ['Scuro', .65], ['Pieno', .82]];
 
+/** Tiene le probabilita' basse solo vicino a un punto in cui la rete e' sicura (t): ombre e nei lontani dal tatuaggio non contano. Raggio: lato lungo / k. */
+export function trust(prob, w, h, t = .5, k = 70) { const near = G.blur(Float32Array.from(prob, v => v > t ? 1 : 0), w, h, Math.max(2, Math.round(Math.max(w, h) / k)), 1); return prob.map((v, i) => near[i] > 1e-4 ? v : 0); }
+
 /**
  * Lettura dell'inchiostro. o: { px, mask, prob, w, h, nrm }. Ritorna { ref: pelle nuda (3 canali lineari), T: luce che passa (3 canali, 1 = pelle nuda), k: carico 0..1, ink: 0/1 }.
  * prob arriva dalla rete ed e' grossolana: i bordi fini li decide il colore.
  */
-export function readInk({ px, mask, prob, w, h, nrm }) {
-  const ref = bareSkin(px, mask, prob, w, h, nrm), n = w * h; if (!ref) return null; const T = [0, 1, 2].map(() => new Float32Array(n).fill(1)), k = new Float32Array(n), ink = new Uint8Array(n), p = G.blur(prob, w, h, Math.max(1, Math.round(w / 400)), 1);
-  for (let i = 0; i < n; i++) { if (!mask[i] || p[i] < .12) continue; let c = [0, 1, 2].map(q => LIN[px[i * 4 + q]]); const a = 1 - lum(...c) / Math.max(1e-4, lum(ref[0][i], ref[1][i], ref[2][i])), v = Math.max(a, .8 * (1 - Math.min(...c.map((q, j) => q / Math.max(1e-4, ref[j][i]))))); if (v < .30 - .22 * smooth(.3, .8, p[i])) continue; ink[i] = 1; k[i] = Math.min(1, Math.max(0, v)); for (let q = 0; q < 3; q++) T[q][i] = Math.min(1, Math.max(.01, c[q] / Math.max(1e-4, ref[q][i]))); }
+export function readInk({ px, mask, prob, w, h, nrm, cut = .12, hi = .45, lo = .14 }) {
+  const ref = bareSkin(px, mask, prob, w, h, nrm), n = w * h; if (!ref) return null; const near = trust(prob, w, h); const T = [0, 1, 2].map(() => new Float32Array(n).fill(1)), k = new Float32Array(n), ink = new Uint8Array(n), p = G.blur(prob, w, h, Math.max(1, Math.round(w / 400)), 1);
+  for (let i = 0; i < n; i++) { if (!mask[i] || p[i] < cut || !near[i]) continue; let c = [0, 1, 2].map(q => LIN[px[i * 4 + q]]); const a = 1 - lum(...c) / Math.max(1e-4, lum(ref[0][i], ref[1][i], ref[2][i])), v = Math.max(a, .8 * (1 - Math.min(...c.map((q, j) => q / Math.max(1e-4, ref[j][i]))))); if (v < hi + (.30 - hi) * smooth(.12, .4, p[i]) - (.30 - lo) * smooth(.3, .8, p[i])) continue; ink[i] = 1; k[i] = Math.min(1, Math.max(0, v)); for (let q = 0; q < 3; q++) T[q][i] = Math.min(1, Math.max(.01, c[q] / Math.max(1e-4, ref[q][i]))); }
   return { ref, T, k, ink };
 }
 /** Senza la rete: scuro e meno rosso della pelle intorno. Regge solo tatuaggi non troppo grandi. */
@@ -83,6 +86,21 @@ export function measure(g, r, w, h, kind) {
     while (st.length) { const i = st.pop(), x = i % gw, y = (i / gw) | 0; if (cell[i]) { const a = cov[i] * area[i]; z.cells++; z.ink += a; z.load += g.k[i] * area[i]; z.sx += x * a; z.sy += y * a; z.x0 = Math.min(z.x0, x); z.x1 = Math.max(z.x1, x); z.y0 = Math.min(z.y0, y); z.y1 = Math.max(z.y1, y); z.kinds[kind[i]] = (z.kinds[kind[i]] || 0) + a; } for (const [j, ok] of [[i - 1, x], [i + 1, x < gw - 1], [i - gw, y], [i + gw, y < gh - 1]]) if (ok && fat[j] && gm[j] && !at[j]) { at[j] = id; st.push(j); } } list.push(z); }
   const big = list.filter(z => z.ink > Math.max(.3, ink * .01)).sort((a, b) => b.ink - a.ink).map(z => ({ ...z, x: z.sx / z.ink, y: z.sy / z.ink, w: (z.x1 - z.x0 + 1) / perCm, h: (z.y1 - z.y0 + 1) / perCm, load: z.load / z.ink, kinds: Object.entries(z.kinds).filter(([, a]) => a > .08 * z.ink).sort((a, b) => b[1] - a[1]).map(([k]) => +k) }));
   return { skin, ink, load: ink ? load / ink : 0, lev, col: CK.map((k, i) => ({ k, a: col[i] })).filter(q => q.a > .06 * ink).sort((a, b) => b.a - a.a), list: big, at };
+}
+
+/** Quanto dev'essere sicura la rete, nel punto migliore, perche' una macchia conti come tatuaggio (SURE) o venga proposta come dubbio (MAYBE). Misurate su foto vere e sintetiche. */
+export const SURE = .93, MAYBE = .78;
+/**
+ * Tatuaggi gia' presenti. o: come readInk, piu' paint (correzioni per cella: 1 e' tatuaggio, -1 no); d: { gw, gh, vol, gm, perCm, rel, kind }.
+ * Ritorna null, o { r, g, m, maybe }: m contiene solo i tatuaggi sicuri; maybe quelli da chiedere, che non entrano nelle misure finche' non si confermano.
+ */
+export function readTattoos({ px, mask, prob, w, h, nrm, paint }, { gw, gh, vol, gm, perCm, rel = null, kind }) {
+  const cell = new Int32Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) cell[y * w + x] = Math.min(gh - 1, y * gh / h | 0) * gw + Math.min(gw - 1, x * gw / w | 0);
+  if (paint) prob = prob.map((v, i) => { const q = paint[cell[i]]; return q > 0 ? 1 : q < 0 ? 0 : v; }); const r = readInk({ px, mask, prob, w, h, nrm }); if (!r) return null;
+  let g = toGrid(r, w, h, gw, gh, vol, gm, perCm, rel), m = measure(g, r, w, h, kind); let ids = 0; for (const v of m.at) if (v > ids) ids = v; const top = new Float32Array(ids + 1); for (let i = 0; i < w * h; i++) if (r.ink[i]) { const id = m.at[cell[i]]; if (prob[i] > top[id]) top[id] = prob[i]; }
+  const list = m.list.map(z => ({ ...z, sure: top[z.id], cells: [...m.at.keys()].filter(i => m.at[i] === z.id && g.cov[i] > .1) })), maybe = list.filter(z => z.sure < SURE && z.sure >= MAYBE && z.ink >= .4).slice(0, 3), keep = new Set(list.filter(z => z.sure >= SURE).map(z => z.id));
+  let cut = 0; for (let i = 0; i < w * h; i++) if (r.ink[i] && !keep.has(m.at[cell[i]])) { r.ink[i] = 0; r.k[i] = 0; for (const t of r.T) t[i] = 1; cut++; } if (cut) { g = toGrid(r, w, h, gw, gh, vol, gm, perCm, rel); m = measure(g, r, w, h, kind); }
+  return { r, g, m, maybe };
 }
 
 const F = t => t > .008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;

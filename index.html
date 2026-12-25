@@ -34,11 +34,15 @@
   <div class="line needs"><button id="z-toggle" class="fold" aria-expanded="false" aria-controls="z-box"><span>Zone del corpo</span><output id="z-sum"></output></button><i data-i="zones"></i></div>
   <div id="z-box" hidden><ul id="list"></ul>
     <div class="line"><button id="show-zones" class="tool" aria-pressed="false">Colori sulla foto</button><i data-i="colors"></i></div>
-    <div class="line"><button id="t-zone" class="tool">Correggi confini</button><i data-i="zfix"></i></div><button id="swap" class="tool" hidden></button></div></section>
+    <div class="line"><button id="t-zone" class="tool">Correggi confini</button><i data-i="zfix"></i></div><button id="swap" class="tool" hidden></button></div>
+  <div class="line needs"><button id="o-toggle" class="fold" aria-expanded="false" aria-controls="o-box"><span>Tatuaggi presenti</span><output id="o-sum"></output></button><i data-i="old"></i></div>
+  <div id="o-box" hidden><ul id="o-list"></ul><button id="o-show" class="tool" aria-pressed="false">Mostra sulla foto</button><div class="acts"><button id="o-fix">Correggi a mano</button><button id="o-cover">Valuta un cover-up</button></div></div>
+  <div class="ask" id="o-ask" role="status" hidden></div></section>
 <section><div class="line"><h2>Stencil</h2><i data-i="lib"></i></div><div id="lib"></div>
   <div class="line"><label class="file">Carica stencil<input id="tattoo-file" type="file" accept="image/*"></label><i data-i="design"></i></div>
   <div id="on-skin" hidden><div class="line"><span class="sub">Sulla pelle</span><i data-i="placed"></i></div><div id="placed"></div></div></section>
 <section id="edit"><h2>Posizione e misura</h2><p class="note" id="where"></p>
+  <div class="ask" id="over" hidden><p id="over-t"></p><label class="opt chk"><input id="skip" type="checkbox">Disegna solo attorno al vecchio</label></div>
   <div class="row"><label for="size">Larghezza</label><i data-i="width"></i><output id="dims"></output></div><div class="pair"><input id="size" type="range" min="0" max="1" step=".001"><input id="size-cm" type="number" min=".5" max="80" step=".1" aria-label="Larghezza in cm"></div>
   <div class="row"><label for="hgt">Altezza</label><i data-i="height"></i><output id="stretch-o"></output></div><div class="pair"><input id="hgt" type="range" min="0" max="1" step=".001"><input id="hgt-cm" type="number" min=".5" max="80" step=".1" aria-label="Altezza in cm"></div>
   <div class="line"><label class="opt chk"><input id="lock" type="checkbox" checked>Mantieni le proporzioni</label><i data-i="lock"></i></div>
@@ -60,7 +64,7 @@
 </div>
 <div id="p-cover" hidden>
 <section class="intro"><h2>Coprire un vecchio tatuaggio</h2><p class="note">Carica la foto della pelle già tatuata. L'app misura quanto è carico l'inchiostro, prova il nuovo disegno sopra e dice quanto del vecchio si vedrebbe ancora.</p></section>
-  <section id="cv-start"><div class="line"><h2>Vecchio tatuaggio</h2><i data-i="cvink"></i></div><p class="note" id="cv-state" role="status"></p>
+  <section id="cv-start"><div class="line"><h2>Vecchio tatuaggio</h2><i data-i="cvink"></i></div><p class="note" id="cv-state" role="status"></p><div class="ask" id="cv-ask" hidden></div>
   <div class="kpi two" id="cv-kpi"></div><div id="cv-bars" class="bars"></div><div class="line" id="cv-cols"></div>
   <ul id="cv-list"></ul>
   <div class="acts"><button id="cv-fix">Correggi a mano</button><button id="cv-redo">Rileggi</button><i data-i="cvfix"></i></div></section>
