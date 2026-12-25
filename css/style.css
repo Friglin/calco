@@ -118,7 +118,7 @@ body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 46% minmax(0,1f
 #rail{grid-row:4;flex-direction:row;justify-content:space-around;padding:4px 4px max(4px,env(safe-area-inset-bottom,0px))}#rail svg{width:34px;height:34px;padding:7px}#rail button{gap:1px}#r-help{margin:0}
 main{grid-column:1;grid-row:2;border-radius:0}aside{grid-column:1;grid-row:3;padding-top:10px}main .bar button,.st-tools button{padding-inline:11px;font-size:13px}.modes{top:auto;bottom:62px;left:14px;right:auto}#cv-key{display:none!important}
 #home,#studio{grid-column:1;grid-row:2/4;border-radius:0}#h-main{padding:16px 16px 26px}#h-side{margin:0 16px 20px}#h-q{width:100%!important;order:3}#h-main header select{flex:1;order:4}#h-kpi{gap:8px;margin-bottom:18px}#h-kpi>*{padding:11px;column-gap:10px}#h-kpi i{width:34px;height:34px}#h-kpi b{font-size:17px}#h-kpi span{font-size:13px}#h-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#h-empty{display:block}#h-empty img{height:30vh}
-#studio{grid-template-columns:minmax(0,1fr);grid-template-rows:50% minmax(0,1fr)}#st-stage{border-radius:0}#st-side{padding-top:10px}.st-tools{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.st-tools>*{flex:none}:is(main,#st-stage) .bottom{flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none;max-width:calc(100% - 28px)}:is(main,#st-stage) .bottom>*{flex:none}#st-empty{padding:0 24%}#st-empty h2{font-size:17px}#st-empty p{display:none}.foot{flex-wrap:wrap}
+#studio{grid-template-columns:minmax(0,1fr);grid-template-rows:50% minmax(0,1fr)}#st-stage{border-radius:0}#st-side{padding-top:10px}.st-tools{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.st-tools>*{flex:none}:is(main,#st-stage) .bottom{flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none;max-width:calc(100% - 28px)}:is(main,#st-stage) .bottom>*{flex:none}#st-empty{padding:0 8%}#st-empty h2{font-size:17px}#st-empty p{display:none}.foot{flex-wrap:wrap}
 #editor,#zbar{position:fixed;z-index:8;inset:auto 0 0;height:46%;border-radius:var(--r) var(--r) 0 0;padding:14px 16px;align-content:flex-start;overflow-y:auto}#editor button{padding-inline:9px;font-size:14px}.opt input[type=range]{width:90px}.end{margin-left:0}
 dialog{padding:16px}dialog footer{flex-wrap:wrap}#rep-pages{grid-template-columns:minmax(0,1fr)}}
 .foot .st{flex:none}
@@ -137,3 +137,9 @@ dialog[open]{animation:rise .2s ease-out}dialog[open]::backdrop{animation:in .2s
 #v3-bar{animation:in .25s}.track i,.bars i::before,.bars i::after{transition:width .35s ease-out}
 #sweep::before{animation:sweep 2.2s cubic-bezier(.45,0,.55,1) infinite}}
 #sweep{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:1}#sweep::before{content:"";position:absolute;left:0;right:0;top:0;height:120px;background:linear-gradient(#7a47f500,#8d61ff38 92%,#cabdff 99%,#cabdff00)}
+/* Foglio piccolo: il testo ha il suo fondo e resta leggibile anche quando esce dal foglio */
+#st-empty>div{background:#fff;border-radius:12px;padding:12px 16px}#rail button{white-space:nowrap}
+/* Finestra stretta o telefono in orizzontale: barre su una riga sola, da scorrere; i modi del cover-up sopra i comandi in basso */
+@media(max-width:1180px){:is(main,#st-stage) .bottom,.st-tools{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;right:auto;max-width:calc(100% - 28px)}:is(main,#st-stage) .bottom>*,.st-tools>*{flex:none}}
+@media(max-width:900px) and (min-width:681px){#cv-modes{top:auto;bottom:62px;left:14px;right:auto}#cv-key{display:none!important}}
+@media(max-height:480px){#st-empty p{display:none}#st-empty h2{font-size:17px}#v3-bar{flex-direction:row;overflow-x:auto;scrollbar-width:none;left:14px;max-width:calc(100% - 28px)}#v3-bar .pill{flex:none}.in3d .bar.top{display:none}}

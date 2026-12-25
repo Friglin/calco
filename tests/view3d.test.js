@@ -18,3 +18,8 @@ test('inerzia: breve dopo un gesto veloce, nessuna dopo una pausa', () => {
 });
 test('senza animazioni le viste cambiano subito', () => { const c = camera(() => {}, () => true); c.enter({ z: 2 }); assert.equal(c.c.pop, 1); c.view('destra'); assert.ok(c.c.ry < -1); assert.equal(c.busy, false); let done = false; c.leave({ z: 1 }, () => (done = true)); assert.ok(done); });
 test('lo zoom tiene fermo il punto sotto il cursore', () => { const c = camera(() => {}); c.c.x = .2; c.zoom(2, .5, 0); assert.ok(Math.abs(c.c.x - (.5 + (.2 - .5) * 2)) < 1e-9); });
+
+test('uscita dalla vista 3D: un tocco a meta\' strada la conclude invece di annullarla', () => {
+  let out = 0; const c = camera(() => {}); c.enter({}); for (let t = 0; t < 60; t++) c.step(t * 16); c.leave({ z: 1 }, () => out++); c.step(5000); assert.ok(c.leaving); c.grab(); assert.equal(out, 1); assert.ok(!c.leaving && c.c.pop === 0 && c.c.ry === 0);
+  c.enter({}); for (let t = 0; t < 60; t++) c.step(6000 + t * 16); c.leave({}, () => out++); c.view(); assert.ok(!c.leaving); for (let t = 0; t < 60; t++) c.step(9000 + t * 16); assert.equal(out, 1); assert.equal(c.c.pop, 1);
+});

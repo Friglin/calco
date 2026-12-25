@@ -39,11 +39,12 @@ export function camera(draw, still = () => false) {
   const lim = () => { c.rx = clamp(c.rx, MAXX); c.ry = clamp(c.ry, MAXY); c.z = Math.min(5, Math.max(.4, c.z)); c.x = clamp(c.x, 1.6); c.y = clamp(c.y, 1.6); };
   const to = (goal, ms = 520, done) => { vx = vy = 0; if (still() || !ms) { Object.assign(c, goal); go = null; lim(); draw(); done?.(); return; } go = { from: { ...c }, goal, ms, t: 0, done }; last = 0; draw(); };
   return {
-    c, get spinning() { return !!spin; }, get busy() { return !!(go || spin || vx || vy); },
+    c, get spinning() { return !!spin; }, /** true mentre si sta tornando alla foto */ get leaving() { return !!(go && go.done); }, get busy() { return !!(go || spin || vx || vy); },
     enter(from) { spin = 0; Object.assign(c, { rx: 0, ry: 0, z: 1, x: 0, y: 0, pop: 0 }, from); to({ ...REST, pop: 1 }, 760); },
     leave(into, done) { spin = 0; to({ rx: 0, ry: 0, z: 1, x: 0, y: 0, pop: 0, ...into }, 340, done); },
     view(n) { spin = 0; to({ ...(VIEWS[n] || REST), x: 0, y: 0, z: 1, pop: 1 }); },
-    grab() { go = null; vx = vy = 0; spin = 0; hist = []; c.pop = 1; },
+    /** Prende il controllo. Se si stava uscendo dalla vista 3D, l'uscita si conclude subito invece di annullarsi. */
+    grab() { if (go && go.done) { const { goal, done } = go; go = null; Object.assign(c, goal); vx = vy = spin = 0; return done(); } go = null; vx = vy = 0; spin = 0; hist = []; c.pop = 1; },
     turn(dx, dy, now = performance.now()) { c.ry += dx; c.rx += dy; hist.push([now, dx, dy]); lim(); draw(); },
     /** Rilascio: l'inerzia nasce dalla velocita' degli ultimi 90 ms, non dal numero di eventi, e resta un accompagnamento. */
     drop(now = performance.now()) { const l = hist.filter(q => now - q[0] < 90); hist = []; vx = vy = 0; if (l.length > 1 && !still()) { const t = Math.max(32, now - l[0][0]) / 16; let x = 0, y = 0; for (const q of l) { x += q[1]; y += q[2]; } x /= t; y /= t; const m = Math.hypot(x, y), k = m > .045 ? .045 / m : 1; if (m > .003) { vx = x * k; vy = y * k; } } last = 0; draw(); },
@@ -54,7 +55,7 @@ export function camera(draw, still = () => false) {
     sway(u) { c.ry = .95 * Math.sin(u * 2 * Math.PI); c.rx = -.12 + .1 * Math.sin(u * 4 * Math.PI); },
     /** Avanza all'istante now (ms). Ritorna true se serve un altro fotogramma. */
     step(now) {
-      const dt = last ? Math.min(50, now - last) : 16; last = now;
+      const dt = last ? Math.min(120, now - last) : 16; last = now;
       if (go) { go.t += dt; const k = ease(Math.min(1, go.t / go.ms)); for (const n in go.goal) c[n] = go.from[n] + (go.goal[n] - go.from[n]) * k; if (go.t >= go.ms) { const d = go.done; go = null; d?.(); } return true; }
       if (spin) { if (!t0) t0 = now - Math.asin(clamp(c.ry / .95, 1)) / (2 * Math.PI) * 9000; this.sway((now - t0) / 9000); return true; }
       if (vx || vy) { const f = Math.exp(-dt / 220); c.ry += vx * dt / 16; c.rx += vy * dt / 16; vx *= f; vy *= f; const a = c.ry, b = c.rx; lim(); if (a !== c.ry) vx = 0; if (b !== c.rx) vy = 0; if (Math.hypot(vx, vy) < .0004) vx = vy = 0; return !!(vx || vy); }
