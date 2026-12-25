@@ -45,3 +45,9 @@ test('un braccio aperto e sottile letto come schiena diventa braccio, un busto s
   const o = net(() => 'schiena'), N = a * b, C = k => (3 + NET.indexOf(k)) * N; let r = kindsOf(o, m, w, h); assert.equal(KINDS[r.kind[27 * w + 120]], 'schiena'); // nessun dubbio della rete: resta com'e'
   for (let i = 0; i < N; i++) if (i % a > 36) o.seg.d[C('polpaccio') + i] = 2.6; r = kindsOf(o, m, w, h); assert.match(KINDS[r.kind[27 * w + 120]], /braccio/); assert.equal(KINDS[r.kind[60 * w + 40]], 'schiena');
 });
+
+test('verso del corpo: se e\' sicuro, la schiena vista di fronte diventa addome e viceversa; se e\' incerto non tocca nulla', () => {
+  const run = (part, f) => { const o = net(part); o.tok.d.fill(f, 600, 900); const r = kindsOf(o, all, w, h); return [20, 140].map(x => KINDS[r.kind[60 * w + x]]); };
+  const half = x => x < 80 ? 'schiena' : 'addome'; assert.deepEqual(run(half, 6), ['addome', 'addome']); assert.deepEqual(run(half, -6), ['schiena', 'schiena']); assert.deepEqual(run(half, 1), ['schiena', 'addome']);
+  assert.deepEqual(run(x => x < 80 ? 'braccio' : 'fianco', -6), ['braccio', 'fianco']);
+});

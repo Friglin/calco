@@ -30,11 +30,23 @@ export function wrapped(kind, mask, H, w, h, D = 3) {
 const FAMS = { braccio: ['braccio', 'avambraccio', 'mano'], gamba: ['coscia', 'polpaccio', 'piede'] }, CF = Object.fromEntries(Object.entries(FAMS).map(([k, v]) => [k, v.map(q => ORDER.indexOf(G.KINDS.indexOf(q)))]));
 /** Oltre questa quota di pelle contesa fra braccio e gamba conviene chiedere: su 272 foto vere prende 11 errori su 12 e disturba una volta su cento nelle foto normali. */
 export const ASK = .12;
+/** La rete dice a parte se il corpo e' di fronte o di spalle: quando ne e' sicura (oltre FACE), per ogni persona la schiena vista di fronte passa a petto e addome, e viceversa. Cambia P. */
+const FACE = 3.5, [BACK, CHEST] = ['schiena', 'petto'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)));
+function facing(o, P, mask, w, h) {
+  const n = w * h, F = G.bilinear(map(o.tok.d, 2, o.tok.w, o.tok.h), o.tok.w, o.tok.h, w, h), { at, list } = G.zones(new Uint8Array(n), mask, w, h), S = new Float32Array(list.length + 1), T = new Float32Array(list.length + 1), C = new Float32Array(list.length + 1), B = new Float32Array(list.length + 1);
+  for (let i = 0; i < n; i++) if (mask[i]) { const t = P[BACK][i] + P[CHEST][i] + P[BELLY][i]; S[at[i]] += F[i] * t; T[at[i]] += t; C[at[i]] += P[CHEST][i]; B[at[i]] += P[BELLY][i]; }
+  const f = S.map((v, i) => T[i] > 20 ? v / T[i] : 0); if (!f.some(v => Math.abs(v) > FACE)) return;
+  const r = Math.max(2, Math.round(Math.max(w, h) / 12)), [c, b] = [CHEST, BELLY].map(k => G.blur(P[k].map((v, i) => mask[i] ? v : 0), w, h, r, 2)); // dove la rete vedeva solo schiena decidono i dintorni, poi tutta la persona
+  for (let i = 0; i < n; i++) { if (!mask[i]) continue; const v = f[at[i]];
+    if (v > FACE) { const z = .03 / (C[at[i]] + B[at[i]] + 1e-6), x = P[CHEST][i] + .05 * c[i] + z * C[at[i]] + 1e-6, y = P[BELLY][i] + .05 * b[i] + z * B[at[i]] + 1e-6, q = x / (x + y); P[CHEST][i] += P[BACK][i] * q; P[BELLY][i] += P[BACK][i] * (1 - q); P[BACK][i] = 0; }
+    else if (v < -FACE) { P[BACK][i] += P[CHEST][i] + P[BELLY][i]; P[CHEST][i] = P[BELLY][i] = 0; } }
+}
 /** Zone sulla griglia: { kind, sure, left, doubt } con left > .5 = lato sinistro della persona e doubt = quota contesa fra braccio e gamba. fam: 'braccio' o 'gamba' se si sa gia' quale dei due e'. */
 export function kindsOf(o, mask, w, h, fam = null) {
   const { w: a, h: b } = o.seg, s = probs(o.seg), hush = fam === 'braccio' ? CF.gamba : fam === 'gamba' ? CF.braccio : [], mate = hush === CF.gamba ? CF.braccio : CF.gamba, P = ORDER.map((_, c) => G.bilinear(map(s, c + 3, a, b), a, b, w, h)), n = w * h, kind = new Uint8Array(n), r = Math.max(1, Math.round(Math.max(w, h) / 130)); let all = 0, good = 0;
   let doubt = 0; { let both = 0, one = 0; for (let i = 0; i < n; i++) if (mask[i]) { const [x, y] = [CF.braccio, CF.gamba].map(l => l.reduce((t, c) => t + P[c][i], 0)); both += Math.min(x, y); one += x + y; } doubt = one > .15 * mask.reduce((t, v) => t + v, 0) ? both / one : 0; }
   hush.forEach((c, j) => { const A = P[c], B = P[mate[j]]; for (let i = 0; i < n; i++) { B[i] += A[i]; A[i] = 0; } }); // la probabilita' passa alla parte corrispondente: coscia e braccio, polpaccio e avambraccio, piede e mano
+  facing(o, P, mask, w, h);
   // solo fra celle di pelle: lo sfondo non deve pesare sul bordo
   const den = G.blur(mask, w, h, r, 2), Q = P.map(p => { const f = G.blur(p.map((v, i) => mask[i] ? v + 1e-4 : 0), w, h, r, 2); return f; });
   for (let i = 0; i < n; i++) { let k = 0, t = 0; for (let c = 0; c < 13; c++) { const v = Q[c][i]; t += v; if (v > Q[k][i]) k = c; } kind[i] = k; if (mask[i]) { all++; good += Q[k][i] / Math.max(t, 1e-6); } }
