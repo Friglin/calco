@@ -105,7 +105,7 @@ function areasOf() { if (ph.aKey?.[0] !== ph.kind || ph.aKey[1] !== ph.gm || ph.
 const areaAt = (x, y) => { const i = cellAt(x, y), A = areasOf(); return A.at[i] ? Z.areaAt(A, A.at[i], ph.kind[i]) : null; };
 /* Se il riconoscimento e' incerto (primi piani difficili) si parte da tutto il corpo: meglio non tagliare il disegno su un confine sbagliato. */
 function areaOf(l) { if (l.area === Z.ALL) return null; const A = areasOf(); let e = A.list.find(e => e.id === l.area); if (!e && onSkin(l.x, l.y)) { e = ph.net && !ph.fixed && ph.sure < .6 ? null : areaAt(l.x, l.y); l.area = e ? e.id : Z.ALL; } return e || null; }
-const areaMask = e => e ? e.on ||= ph.areas.at.map(z => z && e.zones.has(z) ? 1 : 0) : ph.gm;
+const areaMask = e => { if (!e) return ph.gm; if (!e.on) { const [w, h] = g.grid, m = Uint8Array.from(ph.areas.at, z => z && e.zones.has(z) ? 1 : 0); e.raw = m; e.on = Z.snap(m, ph.gm, w, h, Math.round(Math.max(4, Math.min(w / 24, 1.8 * g.perCm))), ph.even, ph.w, ph.h, ph.vol); } return e.on; };
 const inArea = (l, x, y) => onSkin(x, y) && areaMask(areaOf(l))[cellAt(x, y)] > 0;
 const nearIn = (l, x, y) => { const [w, h] = g.grid, k = Z.nearest(areaMask(areaOf(l)), w, h, x * w - .5, y * h - .5); return k < 0 ? null : [(k % w + .5) / w, (((k / w) | 0) + .5) / h]; };
 /** Sposta il centro del disegno; se il punto e' fuori dalla sua area segue il bordo. */
@@ -118,6 +118,7 @@ let peek = 0, peekT = 0; const gridOn = () => S.grid || peek; // la griglia appa
 const showForm = () => { peek = 1; clearTimeout(peekT); peekT = setTimeout(() => { peek = 0; draw(); }, 2500); };
 let fast = false, fastT = 0; const settle = () => { clearTimeout(fastT); if (fast) { fast = false; S.layers.forEach(l => { if (l.grid === ph.lo.grid) l.dirty = true; }); draw(); } }, quick = ms => { fast = true; clearTimeout(fastT); if (ms) fastT = setTimeout(settle, ms); };
 function wrap(l) {
+  keepOnSkin(l); // il centro sta sempre nella sua area
   // mentre si trascina basta mezza risoluzione; al rilascio si ricalcola fine
   const lo = fast && ph.lo, [w, h] = l.grid = lo ? lo.grid : g.grid, k = lo ? 2 : 1, need = Math.hypot(l.w, l.h) / 2 * g.perCm * 1.12 * (S.reach || 1) + 14;
   const P = lo ? lo.m : ph.parts, me = ph.parts[cellAt(l.x, l.y)], e = areaOf(l), M = e && (lo ? e.lo ||= lo.pick(areaMask(e)) : areaMask(e)); // il tatuaggio resta sulla parte del corpo toccata

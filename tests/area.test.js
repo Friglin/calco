@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { areas, areaAt, nearest, seams } from '../js/area.js';
+import { areas, areaAt, nearest, seams, snap } from '../js/area.js';
 import { KINDS, tattooMap } from '../js/geometry.js';
 
 const w = 100, h = 100, K = k => KINDS.indexOf(k);
@@ -46,4 +46,16 @@ test('il bordo si riconosce dal colore, anche sulla pelle molto tatuata', () => 
   const at = new Int32Array(w * h).map((_, i) => i % w < 50 ? 1 : 2), one = v => ({ L: Float32Array.from({ length: w * h }, (_, i) => v(i % w, (i / w) | 0)), A: new Float32Array(w * h), B: new Float32Array(w * h) });
   assert.equal(seams(at, null, one(() => 60), w, h, w, h)(1, 2), true); assert.equal(seams(at, null, one(x => x < 50 ? 60 : 30), w, h, w, h)(1, 2), false);
   assert.equal(seams(at, null, one((x, y) => 60 - 40 * (((x / 5) | 0) + ((y / 5) | 0) & 1)), w, h, w, h)(2, 1), true);
+});
+
+test('il confine sbagliato si aggancia al bordo della foto, e dove non c\'e\' un bordo resta dov\'era', () => {
+  const m = new Uint8Array(w * h).fill(1), on = Uint8Array.from(m, (_, i) => i % w < 44 ? 1 : 0), one = v => ({ L: Float32Array.from({ length: w * h }, (_, i) => v(i % w)), A: new Float32Array(w * h), B: new Float32Array(w * h) }), edge = o => { let s = 0; for (let y = 10; y < 90; y++) { let x = 0; while (x < w && o[y * w + x]) x++; s += x; } return s / 80; };
+  const a = edge(snap(on, m, w, h, 9, one(x => x < 50 ? 60 : 35), w, h)); assert.ok(Math.abs(a - 50) <= 1.5, `atteso 50, trovato ${a}`);
+  const b = edge(snap(on, m, w, h, 9, one(() => 60), w, h)); assert.ok(Math.abs(b - 44) <= 1, `atteso 44, trovato ${b}`);
+  const H = Float32Array.from({ length: w * h }, (_, i) => i % w < 40 ? 0 : 30), c = edge(snap(on, m, w, h, 9, one(() => 60), w, h, H)); assert.ok(Math.abs(c - 40) <= 1.5, `atteso 40, trovato ${c}`);
+});
+
+test('spalla che copre tutto il braccio fino all\'avambraccio: e\' braccio, il busto non ci passa', () => {
+  const d = draw([['petto', 25, 20, 75, 45], ['addome', 25, 45, 75, 80], ['braccio', 10, 20, 25, 50], ['avambraccio', 10, 50, 25, 80], ['spalla', 75, 18, 90, 55], ['avambraccio', 75, 55, 90, 85]]), A = areas(d.kind, d.mask, w, h, left), b = at(A, d, 50, 60);
+  assert.deepEqual(names(A), ['Braccio destro', 'Braccio sinistro', 'Petto e addome']); assert.ok(!b.zones.has(A.at[30 * w + 82])); assert.equal(at(A, d, 82, 30).name, 'Braccio sinistro');
 });

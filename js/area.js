@@ -22,6 +22,8 @@ export function areas(kind, mask, w, h, left = null, smooth = () => false) {
   for (let i = 0; i < at.length; i++) { const z = at[i]; if (!z) continue; if (left) lato[z] += left[i]; const x = i % w; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j < 0 || j >= at.length || at[j] !== z) rim[z]++; }
   // un viso sta sopra un collo: se non lo tocca e la pelle continua in un'altra parte e' una lettura sbagliata (di solito un ritratto tatuato)
   const as = new Map(); for (const z of list) { if (KINDS[z.k] !== 'testa' || [...z.near.keys()].some(q => KINDS[list[q - 1].k] === 'collo')) continue; const o = [...z.near].filter(([q]) => FAM[KINDS[list[q - 1].k]] !== 'testa' && smooth(z.id, q)).sort((a, b) => b[1] - a[1])[0]; if (o) as.set(z.id, list[o[0] - 1]); }
+  // una spalla che arriva fino all'avambraccio e' tutto il braccio: non fa parte del busto
+  for (const z of list) if (KINDS[z.k] === 'spalla' && [...z.near].some(([q, c]) => c > 3 && KINDS[list[q - 1].k] === 'avambraccio')) as.set(z.id, { k: KINDS.indexOf('braccio') });
   const fam = z => FAM[KINDS[(as.get(z.id) || z).k]], limb = z => /braccio|gamba/.test(fam(z)), side = z => { if (!left || !limb(z)) return ''; const v = lato[z.id] / z.area; return v > .7 ? 's' : v < .3 ? 'd' : ''; }, big = list.filter(z => z.area >= .03 * tot);
   const sides = new Map(list.map(z => [z.id - 1, side(z)])), join = (a, b) => { a = find(a); b = find(b); if (a === b) return; const s = sides.get(a) || sides.get(b); up[b] = a; sides.set(a, s); };
   const clash = (a, b) => { const s = sides.get(find(a)), t = sides.get(find(b)); return s && t && s !== t; };
@@ -62,4 +64,23 @@ export function seams(at, parts, { L, A, B }, w, h, ew, eh) {
     const x0 = x - a * r, y0 = y - b * r, x1 = X + a * r, y1 = Y + b * r; if (x0 < 0 || y0 < 0 || x1 >= w || y1 >= h) continue; const p = px(x0, y0), q = px(x1, y1); by.get(k).push(parts && parts[i] !== parts[j] ? 99 : diff(p, q)); } }
   const usual = z => { const v = (inn.get(z) || []).sort((p, q) => p - q); return v.length ? v[(v.length * .6) | 0] : 0; }; // sulla pelle tatuata il contrasto e' alto ovunque
   const memo = new Map(); return (a, b) => { const k = Math.min(a, b) + '-' + Math.max(a, b); if (!memo.has(k)) { const v = (by.get(k) || []).sort((p, q) => p - q); memo.set(k, v.length > 4 && v[(v.length * .6) | 0] < Math.max(5, 1.25 * Math.max(usual(a), usual(b)))); } return memo.get(k); };
+}
+
+/**
+ * Aggancia il confine di un'area al bordo vero della foto. on: area, mask: pelle, r: quanto puo' spostarsi (celle), { L, A, B } sulla foto
+ * ew x eh, H: rilievo in celle. Le due parti crescono una verso l'altra e attraversare un bordo costa: dove un bordo non c'e'
+ * si incontrano a meta' strada, cioe' dove il confine era gia'.
+ */
+export function snap(on, mask, w, h, r, { L, A, B }, ew, eh, H = null) {
+  const n = w * h, near = new Float32Array(n).fill(Infinity), nb = i => { const x = i % w; return [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]; }; let f = [];
+  for (let i = 0; i < n; i++) if (mask[i]) for (const j of nb(i)) if (j >= 0 && j < n && mask[j] && !on[j] !== !on[i]) { near[i] = 0; f.push(i); break; }
+  if (!f.length) return on; const band = []; while (f.length) { const g = []; for (const i of f) { band.push(i); if (near[i] >= r) continue; for (const j of nb(i)) if (j >= 0 && j < n && mask[j] && near[j] === Infinity && !on[j] === !on[i]) { near[j] = near[i] + 1; g.push(j); } } f = g; }
+  // colore medio della cella e forza del bordo
+  const C = new Float32Array(n * 3), sx = ew / w, sy = eh / h, get = i => { const x = i % w, y = (i / w) | 0; let c = 0, l = 0, a = 0, b = 0; for (let Y = Math.floor(y * sy); Y < Math.min(eh, (y + 1) * sy); Y++) for (let X = Math.floor(x * sx); X < Math.min(ew, (x + 1) * sx); X++) { const k = Y * ew + X; c++; l += L[k]; a += A[k]; b += B[k]; } if (c) { C[i * 3] = l / c; C[i * 3 + 1] = a / c; C[i * 3 + 2] = b / c; } }, has = new Uint8Array(n);
+  const need = i => { if (!has[i]) { has[i] = 1; get(i); } }, edge = i => { const x = i % w; let m = 0; for (const [p, q] of [[x ? i - 1 : i, x < w - 1 ? i + 1 : i], [i >= w ? i - w : i, i < n - w ? i + w : i]]) { if (!mask[p] || !mask[q]) continue; need(p); need(q); m = Math.max(m, Math.hypot((C[p * 3] - C[q * 3]) * .6, C[p * 3 + 1] - C[q * 3 + 1], C[p * 3 + 2] - C[q * 3 + 2]) + (H ? 4 * Math.max(0, Math.abs(H[p] - H[q]) / 2 - 1.5) : 0)); } return m; };
+  const cost = new Map(band.map(i => [i, 1 + .9 * Math.max(0, edge(i) - 3)])), dist = new Map(), out = Uint8Array.from(on), Q = new Map(); let top = 0;
+  const put = (i, d, v) => { if (d >= (dist.get(i) ?? Infinity)) return; dist.set(i, d); out[i] = v; const k = Math.round(d * 2); if (!Q.has(k)) Q.set(k, []); Q.get(k).push(i, d); if (k > top) top = k; };
+  for (const i of band) if (near[i] >= r) put(i, 0, on[i]); const kept = new Set(dist.keys()); if (![...kept].some(i => on[i]) || ![...kept].some(i => !on[i])) return on;
+  for (let k = 0; k <= top; k++) { const q = Q.get(k); if (!q) continue; for (let t = 0; t < q.length; t += 2) { const i = q[t], d = q[t + 1]; if (d > dist.get(i)) continue; for (const j of nb(i)) if (j >= 0 && j < n && cost.has(j)) put(j, d + cost.get(j), out[i]); } }
+  for (const i of band) if (!dist.has(i)) out[i] = on[i]; return out; // pezzi piu' sottili della fascia restano com'erano
 }
