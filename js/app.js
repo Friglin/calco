@@ -364,6 +364,13 @@ let filming = false; async function video() {
   filming = true; if (!S.v3) { S.v3 = true; cam.enter(flat3()); } const sec = 6, parts = [], rec = new MediaRecorder(view.captureStream(30), { mimeType: type, videoBitsPerSecond: 9e6 }), end = new Promise(k => (rec.onstop = k)); rec.ondataavailable = e => e.data.size && parts.push(e.data); cam.grab(); Object.assign(cam.c, { x: 0, y: 0, z: 1 }); cam.sway(0); ui(); hint('Registro il video, sei secondi…', true); rec.start();
   const t0 = performance.now(); await new Promise(k => { const f = () => { const u = (performance.now() - t0) / sec / 1000; if (!S.v3 || !ph || u >= 1) return k(); cam.sway(u); draw(); requestAnimationFrame(f); }; f(); }); rec.stop(); await end; filming = false; if (!ph) return; hint('Preparo il video…', true); if (await download(api.fileName() + (/mp4/.test(type) ? '.mp4' : '.webm'), new Blob(parts, { type: type.split(';')[0] }))) hint('Video pronto.'); cam.view(); ui();
 }
+/** Prima e dopo in una sola immagine: affiancati se la foto e' alta, uno sopra l'altro se e' larga. */
+async function exportPair() {
+  if (!ph || !S.layers.some(l => l.uvT)) return hint('Metti prima un disegno sulla pelle.'); settle(); paint();
+  const c = R.export(S.layers.filter(l => l.uvT), g, AGES[S.age][1], false), q = Math.min(1, 2400 / Math.max(c.width, c.height)), w = Math.round(c.width * q), h = Math.round(c.height * q), tall = h >= w * .9, gap = Math.round(Math.max(w, h) * .012), o = canvas(tall ? 2 * w + gap : w, tall ? h : 2 * h + gap), x = o.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, o.width, o.height); x.imageSmoothingQuality = 'high';
+  [['Prima', ph.work], ['Dopo', c]].forEach(([t, im], i) => { const X = tall && i ? w + gap : 0, Y = !tall && i ? h + gap : 0, f = Math.round(Math.min(w, h) * .034); x.drawImage(im, X, Y, w, h); x.font = `600 ${f}px Inter, Arial, sans-serif`; const m = x.measureText(t).width; x.fillStyle = '#12141dcc'; x.beginPath(); x.roundRect(X + f, Y + f, m + f * 1.5, f * 2, f); x.fill(); x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.fillText(t, X + f * 1.75, Y + f * 2.05); });
+  draw(); const b = await new Promise(k => o.toBlob(k, 'image/jpeg', .93)); if (await download(api.fileName() + ' - prima e dopo.jpg', b)) hint('Immagine "prima e dopo" pronta.');
+}
 async function export3() { if (!ph) return; draw(); await new Promise(k => requestAnimationFrame(() => requestAnimationFrame(k))); const b = await new Promise(k => view.toBlob(k, 'image/png')); if (await download(api.fileName() + ' - 3D.png', b)) hint('Immagine della vista 3D pronta.'); }
 async function exportPhoto() {
   if (!ph) return hint('Carica prima la foto del cliente.'); hint('Preparo l\'immagine…', true); await new Promise(r => setTimeout(r, 30));
@@ -403,7 +410,7 @@ function reset() {
   Object.assign(S, { layers: [], sel: -1, age: 1, part: 'avambraccio', depth: 1, rel: 1, cm: null, v3: false, clay: false, grid: false, zones: false, zbox: false, want: null }); hint(''); $('cal').hidden = true; $('ruler').setAttribute('hidden', '');
 }
 const api = {
-  S, PARTS, hint, download, exportPhoto, video, export3, tool, fitView: fitAll, zoom, cam, place, colors, fileName: () => 'prova-tatuaggio', inVersions: () => false, get ph() { return ph; },
+  S, PARTS, hint, download, exportPhoto, exportPair, video, export3, tool, fitView: fitAll, zoom, cam, place, colors, fileName: () => 'prova-tatuaggio', inVersions: () => false, get ph() { return ph; },
   view: section, toScreen, render: () => R.export(S.layers.filter(l => l.uvT), g, AGES[S.age][1], false), mark, ui, draw, moving: () => fast || !!act, keep: (m, w, h) => { R.setKeep(m, w, h); draw(); }, zoneAt: (z, at) => { const n = {}; if (ph.at) for (let i = 0; i < ph.at.length; i++) if (at ? at[i] === z.id : false) n[ph.at[i]] = (n[ph.at[i]] || 0) + 1; delete n[0]; const k = +Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0], q = ph.zones && ph.zones.find(e => e.id === k); return q ? zoneName(q) : z.kinds.length ? PARTS[G.KINDS[z.kinds[0]]][0] : 'questa zona'; }, art: id => arts.get(id), altPhoto: c => { R.setAlt(c); draw(); }, get g() { return g; }, addArt, pickArt, who: () => ({ client: '', title: '' }), resetCover: () => cover?.reset(),
   busy: () => !!(act || filming || S.tool || fast || (ph && ph.busy)),
   sig: () => JSON.stringify([layersOut(), S.age, S.part, S.depth, S.rel, S.cm, ref(ph && ph.blob), ref(ph && ph.mask), ref(ph && ph.kind), ref(ph && ph.D), ref(ph && ph.paint), [...arts].map(([id, a]) => [id, a.cut])]),
