@@ -48,6 +48,14 @@ export function kindsOf(o, mask, w, h, fam = null) {
   const g = o.geo && o.geo.w * o.geo.h, H = g && G.bilinear(o.geo.d.subarray(3 * g, 4 * g), o.geo.w, o.geo.h, w, h);
   for (let t = 0; H && t < 20; t++) { const e = wrapped(kind, mask, H, w, h).filter(e => e.k === ARM ? e.quota > .52 || e.low > .08 : SHIN.has(e.k) && e.quota > .1 && e.big ? true : e.quota > .36 && !(ENDS.has(e.k) && conf(e, e.at) > .8)).sort((x, y) => y.quota - x.quota)[0]; if (!e) break;
     const s = [...e.by.keys()].map(k => { let v = 0; for (let i = 0; i < n; i++) if (e.at[i] === e.id) v += Q[k][i]; return [v + 1e-3 * e.by.get(k), k]; }).sort((x, y) => y[0] - x[0])[0][1]; for (let i = 0; i < n; i++) if (e.at[i] === e.id) kind[i] = s; }
+  if (fam !== 'gamba') openArms(); // un braccio aperto preso per busto: striscia molto piu' sottile del busto e lunga, attaccata da un capo solo, dove la rete stessa vede anche un arto
+  function openArms() {
+    const th = G.thickness(mask, w, h), thin = new Uint8Array(n); let R = 0; for (let i = 0; i < n; i++) if (mask[i] && TRUNK.has(kind[i]) && th[i] > R) R = th[i]; for (let i = 0; i < n; i++) if (mask[i] && TRUNK.has(kind[i]) && th[i] < .42 * R) thin[i] = 1;
+    const { at, list } = G.zones(new Uint8Array(n), thin, w, h); for (const z of list) { if (z.area < .015 * all) continue; let t = 0, limb = 0, join = 0;
+      for (let i = 0; i < n; i++) if (at[i] === z.id) { t += th[i]; for (const c of [...CF.braccio, ...CF.gamba]) limb += Q[c][i] / Math.max(den[i], 1e-3); const x = i % w; for (const j of [x ? i - 1 : i, x < w - 1 ? i + 1 : i, i >= w ? i - w : i, i < n - w ? i + w : i]) if (mask[j] && TRUNK.has(kind[j]) && !thin[j]) join++; }
+      t /= z.area; if (z.area / (2 * t) < 4 * t || limb / z.area < .25 || join > 3.2 * t) continue;
+      const sum = c => { let v = 0; for (let i = 0; i < n; i++) if (at[i] === z.id) v += Q[c][i]; return v; }, k = sum(CF.braccio[1]) > sum(CF.braccio[0]) ? CF.braccio[1] : CF.braccio[0]; for (let i = 0; i < n; i++) if (at[i] === z.id) kind[i] = k; }
+  }
   const left = G.bilinear(map(o.tok.d, 1, o.tok.w, o.tok.h), o.tok.w, o.tok.h, w, h).map(v => 1 / (1 + Math.exp(-v)));
   return { kind: kind.map(k => ORDER[k]), sure: good / Math.max(all, 1), left, doubt };
 }

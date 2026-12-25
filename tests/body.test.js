@@ -39,3 +39,9 @@ test('braccio o gamba: il dubbio si misura e la risposta sposta tutto sulla fami
   const q = kindsOf(o, all, w, h), of = r => [r.kind[60 * w + 20], r.kind[60 * w + 140]].map(k => KINDS[k]); assert.ok(q.doubt > .3); assert.deepEqual(of(q), ['coscia', 'polpaccio']);
   assert.deepEqual(of(kindsOf(o, all, w, h, 'braccio')), ['braccio', 'avambraccio']); assert.deepEqual(of(kindsOf(o, all, w, h, 'gamba')), ['coscia', 'polpaccio']);
 });
+
+test('un braccio aperto e sottile letto come schiena diventa braccio, un busto stretto no', () => {
+  const m = new Uint8Array(n); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if ((x >= 10 && x < 70) || (x < 155 && y >= 20 && y < 34)) m[y * w + x] = 1;
+  const o = net(() => 'schiena'), N = a * b, C = k => (3 + NET.indexOf(k)) * N; let r = kindsOf(o, m, w, h); assert.equal(KINDS[r.kind[27 * w + 120]], 'schiena'); // nessun dubbio della rete: resta com'e'
+  for (let i = 0; i < N; i++) if (i % a > 36) o.seg.d[C('polpaccio') + i] = 2.6; r = kindsOf(o, m, w, h); assert.match(KINDS[r.kind[27 * w + 120]], /braccio/); assert.equal(KINDS[r.kind[60 * w + 40]], 'schiena');
+});
