@@ -60,11 +60,11 @@ async function aiScan(keepSkin) {
   } catch (x) { console.warn('AI non disponibile', x); if (ph !== me) return; me.how = 'AI non disponibile qui: uso il colore.'; me.scan = S.want ? '' : 'Riconoscimento delle parti non disponibile: scegli tu la zona.'; if (S.want) { me.kind = limit(me.kind); listZones(); mainPart(); volume(); } }
   hint(''); ui(); draw();
 }
-/** Secondo sguardo: mani e piedi piccoli si rileggono ingranditi, a foto gia' pronta, e la loro forma sostituisce quella vista da lontano. */
+/** Secondo sguardo, a foto gia' pronta: mani e piedi piccoli si rileggono ingranditi e la loro forma sostituisce quella vista da lontano; sui pezzi di pelle piccoli si cercano i tatuaggi che da lontano sfuggono. */
 async function closer(me) {
-  const [w, h] = g.grid, L = me.net && me.kind ? B.closeups(me.kind, me.gm, w, h) : []; if (!L.length) return; let geo = me.net.geo; const net = me.net;
-  try { for (const q of L) { const c = canvas(Math.round(q.w * me.W), Math.round(q.h * me.H)); c.getContext('2d').drawImage(me.work, -q.x * me.W, -q.y * me.H); const o = await aiBody(c); if (ph !== me || me.net !== net) return; geo = B.graft(geo, o.geo, q, w, h); } } catch (x) { return console.warn('Secondo sguardo saltato', x); }
-  me.net = { ...net, geo }; if (S.tool) return; volume(); S.layers.forEach(l => { l.dirty = true; }); ui(); draw();
+  if (!me.net || !me.kind) return; const [w, h] = g.grid, net = me.net, L = [...B.closeups(me.kind, me.gm, w, h), ...(net.ink ? B.pieces(me.gm, w, h) : [])]; if (!L.length) return; let geo = net.geo, ink = net.ink;
+  try { for (const q of L) { const c = canvas(Math.round(q.w * me.W), Math.round(q.h * me.H)); c.getContext('2d').drawImage(me.work, -q.x * me.W, -q.y * me.H); const o = await aiBody(c); if (ph !== me || me.net !== net) return; if (q.on) geo = B.graft(geo, o.geo, q, w, h); if (ink) ink = B.graftInk(ink, o, q); } } catch (x) { return console.warn('Secondo sguardo saltato', x); }
+  me.net = { ...net, geo, ...(ink ? { ink } : {}) }; if (S.tool) return; if (geo !== net.geo) volume(); S.layers.forEach(l => { l.dirty = true; }); ui(); draw();
 }
 /** Zone scelte nella scheda del progetto: le altre passano alla piu' vicina fra quelle. */
 function limit(kind) {

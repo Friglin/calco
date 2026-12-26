@@ -91,6 +91,21 @@ export function graft(geo, near, q, w, h) {
   return { ...geo, d };
 }
 
+/** Pezzi di pelle piccoli nella foto (persona lontana), da rileggere ingranditi per trovare i tatuaggi piccoli: [{ x, y, w, h }] in frazioni della foto. */
+export function pieces(mask, w, h, most = 4) {
+  const { at, list } = G.zones(new Uint8Array(w * h), mask, w, h), box = new Map(list.map(z => [z.id, [w, h, 0, 0]])); for (let i = 0; i < at.length; i++) { const b = box.get(at[i]); if (!b) continue; const x = i % w, y = i / w | 0; if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x >= b[2]) b[2] = x + 1; if (y >= b[3]) b[3] = y + 1; }
+  return list.filter(z => z.area > .0008 * w * h).sort((a, b) => b.area - a.area).map(z => {
+    const [l, t, r, b] = box.get(z.id), a = (r - l) * 1.35, c = (b - t) * 1.35, W = Math.max(a, c * .6) / 2, H = Math.max(c, a * .6) / 2, cx = (l + r) / 2, cy = (t + b) / 2, x0 = Math.max(0, cx - W), x1 = Math.min(w, cx + W), y0 = Math.max(0, cy - H), y1 = Math.min(h, cy + H); return { x: x0 / w, y: y0 / h, w: (x1 - x0) / w, h: (y1 - y0) / h };
+  }).filter(q => q.w * q.h < .45 && Math.min(q.w * w, q.h * h) > 8).slice(0, most);
+}
+/** Aggiunge alla mappa dell'inchiostro quello visto da vicino nel riquadro q (o: uscite della rete sul ritaglio). Ritorna la nuova mappa. */
+export function graftInk(ink, o, q) {
+  const { w, h } = ink, { d, w: a, h: b } = o.fin, n = a * b, S = new Float32Array(w * h), N = new Uint32Array(w * h), out = Uint8Array.from(ink.d);
+  const fw = Math.max(1, Math.ceil(q.w * w / a * 2)), fh = Math.max(1, Math.ceil(q.h * h / b * 2)); // se il ritaglio ha meno punti della mappa ogni punto ne copre piu' d'uno
+  for (let j = 0; j < b * fh; j++) for (let i = 0; i < a * fw; i++) { const k = (j / fh | 0) * a + (i / fw | 0), x = Math.min(w - 1, (q.x + q.w * (i + .5) / (a * fw)) * w | 0), y = Math.min(h - 1, (q.y + q.h * (j + .5) / (b * fh)) * h | 0), t = y * w + x; N[t]++; if (d[3 * n + k] >= d[k] && d[3 * n + k] >= d[n + k] && d[3 * n + k] >= d[2 * n + k]) S[t] += 1 / (1 + Math.exp(-d[4 * n + k])); }
+  for (let i = 0; i < out.length; i++) if (N[i]) out[i] = Math.max(out[i], Math.round(255 * S[i] / N[i])); return { ...ink, d: out };
+}
+
 /** Celle per centimetro stimate dalla rete, media sulla pelle scelta (where: 0/1 per cella). */
 export function netScale(o, where, w, h) {
   const m = G.bilinear(map(o.tok.d, 0, o.tok.w, o.tok.h), o.tok.w, o.tok.h, w, h), v = []; for (let i = 0; i < w * h; i++) if (where[i]) v.push(m[i]); if (!v.length) return 0; v.sort((a, b) => a - b); return Math.exp(v[v.length >> 1]) * Math.sqrt(w * h);

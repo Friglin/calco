@@ -1,7 +1,7 @@
 // js/body.js con uscite di rete finte, di cui si conosce la risposta
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { kindsOf, netScale, volumeOf, pack, closeups, graft } from '../js/body.js';
+import { kindsOf, netScale, volumeOf, pack, closeups, graft, pieces, graftInk } from '../js/body.js';
 import { KINDS } from '../js/geometry.js';
 
 const w = 160, h = 120, n = w * h, a = 80, b = 60, NET = ['testa', 'braccio', 'avambraccio', 'mano', 'schiena', 'petto', 'addome', 'coscia', 'polpaccio', 'piede', 'collo', 'spalla', 'fianco'];
@@ -67,4 +67,12 @@ test('innesto: la forma del riquadro finisce al posto giusto e fuori non cambia 
   const o = net(() => 'mano'), on = Uint8Array.from({ length: n }, (_, i) => i % w >= 100 && (i / w | 0) >= 60 ? 1 : 0), q = { x: .5, y: .5, w: .5, h: .5, on }, cw = 40, ch = 30, d = new Float32Array(4 * cw * ch);
   for (let i = 0; i < cw * ch; i++) { const u = .5 + .5 * (i % cw + .5) / cw; d[i] = u; d[2 * cw * ch + i] = Math.sqrt(1 - u * u); }
   const g = graft(o.geo, { w: cw, h: ch, d }, q, w, h).d, at = (x, y) => g[y * a + x]; assert.ok(Math.abs(at(70, 50) - 70.5 / 80) < .02, at(70, 50)); assert.equal(at(20, 20), 0); assert.equal(at(45, 50), 0); assert.equal(o.geo.d[50 * a + 70], 0);
+});
+test('pezzi di pelle: quelli piccoli si rileggono, quello che riempie la foto no', () => {
+  const m = Uint8Array.from({ length: n }, (_, i) => { const x = i % w, y = i / w | 0; return x > 20 && x < 35 && y > 10 && y < 60 ? 1 : 0; }), P = pieces(m, w, h); assert.equal(P.length, 1); const q = P[0]; assert.ok(q.x < 21 / w && q.x + q.w > 35 / w && q.y <= 11 / h && q.y + q.h > 60 / h && q.w * q.h < .45, JSON.stringify(q)); assert.equal(pieces(all, w, h).length, 0);
+});
+test('inchiostro da vicino: si aggiunge al posto giusto, non toglie e ignora quello fuori dalla pelle', () => {
+  for (const [cw, ch] of [[40, 30], [9, 7]]) { const k = cw * ch, d = new Float32Array(5 * k); for (let i = 0; i < k; i++) { const u = (i % cw + .5) / cw, v = ((i / cw | 0) + .5) / ch; d[(v < .5 ? 3 : 0) * k + i] = 5; d[4 * k + i] = u > .5 ? 6 : -6; }
+    const ink = { w: 64, h: 48, d: new Uint8Array(64 * 48) }; ink.d[0] = 200; ink.d[24 * 64 + 34] = 180; const o = graftInk(ink, { fin: { d, w: cw, h: ch } }, { x: .5, y: .5, w: .25, h: .25 }), at = (x, y) => o.d[y * 64 + x];
+    assert.equal(at(0, 0), 200); assert.equal(at(34, 24), 180); assert.ok(at(45, 26) > 240, at(45, 26)); assert.ok(at(45, 34) < 10); assert.ok(at(33, 26) < 10); assert.equal(at(52, 26), 0); assert.equal(ink.d[26 * 64 + 45], 0); }
 });
