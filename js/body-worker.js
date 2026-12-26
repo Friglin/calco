@@ -2,7 +2,7 @@ const base = new URL('../vendor/', import.meta.url).href; let ready = null;
 async function load(tell) {
   const ort = await import(base + 'ort.wasm.min.mjs'); ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = { mjs: base + 'ort-wasm-simd-threaded.mjs', wasm: base + 'ort-wasm-simd-threaded.wasm' };
   const r = await fetch(base + 'body-model.wasm'); if (!r.ok) throw new Error('modello non trovato'); // e' un .onnx: l'estensione serve solo al server
-  const total = 30206558, parts = [], rd = r.body.getReader(); let got = 0; for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; tell(Math.min(1, got / total)); }
+  const total = 32720844, parts = [], rd = r.body.getReader(); let got = 0; for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; tell(Math.min(1, got / total)); }
   const b = new Uint8Array(got); let o = 0; for (const p of parts) { b.set(p, o); o += p.length; }
   return { ort, s: await ort.InferenceSession.create(b, { executionProviders: ['wasm'] }) };
 }
