@@ -149,7 +149,7 @@ dialog[open]{animation:rise .2s ease-out}dialog[open]::backdrop{animation:in .2s
 :is(#tatbar,.icons) svg{width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}.icons button{display:flex;align-items:center;justify-content:center;gap:6px}button.bad{color:var(--bad)}
 #tabs{margin-bottom:12px;background:var(--p)}#tabs button{min-height:42px;position:relative}
 #p-edit[data-tab=foto]>section:not([data-t=foto]),#p-edit[data-tab=tat]>section:not([data-t=tat]),#p-edit[data-tab=vers]>section:not([data-t=vers]){display:none}
-#p-edit:has(:is(#fam-ask,#o-ask):not([hidden])):not([data-tab=foto]) #tabs [data-t=foto]::after{content:"";position:absolute;right:8px;top:8px;width:8px;height:8px;border-radius:50%;background:var(--amber)}
+#p-edit:has(:is(#fam-ask,#face-ask,#o-ask):not([hidden])):not([data-tab=foto]) #tabs [data-t=foto]::after{content:"";position:absolute;right:8px;top:8px;width:8px;height:8px;border-radius:50%;background:var(--amber)}
 #edit .icons{margin-top:0}#area-box .line .sub{margin-top:14px}#placed div{position:relative}#hint span:has(button){pointer-events:auto;display:inline-flex;align-items:center;gap:12px;padding:6px 6px 6px 14px}#hint button{background:var(--lilac);color:var(--dark);font-weight:600;min-height:34px;padding:4px 12px;font-size:14px}
 @media(max-width:680px){#tatbar button{padding:4px 10px}#tatbar span{display:none}}
 @media(prefers-reduced-motion:no-preference){#veil{transition:opacity .18s}#tatbar{animation:in .15s}}

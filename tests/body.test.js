@@ -51,3 +51,9 @@ test('verso del corpo: se e\' sicuro, la schiena vista di fronte diventa addome 
   const half = x => x < 80 ? 'schiena' : 'addome'; assert.deepEqual(run(half, 6), ['addome', 'addome']); assert.deepEqual(run(half, -6), ['schiena', 'schiena']); assert.deepEqual(run(half, 1), ['schiena', 'addome']);
   assert.deepEqual(run(x => x < 80 ? 'braccio' : 'fianco', -6), ['braccio', 'fianco']);
 });
+
+test('verso incerto: lo segnala, e la risposta vale; se la rete e\' sicura o il busto e\' poco non chiede', () => {
+  const run = (part, f, face) => { const o = net(part); o.tok.d.fill(f, 600, 900); const r = kindsOf(o, all, w, h, null, face); return [r.turn, KINDS[r.kind[60 * w + 20]], KINDS[r.kind[60 * w + 140]]]; };
+  const half = x => x < 80 ? 'schiena' : 'addome'; assert.equal(run(half, 1)[0], true); assert.equal(run(half, 6)[0], false); assert.equal(run(() => 'braccio', 0)[0], false);
+  assert.deepEqual(run(half, 1, 'davanti').slice(1), ['addome', 'addome']); assert.deepEqual(run(half, 1, 'dietro').slice(1), ['schiena', 'schiena']); assert.deepEqual(run(half, 6, 'dietro').slice(1), ['addome', 'addome']);
+});
