@@ -25,3 +25,13 @@ test('da immagine a stencil: solo linee segue i contorni, solo neri tiene i pien
   const l = stencil(mk(), W, H, { mode: 'lines', det: .5, thick: 0 }); assert.ok(Math.max(a(l, 51, 60), a(l, 52, 60), a(l, 50, 60)) > 120); assert.ok(a(l, 80, 60) < 30); assert.ok(a(l, 20, 20) < 10);
   const k = stencil(mk(), W, H, { mode: 'black', det: 1, thick: 0 }); assert.ok(a(k, 80, 60) > 220 && a(k, 20, 20) < 10);
 });
+test('un nero sottile non diventa rosso o giallo sotto una luce calda; un rosso pieno resta rosso', () => {
+  const warm = [.55, .24, .09], veil = d => warm.map(v => (v * (1 - d) + .03 * d) / v); for (const d of [.2, .5, .8, 1]) assert.equal(I.pigment(veil(d), warm), 0, 'nero ' + d); assert.equal(I.pigment([.7, .12, .15], warm, true), 3);
+});
+test('la copertura guarda solo i tatuaggi scelti, e la difficolta\' cresce col nero', () => {
+  const gm = new Uint8Array(n).fill(1), read = T => { const r = I.readInk(scene(T)), g = I.toGrid(r, W, H, W, H, new Float32Array(n), gm, 10); return [g, I.measure(g, r, W, H, new Uint8Array(n))]; }, [g, m] = read([.1, .1, .1]), z = m.list[0]; assert.ok(Math.abs(z.lev.reduce((a, b) => a + b) - z.ink) < 2);
+  assert.equal(I.aim(g, m.at, new Set([99])).cov.some(v => v), false); assert.ok(I.leftover(I.aim(g, m.at, new Set([z.id])), null).left > .99); const h = T => I.hardness(I.total(read(T)[1].list)).v; assert.equal(h([.05, .05, .05]), 2); assert.equal(h([.75, .72, .7]), 0);
+});
+test('dove manca inchiostro ne chiede quanto basta: aggiunto quello, il vecchio non si vede piu\'', () => {
+  const gm = new Uint8Array(n).fill(1), r = I.readInk(scene([.3, .3, .3])), g = I.toGrid(r, W, H, W, H, new Float32Array(n), gm, 10), N = [0, 1, 2].map(() => new Float32Array(n).fill(1)), miss = I.missing(g, N), i = 60 * W + 80; assert.ok(miss[i] > .3 && miss[60 * W + 20] === 0); const M = N.map(q => q.map((v, j) => v * (1 - .96 * miss[j]))); assert.ok(I.leftover(g, M).left < .08);
+});
