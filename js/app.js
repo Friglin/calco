@@ -44,7 +44,7 @@ async function setPhoto(im, ai, saved) {
   if (ok) { ph.mask = Uint8Array.from({ length: w * h }, (_, i) => old.mask[i >> 3] >> (i & 7) & 1); ph.kind = old.kind.map(k => Math.min(k, G.KINDS.length - 1)); if (old.D && old.D.length === ph.kind.length) ph.D = old.D; if (old.v === 10 && old.net) ph.net = old.net; ph.fixed = !!old.fixed; if (old.paint instanceof Int8Array && old.paint.length === ph.kind.length) { ph.paint = old.paint; ph.paintV = 1; } ph.fam = /^(braccio|gamba|both)$/.test(old.fam) ? old.fam : null; ph.face = /^(davanti|dietro)$/.test(old.face) ? old.face : null; ph.sure = old.sure; ph.how = old.how || ''; ph.scan = ''; }
   else { ph.mask = colorScan(); ph.how = 'Pelle riconosciuta dal colore.'; }
   ph.keep = !!saved; volume(); listZones(); fitView(); const me = ph;
-  if (ai && (!ok || !ph.net)) { me.busy = true; try { await aiScan(ok && (ph.fixed || !/riconosciuta con l'AI/.test(ph.how))); } finally { me.busy = false; if (ph === me) { ui(); draw(); } } } // progetto fatto con le reti di prima: si tiene quello che e' stato corretto a mano, il resto si rilegge
+  if (ai && (!ok || !ph.net)) { me.busy = true; try { await aiScan(ok && (ph.fixed || !/riconosciuta con l'AI/.test(ph.how))); } finally { me.busy = false; if (ph === me) { ui(); draw(); closer(me); } } } // progetto fatto con le reti di prima: si tiene quello che e' stato corretto a mano, il resto si rilegge
   else if (ok && JSON.stringify(old.want || null) !== JSON.stringify(S.want)) { ph.fixed = false; readParts(); mainPart(); volume(); }
 }
 const colorScan = () => G.segment(ph.lab, ph.w, ph.h, ...G.autoSeed(ph.lab, ph.w, ph.h));
@@ -58,6 +58,12 @@ async function aiScan(keepSkin) {
     volume(); S.layers.forEach(l => { if (me.keep) keepOnSkin(l); else { [l.x, l.y] = center(); delete l.area; } l.dirty = true; }); if (S.tool === 'mask') showMask();
   } catch (x) { console.warn('AI non disponibile', x); if (ph !== me) return; me.how = 'AI non disponibile qui: uso il colore.'; me.scan = S.want ? '' : 'Riconoscimento delle parti non disponibile: scegli tu la zona.'; if (S.want) { me.kind = limit(me.kind); listZones(); mainPart(); volume(); } }
   hint(''); ui(); draw();
+}
+/** Secondo sguardo: mani e piedi piccoli si rileggono ingranditi, a foto gia' pronta, e la loro forma sostituisce quella vista da lontano. */
+async function closer(me) {
+  const [w, h] = g.grid, L = me.net && me.kind ? B.closeups(me.kind, me.gm, w, h) : []; if (!L.length) return; let geo = me.net.geo; const net = me.net;
+  try { for (const q of L) { const c = canvas(Math.round(q.w * me.W), Math.round(q.h * me.H)); c.getContext('2d').drawImage(me.work, -q.x * me.W, -q.y * me.H); const o = await aiBody(c); if (ph !== me || me.net !== net) return; geo = B.graft(geo, o.geo, q, w, h); } } catch (x) { return console.warn('Secondo sguardo saltato', x); }
+  me.net = { ...net, geo }; if (S.tool) return; volume(); S.layers.forEach(l => { l.dirty = true; }); ui(); draw();
 }
 /** Zone scelte nella scheda del progetto: le altre passano alla piu' vicina fra quelle. */
 function limit(kind) {
@@ -454,7 +460,7 @@ const api = {
   view: section, toScreen, render: () => R.export(S.layers.filter(l => l.uvT), g, AGES[S.age][1], false), mark, ui, draw, moving: () => fast || !!act, keep: (m, w, h) => { R.setKeep(m, w, h); draw(); }, zoneAt: (z, at) => { const n = {}; if (ph.at) for (let i = 0; i < ph.at.length; i++) if (at ? at[i] === z.id : false) n[ph.at[i]] = (n[ph.at[i]] || 0) + 1; delete n[0]; const k = +Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0], q = ph.zones && ph.zones.find(e => e.id === k); return q ? zoneName(q) : z.kinds.length ? PARTS[G.KINDS[z.kinds[0]]][0] : 'questa zona'; }, art: id => arts.get(id), altPhoto: c => { R.setAlt(c); draw(); }, get g() { return g; }, areaMask: l => areaMask(areaOf(l)), areaFrom: l => { delete l.area; }, addArt, pickArt, who: () => ({ client: '', title: '' }), resetCover: () => cover?.reset(),
   busy: () => !!(act || filming || S.tool || fast || (ph && ph.busy)),
   sig: () => JSON.stringify([layersOut(), S.age, S.part, S.depth, S.rel, S.cm, ref(ph && ph.blob), ref(ph && ph.mask), ref(ph && ph.kind), ref(ph && ph.D), ref(ph && ph.paint), [...arts].map(([id, a]) => [id, a.cut])]),
-  scanSig: () => ph ? [ref(ph.blob), ref(ph.mask), ref(ph.kind), ref(ph.D), ref(ph.paint)].join() : '',
+  scanSig: () => ph ? [ref(ph.blob), ref(ph.mask), ref(ph.kind), ref(ph.D), ref(ph.paint), ref(ph.net)].join() : '',
   work: () => ({ layers: layersOut(), age: S.age, sel: S.sel, params: { part: S.part, depth: S.depth, rel: S.rel, cm: S.cm } }),
   arts: () => [...arts].map(([id, a]) => ({ id, cut: a.cut, name: a.name || '', blob: a.blob, ...(a.sample === undefined ? {} : { sample: a.sample }) })),
   photo: async () => ph ? ph.blob ||= await (await fetch('samples/braccio.jpg')).blob() : null,

@@ -1,7 +1,7 @@
 // js/body.js con uscite di rete finte, di cui si conosce la risposta
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { kindsOf, netScale, volumeOf, pack } from '../js/body.js';
+import { kindsOf, netScale, volumeOf, pack, closeups, graft } from '../js/body.js';
 import { KINDS } from '../js/geometry.js';
 
 const w = 160, h = 120, n = w * h, a = 80, b = 60, NET = ['testa', 'braccio', 'avambraccio', 'mano', 'schiena', 'petto', 'addome', 'coscia', 'polpaccio', 'piede', 'collo', 'spalla', 'fianco'];
@@ -56,4 +56,15 @@ test('verso incerto: lo segnala, e la risposta vale; se la rete e\' sicura o il 
   const run = (part, f, face) => { const o = net(part); o.tok.d.fill(f, 600, 900); const r = kindsOf(o, all, w, h, null, face); return [r.turn, KINDS[r.kind[60 * w + 20]], KINDS[r.kind[60 * w + 140]]]; };
   const half = x => x < 80 ? 'schiena' : 'addome'; assert.equal(run(half, 1)[0], true); assert.equal(run(half, 6)[0], false); assert.equal(run(() => 'braccio', 0)[0], false);
   assert.deepEqual(run(half, 1, 'davanti').slice(1), ['addome', 'addome']); assert.deepEqual(run(half, 1, 'dietro').slice(1), ['schiena', 'schiena']); assert.deepEqual(run(half, 6, 'dietro').slice(1), ['addome', 'addome']);
+});
+
+test('secondo sguardo: sceglie mani e piedi piccoli, non quelli che riempiono la foto', () => {
+  const K = f => Uint8Array.from({ length: n }, (_, i) => KINDS.indexOf(f(i % w, i / w | 0))), small = closeups(K((x, y) => x > 120 && y > 80 ? 'mano' : 'addome'), all, w, h);
+  assert.equal(small.length, 1); const q = small[0]; assert.ok(q.x > .5 && q.x < .75 && q.y > .3 && q.y < .67 && q.x + q.w > .99, JSON.stringify([q.x, q.y, q.w, q.h]));
+  assert.equal(closeups(K(() => 'piede'), all, w, h).length, 0); assert.equal(closeups(K(() => 'schiena'), all, w, h).length, 0);
+});
+test('innesto: la forma del riquadro finisce al posto giusto e fuori non cambia nulla', () => {
+  const o = net(() => 'mano'), on = Uint8Array.from({ length: n }, (_, i) => i % w >= 100 && (i / w | 0) >= 60 ? 1 : 0), q = { x: .5, y: .5, w: .5, h: .5, on }, cw = 40, ch = 30, d = new Float32Array(4 * cw * ch);
+  for (let i = 0; i < cw * ch; i++) { const u = .5 + .5 * (i % cw + .5) / cw; d[i] = u; d[2 * cw * ch + i] = Math.sqrt(1 - u * u); }
+  const g = graft(o.geo, { w: cw, h: ch, d }, q, w, h).d, at = (x, y) => g[y * a + x]; assert.ok(Math.abs(at(70, 50) - 70.5 / 80) < .02, at(70, 50)); assert.equal(at(20, 20), 0); assert.equal(at(45, 50), 0); assert.equal(o.geo.d[50 * a + 70], 0);
 });

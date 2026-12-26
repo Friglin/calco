@@ -74,6 +74,23 @@ export function kindsOf(o, mask, w, h, fam = null, face = null) {
   return { kind: kind.map(k => ORDER[k]), sure: good / Math.max(all, 1), left, doubt, turn };
 }
 
+const TIPS = new Set(['mano', 'piede'].map(k => G.KINDS.indexOf(k)));
+/** Mani e piedi piccoli nella foto, da rileggere ingranditi: [{ x, y, w, h, on }], riquadro in frazioni della foto e celle della zona. Su corpi 3D il secondo sguardo toglie circa un quinto dell'errore di curvatura. */
+export function closeups(kind, mask, w, h, most = 3) {
+  const { at, list } = G.zones(kind, mask, w, h); return list.filter(z => TIPS.has(z.k) && z.area > .0015 * w * h).sort((a, b) => b.area - a.area).map(z => {
+    let l = w, r = 0, t = h, b = 0; const on = new Uint8Array(w * h); for (let i = 0; i < on.length; i++) if (at[i] === z.id) { on[i] = 1; const x = i % w, y = i / w | 0; if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y; }
+    const s = Math.max(r - l, b - t, .05 * w) * .9, cx = (l + r + 1) / 2, cy = (t + b + 1) / 2, x0 = Math.max(0, cx - s), x1 = Math.min(w, cx + s), y0 = Math.max(0, cy - s), y1 = Math.min(h, cy + s); return { x: x0 / w, y: y0 / h, w: (x1 - x0) / w, h: (y1 - y0) / h, on };
+  }).filter(q => q.w * q.h < .5 && q.w / q.h < 4 && q.h / q.w < 4).slice(0, most); // se riempie gia' la foto non c'e' nulla da ingrandire
+}
+/** Innesta le normali lette nel riquadro q al posto di quelle della foto intera, sfumando sul bordo della zona. Ritorna la nuova mappa geo. */
+export function graft(geo, near, q, w, h) {
+  const { w: a, h: b } = geo, n = a * b, d = Float32Array.from(geo.d), m = G.blur(q.on, w, h, Math.max(1, Math.round(w / 130)), 2), on = G.bilinear(m, w, h, a, b), N = near.w * near.h;
+  for (let i = 0; i < n; i++) { if (on[i] < .02) continue; const u = ((i % a + .5) / a - q.x) / q.w, v = (((i / a | 0) + .5) / b - q.y) / q.h; if (u < 0 || v < 0 || u > 1 || v > 1) continue;
+    const x = Math.min(near.w - 1, Math.max(0, u * near.w - .5)), y = Math.min(near.h - 1, Math.max(0, v * near.h - .5)), x0 = x | 0, y0 = y | 0, x1 = Math.min(near.w - 1, x0 + 1), y1 = Math.min(near.h - 1, y0 + 1), f = x - x0, g = y - y0, get = (p, k) => { const V = (X, Y) => p[k + Y * near.w + X]; return (V(x0, y0) * (1 - f) + V(x1, y0) * f) * (1 - g) + (V(x0, y1) * (1 - f) + V(x1, y1) * f) * g; };
+    const A = [0, 1, 2].map(c => geo.d[c * n + i]), B = [0, 1, 2].map(c => get(near.d, c * N)), la = Math.hypot(...A) || 1, lb = Math.hypot(...B) || 1, t = Math.min(1, on[i]); for (let c = 0; c < 3; c++) d[c * n + i] = A[c] / la * (1 - t) + B[c] / lb * t; }
+  return { ...geo, d };
+}
+
 /** Celle per centimetro stimate dalla rete, media sulla pelle scelta (where: 0/1 per cella). */
 export function netScale(o, where, w, h) {
   const m = G.bilinear(map(o.tok.d, 0, o.tok.w, o.tok.h), o.tok.w, o.tok.h, w, h), v = []; for (let i = 0; i < w * h; i++) if (where[i]) v.push(m[i]); if (!v.length) return 0; v.sort((a, b) => a - b); return Math.exp(v[v.length >> 1]) * Math.sqrt(w * h);
