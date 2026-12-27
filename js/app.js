@@ -13,6 +13,7 @@ import { initInfo } from './info.js';
 import { initProjects } from './projects.js';
 import { initCover } from './cover.js';
 import { initStudio } from './studio.js';
+import { initChat } from './chat.js';
 
 const $ = id => document.getElementById(id), view = $('view'), stage = $('stage');
 const BG = [.027, .031, .051], GRID = 384, SEG = 1024, WORK = 1800;
@@ -143,7 +144,7 @@ function restore(s) { const o = JSON.parse(s); S.layers.forEach(l => R.del(l.uvT
 const step = (a, b) => { const now = snap(); let s; do s = a.pop(); while (s === now); if (s) { b.push(now); restore(s); } ui(); };
 
 /* ---------- disegno ---------- */
-let cover = null, studio = null, raf = 0; const draw = () => { raf ||= requestAnimationFrame(paint); };
+let cover = null, studio = null, chat = null, raf = 0; const draw = () => { raf ||= requestAnimationFrame(paint); };
 const dpr = () => Math.min(2, devicePixelRatio || 1);
 function paint() {
   raf = 0; const D = dpr(), W = Math.round(stage.clientWidth * D), H = Math.round(stage.clientHeight * D); if (view.width !== W || view.height !== H) { view.width = W; view.height = H; }
@@ -331,7 +332,7 @@ for (const [n, sx, sy, sd] of HS) {
   for (const k of ['pointerup', 'pointercancel']) h.addEventListener(k, () => { s = null; settle(); });
 }
 view.addEventListener('keydown', e => { const turn = S.v3 && { ArrowLeft: [-.12, 0], ArrowRight: [.12, 0], ArrowUp: [0, -.12], ArrowDown: [0, .12] }[e.key]; if (turn) { e.preventDefault(); cam.grab(); if (!S.v3) return; cam.turn(...turn); return cam.grab(); } const l = sel(), d = e.shiftKey ? .01 : .002, m = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key]; if (!l || (S.rest && !S.v3)) return; if (m) { e.preventDefault(); mark(); if (inArea(l, l.x + m[0], l.y + m[1])) { l.x += m[0]; l.y += m[1]; l.dirty = true; draw(); } } else if ({ q: 1, e: 1 }[e.key.toLowerCase()]) { mark(); l.rot = wrapA(l.rot + (e.key.toLowerCase() === 'q' ? -1 : 1) * (e.shiftKey ? 5 : 1) * Math.PI / 180); ui(); draw(); } else if (/^[+=-]$/.test(e.key)) { mark(); resize(l, l.w * (e.key === '-' ? .98 : 1.02)); ui(); draw(); } });
-addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && e.target.type !== 'number') { e.preventDefault(); if (S.tool === 'mask') return $('e-undo').click(); if (S.tool === 'zone' || S.tool === 'ink') return $('z-undo').click(); if (document.body.classList.contains('studio')) return studio.undo(e.shiftKey); (e.shiftKey ? $('redo') : $('undo')).click(); } });
+addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && e.target.type !== 'number') { if (document.body.classList.contains('studio') && !api.onSheet()) return; e.preventDefault(); if (S.tool === 'mask') return $('e-undo').click(); if (S.tool === 'zone' || S.tool === 'ink') return $('z-undo').click(); if (document.body.classList.contains('studio')) return studio.undo(e.shiftKey); (e.shiftKey ? $('redo') : $('undo')).click(); } });
 
 /* ---------- pannello ---------- */
 const S2W = v => .5 * Math.pow(160, v), W2S = w => Math.log(w / .5) / Math.log(160);
@@ -496,7 +497,7 @@ async function pickArt() {
 /** Sezioni dell'app: home (progetti), edit (prova), studio (stencil), cover (cover-up). */
 let now = 'home'; function section(v) {
   if (S.tool && v !== now) tool(''); if (S.v3) cam.grab(); now = v; const b = document.body.classList; for (const k of ['home', 'studio', 'cover']) b.toggle(k, v === k); $('home').hidden = v !== 'home'; $('studio').hidden = v !== 'studio'; for (const e of [stage, document.querySelector('aside')]) { e.inert = v === 'home' || v === 'studio'; e.hidden = e.inert; }
-  $('p-edit').hidden = v === 'cover'; $('p-cover').hidden = v !== 'cover'; for (const k of ['home', 'edit', 'studio', 'cover']) $('r-' + k).toggleAttribute('aria-current', false); $('r-' + v).setAttribute('aria-current', 'page'); cover?.show(v === 'cover'); studio?.show(v === 'studio'); if (v === 'edit' || v === 'cover') { ui(); if (ph) fitView(); draw(); }
+  $('p-edit').hidden = v === 'cover'; $('p-cover').hidden = v !== 'cover'; for (const k of ['home', 'edit', 'studio', 'cover']) $('r-' + k).toggleAttribute('aria-current', false); $('r-' + v).setAttribute('aria-current', 'page'); cover?.show(v === 'cover'); chat?.show(v === 'studio'); if (v === 'edit' || v === 'cover') { ui(); if (ph) fitView(); draw(); }
 }
 
 /* ---------- collegamento con i progetti ---------- */
@@ -508,7 +509,7 @@ function reset() {
 }
 const api = {
   S, PARTS, hint, download, openPrint, tatCoord, designs, over: o => studio.openOver(o), wrap: l => { layerTex(l); wrap(l); }, now: () => { settle(); paint(); }, swapArt: (l, id) => { l.art = id; l.dirty = true; lib(); ui(); draw(); }, exportPhoto, exportPair, video, export3, tool, fitView: fitAll, zoom, cam, place, colors, fileName: () => 'prova-tatuaggio', inVersions: () => false, get ph() { return ph; },
-  view: section, toScreen, render: () => R.export(S.layers.filter(l => l.uvT), g, AGES[S.age][1], false), mark, ui, draw, moving: () => fast || !!act, keep: (m, w, h) => { R.setKeep(m, w, h); draw(); }, zoneAt: (z, at) => { const n = {}; if (ph.at) for (let i = 0; i < ph.at.length; i++) if (at ? at[i] === z.id : false) n[ph.at[i]] = (n[ph.at[i]] || 0) + 1; delete n[0]; const k = +Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0], q = ph.zones && ph.zones.find(e => e.id === k); return q ? zoneName(q) : z.kinds.length ? PARTS[G.KINDS[z.kinds[0]]][0] : 'questa zona'; }, art: id => arts.get(id), altPhoto: c => { R.setAlt(c); draw(); }, get g() { return g; }, areaMask: l => areaMask(areaOf(l)), areaFrom: l => { delete l.area; }, addArt, pickArt, who: () => ({ client: '', title: '' }), resetCover: () => cover?.reset(),
+  view: section, toScreen, render: () => R.export(S.layers.filter(l => l.uvT), g, AGES[S.age][1], false), mark, ui, draw, moving: () => fast || !!act, keep: (m, w, h) => { R.setKeep(m, w, h); draw(); }, zoneAt: (z, at) => { const n = {}; if (ph.at) for (let i = 0; i < ph.at.length; i++) if (at ? at[i] === z.id : false) n[ph.at[i]] = (n[ph.at[i]] || 0) + 1; delete n[0]; const k = +Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0], q = ph.zones && ph.zones.find(e => e.id === k); return q ? zoneName(q) : z.kinds.length ? PARTS[G.KINDS[z.kinds[0]]][0] : 'questa zona'; }, art: id => arts.get(id), altPhoto: c => { R.setAlt(c); draw(); }, get g() { return g; }, areaMask: l => areaMask(areaOf(l)), areaFrom: l => { delete l.area; }, addArt, pickArt, who: () => ({ client: '', title: '' }), resetCover: () => cover?.reset(), get studio() { return studio; },
   busy: () => !!(act || filming || S.tool || fast || (ph && ph.busy)),
   sig: () => JSON.stringify([layersOut(), S.age, S.part, S.depth, S.rel, S.cm, ref(ph && ph.blob), ref(ph && ph.mask), ref(ph && ph.kind), ref(ph && ph.D), ref(ph && ph.paint), [...arts].map(([id, a]) => [id, a.cut])]),
   scanSig: () => ph ? [ref(ph.blob), ref(ph.mask), ref(ph.kind), ref(ph.D), ref(ph.paint), ref(ph.net)].join() : '',
@@ -533,6 +534,6 @@ const api = {
 
 /* ---------- avvio ---------- */
 initInfo(); addEventListener('keydown', e => { if (S.tool || e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || document.body.classList.contains('home') || document.body.classList.contains('studio') || document.querySelector('dialog[open]')) return; if (e.key === 'Escape' && sel()) { S.rest = true; return draw(); } if ((e.key === 'Delete' || e.key === 'Backspace') && sel() && !S.rest) { e.preventDefault(); return drop(S.sel); } const id = { g: 'grid', v: 'v3d', f: 'fit' }[e.key.toLowerCase()]; if (id && ph) $(id).click(); else if (e.key.toLowerCase() === 'z') colors(); });
-try { R = new Renderer(view); demo = SAMPLES.map(([, f]) => f()); lib(); studio = initStudio(api); cover = initCover(api); $('pick-no').onclick = () => $('pick').close(); $('to-studio').onclick = () => { const l = S.layers[S.sel]; if (l) studio.openArt(l.art, l.w); }; ui(); await initProjects(api); }
+try { R = new Renderer(view); demo = SAMPLES.map(([, f]) => f()); lib(); studio = initStudio(api); chat = initChat(api, studio); cover = initCover(api); $('pick-no').onclick = () => $('pick').close(); $('to-studio').onclick = () => { const l = S.layers[S.sel]; if (l) api.artToChat(l.art); }; ui(); await initProjects(api); }
 catch (x) { console.error(x); section('edit'); hint(/WebGL2/.test(x.message) ? 'Questo browser non supporta WebGL2: aggiorna il browser o usa Chrome, Edge o Safari recenti.' : 'Qualcosa non si è avviato: ricarica la pagina.', true); }
-window.__app = { S, g, api, get cover() { return cover; }, get studio() { return studio; }, get ph() { return ph; }, openPhoto, draw, at, cam };
+window.__app = { S, g, api, get cover() { return cover; }, get studio() { return studio; }, get chat() { return chat; }, get ph() { return ph; }, openPhoto, draw, at, cam };

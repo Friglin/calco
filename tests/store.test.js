@@ -8,7 +8,7 @@ const img = n => new Blob([new Uint8Array([n, 200, 255])], { type: 'image/png' }
 test('un progetto esportato e reimportato torna uguale, foto e maschere comprese', async () => {
   assert.equal(await openStore(), false); // in Node non c'e' IndexedDB: archivio in memoria
   await write(sample('pabc'), { 'pabc/photo': img(7), 'pabc/art/1': img(9), 'pabc/scan': { w: 8, h: 1, mask: new Uint8Array([129]), kind: new Uint8Array([4, 5]), D: new Float32Array([.25, -3]), paint: new Int8Array([1, -1]) } });
-  const f = await exportFile(['pabc']), before = await get('pabc'); assert.deepEqual(await importFile(f, PARTS), { added: 0, same: 1, bad: 0, stencils: 0, last: null });
+  const f = await exportFile(['pabc']), before = await get('pabc'); assert.deepEqual(await importFile(f, PARTS), { added: 0, same: 1, bad: 0, stencils: 0, chats: 0, last: null });
   await remove('pabc'); assert.equal((await all()).length, 0); assert.equal(await blob('pabc/photo'), undefined); assert.equal((await importFile(f, PARTS)).added, 1);
   assert.deepEqual(await get('pabc'), before); assert.deepEqual([...new Uint8Array(await (await blob('pabc/photo')).arrayBuffer())], [7, 200, 255]); const s = await blob('pabc/scan'); assert.deepEqual([...s.D], [.25, -3]); assert.deepEqual([...s.mask], [129]); assert.deepEqual([...s.paint], [1, -1]);
 });
@@ -23,4 +23,9 @@ test('il backup porta con se\' gli stencil salvati e scarta quelli rovinati', as
   const lay = { blob: img(3), name: 'Rosa', x: 700, y: 9e9, s: 2, r: 1, flip: true, op: 7, on: true, free: false, svg: '<svg/>', fx: { mode: 'boh', det: 3, thick: 1 } }; await put('stencil/s1', { id: 's1', name: 'Rosa', at: 5, blob: img(4), doc: { sel: 0, layers: [lay] } }); await put('stencil/s2', { id: 's2', name: 'Vuoto', at: 6 });
   const f = await exportFile([], true); await put('stencil/s1', null); await put('stencil/s2', null); assert.equal((await list('stencil/')).length, 0); assert.equal((await importFile(f, PARTS)).stencils, 1); assert.equal((await importFile(f, PARTS)).stencils, 0);
   const [s] = await list('stencil/'), l = s.doc.layers[0]; assert.equal(s.name, 'Rosa'); assert.deepEqual([...new Uint8Array(await s.blob.arrayBuffer())], [4, 200, 255]); assert.deepEqual([l.x, l.y, l.op, l.flip, l.svg, l.fx.mode, l.fx.det], [700, 6000, 1, true, null, 'orig', 1]);
+});
+test('il backup porta anche le chat, senza doppioni', async () => {
+  const { puts } = await import('../js/store.js'), c = { id: 'cprova', title: 'Rosa', at: 5, cur: 'b', msgs: [{ id: 'a', who: 'me', at: 1, text: 'una rosa', pics: [], base: null, o: { styles: [1], ratio: 'auto', size: '2K', rules: true } }, { id: 'b', who: 'ai', at: 2, to: 'a', text: '', img: img(3) }] };
+  await puts({ 'chat/cprova': c, 'chats/cprova': { id: 'cprova', title: 'Rosa', at: 5, find: 'una rosa' } }); const f = await exportFile([], true); assert.equal((await importFile(f, PARTS)).chats, 0);
+  await puts({ 'chat/cprova': null, 'chats/cprova': null }); assert.equal((await importFile(f, PARTS)).chats, 1); const d = await blob('chat/cprova'); assert.equal(d.msgs.length, 2); assert.equal(d.cur, 'b'); assert.equal(new Uint8Array(await d.msgs[1].img.arrayBuffer())[0], 3); assert.equal((await blob('chats/cprova')).find, 'una rosa');
 });
