@@ -68,15 +68,15 @@ void main(){
 
 const SHOW = `#version 300 es
 precision highp float; precision highp sampler2D;
-in vec2 v; out vec4 o; uniform sampler2D uImg,uMask; uniform float uGridOn,uBox,uTint;
+in vec2 v; out vec4 o; uniform sampler2D uImg,uMask; uniform float uGridOn,uHole,uBox,uTint;
 ${UVLIB}
 void main(){
   vec3 c=texture(uImg,v).rgb; vec3 s=skinUV(v); float m=smoothstep(.35,.75,texture(uMask,v).r);
-  if(uTint>0.){ float r=texture(uMask,v).r, e=abs(r-.5)/max(fwidth(r),1e-4); c=mix(mix(c,vec3(dot(c,vec3(.33))),.75)*.38,c,m); c=mix(c,vec3(.62,.5,1.),(1.-smoothstep(1.,2.2,e))*step(.02,fwidth(r))); }
+  if(uTint>0.){ float r=texture(uMask,v).r*2.,W=2.; vec2 px=1./vec2(textureSize(uMask,0)); for(int i=0;i<16;i++){ float a=float(i)*2.39996,k=.7+float(i)*.3; float q=exp(-k*k/9.); r+=texture(uMask,v+vec2(cos(a),sin(a))*k*px).r*q; W+=q; } r/=W; m=smoothstep(-.7,.7,(r-.5)/max(fwidth(r),1e-4)); float e=abs(r-.5)/max(fwidth(r),1e-4); c=mix(mix(c,vec3(dot(c,vec3(.33))),.75)*.38,c,m); c=mix(c,vec3(.62,.5,1.),(1.-smoothstep(1.,2.2,e))*step(.02,fwidth(r))); }
   if(s.z>0.){
     vec2 q=s.xy/uXf.z, w=fwidth(q);
     if(uGridOn>0.){ vec2 d=abs(fract(q+.5)-.5)/max(w,1e-5); float l=1.-smoothstep(.4,1.3,min(d.x,d.y)); vec2 e=abs(q)/max(w,1e-5); float ax=1.-smoothstep(.8,1.8,min(e.x,e.y));
-      float vis=1.-smoothstep(.25,.6,max(w.x,w.y)); float R=max(uSize.x,uSize.y); vis*=1.-smoothstep(R*.8+2.,R+4.,length(q)); m*=1.-smoothstep(R*.8+2.,R+4.,length(q)); c=mix(c,vec3(1.),l*.55*vis*m); c=mix(c,vec3(.36,.24,.95),ax*m); }
+      float vis=1.-smoothstep(.25,.6,max(w.x,w.y)); float R=max(uSize.x,uSize.y); vis*=1.-smoothstep(R*.8+2.,R+4.,length(q)); vec2 b=abs(toTat(s.xy)-.5); float k=m*uGridOn*(1.-smoothstep(R*.8+2.,R+4.,length(q)))*(1.-uHole*(1.-smoothstep(.49,.53,max(b.x,b.y)))); c=mix(c,vec3(1.),l*.42*vis*k); c=mix(c,vec3(.49,.42,1.),ax*k*.75); }
     if(uBox>0.){ vec2 t=toTat(s.xy), f=max(fwidth(t),1e-5), d=min(abs(t),abs(1.-t))/f; vec2 z=min(1.5*f,vec2(.03)); bool in1=t.x>-z.x&&t.x<1.+z.x&&t.y>-z.y&&t.y<1.+z.y;
       if(in1){ float l=1.-smoothstep(.5,1.5,min(d.x,d.y)); c=mix(c,vec3(1.),l*.95*m); } }
   }
@@ -89,7 +89,7 @@ in vec4 p; in vec4 q; out vec2 v; out vec2 vt; out vec3 n0; out vec3 n1; out vec
 void main(){ v=(p.xy+.5)/uCells; vt=(p.xy+.5+q.zw)/uCells; float s=uBack>.5?-1.:1.; n0=normalize(vec3(q.xy*uPop,s*sqrt(max(.02,1.-dot(q.xy,q.xy))))); n1=uRot*n0;
   vec3 a=uRot*(vec3(p.x,-p.y,(uBack>.5?p.w:p.z)*uPop)-vec3(uC.xy,uC.z*uPop)); float w=uCam.z-a.z; eye=vec3(-a.xy,w); gl_Position=vec4(a.xy*uCam.xy*uCam.z+uPick*w,(a.z/uCam.z)*-.3*w,w); }`;
 const MESHF = `#version 300 es
-precision highp float; precision highp sampler2D; in vec2 v; in vec2 vt; in vec3 n0; in vec3 n1; in vec3 eye; out vec4 o; uniform sampler2D uImg,uMask; uniform float uBack,uClay,uGridOn,uBox;
+precision highp float; precision highp sampler2D; in vec2 v; in vec2 vt; in vec3 n0; in vec3 n1; in vec3 eye; out vec4 o; uniform sampler2D uImg,uMask; uniform float uBack,uClay,uGridOn,uHole,uBox;
 ${UVLIB}
 const vec3 L=vec3(-.32,.42,.85);
 void main(){
@@ -101,7 +101,7 @@ void main(){
   else c=texture(uImg,vt).rgb*clamp((.62+.38*l)/(.62+.38*l0),.66,1.05); // la luce della foto resta; girando il corpo cambia solo un poco
   vec3 s=skinUV(v);
   if(s.z>0.){ vec2 q=s.xy/uXf.z, w=max(fwidth(q),1e-5);
-    if(uGridOn>0.){ vec2 d=abs(fract(q+.5)-.5)/w, e=abs(q)/w; float R=max(uSize.x,uSize.y), k=1.-smoothstep(R*.8+4.,R+8.,length(q)), z=1.-smoothstep(.25,.6,max(w.x,w.y)); vec3 g=uClay>.5?vec3(.22,.2,.34):vec3(1.); c=mix(c,g,(1.-smoothstep(.4,1.3,min(d.x,d.y)))*.55*z*k); c=mix(c,vec3(.42,.26,1.),(1.-smoothstep(.8,1.8,min(e.x,e.y)))*k); }
+    if(uGridOn>0.){ vec2 d=abs(fract(q+.5)-.5)/w, e=abs(q)/w; vec2 b=abs(toTat(s.xy)-.5); float R=max(uSize.x,uSize.y), k=uGridOn*(1.-smoothstep(R*.8+4.,R+8.,length(q)))*(1.-uHole*(1.-smoothstep(.49,.53,max(b.x,b.y)))), z=1.-smoothstep(.25,.6,max(w.x,w.y)); vec3 g=uClay>.5?vec3(.22,.2,.34):vec3(1.); c=mix(c,g,(1.-smoothstep(.4,1.3,min(d.x,d.y)))*.55*z*k); c=mix(c,vec3(.42,.26,1.),(1.-smoothstep(.8,1.8,min(e.x,e.y)))*k*.8); }
     if(uBox>0.){ vec2 t=toTat(s.xy), f=max(fwidth(t),1e-5), d=min(abs(t),abs(1.-t))/f, z=min(1.5*f,vec2(.03)); if(t.x>-z.x&&t.x<1.+z.x&&t.y>-z.y&&t.y<1.+z.y){ float k=1.-smoothstep(.5,1.5,min(d.x,d.y)); vec2 u=t*uSize; float al=d.x<d.y?u.y:u.x; c=mix(c,mix(vec3(1.),vec3(.36,.24,.95),step(.5,fract(al/max(uSize.x,uSize.y)*22.))),k*.95); } } }
   o=vec4(c,a);
 }`;
@@ -204,7 +204,7 @@ export class Renderer {
     const gl = this.gl, W = this.canvas.width, H = this.canvas.height; if (o.cut === undefined) this.clear(o.bg); else { gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 0, Math.max(0, Math.round(o.cut)), H); } gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.quad);
     this.bind(this.show, [['uImg', tex], ['uMask', this.maskT], ['uUV', sel ? sel.uvT : this.empty]]); this.xf(this.show, sel, g); const u = this.show.u;
     gl.uniform4f(u.uView, 2 * view.s * this.work[0] / W, -2 * view.s * this.work[1] / H, 2 * view.x / W - 1, 1 - 2 * view.y / H);
-    gl.uniform1f(u.uGridOn, o.grid ? 1 : 0); gl.uniform1f(u.uBox, o.box ? 1 : 0); gl.uniform1f(u.uTint, o.tint ? 1 : 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.disable(gl.SCISSOR_TEST);
+    gl.uniform1f(u.uGridOn, +o.grid || 0); gl.uniform1f(u.uHole, o.hole || 0); gl.uniform1f(u.uBox, o.box ? 1 : 0); gl.uniform1f(u.uTint, o.tint ? 1 : 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.disable(gl.SCISSOR_TEST);
   }
   /** c: { rx, ry, z, x, y, pop }: angoli, zoom, spostamento in quote dello schermo, 0 = foto piatta e 1 = volume pieno. */
   /** Pixel per cella; il corpo si centra e riempie la vista man mano che esce dalla foto (pop). */
@@ -218,7 +218,7 @@ export class Renderer {
   draw3d(tex, c, sel, g, o) {
     const gl = this.gl, W = this.canvas.width, H = this.canvas.height; this.clear([.078, .078, .086]); gl.colorMask(true, true, true, false); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.quad); gl.useProgram(this.backP.p); gl.uniform4f(this.backP.u.uView, 2, -2, -1, 1); gl.uniform1f(this.backP.u.uK, W / H); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); const P = this.mesh; this.bind(P, [['uImg', tex], ['uMask', this.maskT], ['uUV', sel ? sel.uvT : this.empty]]); this.xf(P, sel, g); this.cam(P, c, g, W, H);
-    gl.uniform1f(P.u.uClay, o.clay ? 1 : 0); gl.uniform1f(P.u.uGridOn, o.grid ? 1 : 0); gl.uniform1f(P.u.uBox, o.box ? 1 : 0); this.sheets(P); gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.disable(gl.DEPTH_TEST); gl.colorMask(true, true, true, true);
+    gl.uniform1f(P.u.uClay, o.clay ? 1 : 0); gl.uniform1f(P.u.uGridOn, +o.grid || 0); gl.uniform1f(P.u.uHole, o.hole || 0); gl.uniform1f(P.u.uBox, o.box ? 1 : 0); this.sheets(P); gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.disable(gl.DEPTH_TEST); gl.colorMask(true, true, true, true);
   }
   /** Punto della foto (0..1) sotto un pixel della vista 3D, o null. */
   pick3d(c, g, x, y) {

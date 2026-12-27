@@ -6,7 +6,7 @@ try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); if (['full', 'les
 /** Senza una scelta dell'utente vale quella del dispositivo. */
 export const moto = () => look.moto || (sys.matches ? 'less' : 'full');
 export const calm = { get matches() { return moto() !== 'full'; } };
-export function apply() { if (!page) return; root.dataset.motion = moto(); root.classList.toggle('solid', !look.vetro || clear.matches); root.classList.toggle('big', look.grande); }
+export function apply() { if (!page) return; root.dataset.motion = moto(); root.classList.toggle('solid', !look.vetro || clear.matches); root.classList.toggle('big', look.grande); dispatchEvent(new Event('calco-look')); }
 export function set(k, v) { look[k] = v; try { localStorage.setItem(KEY, JSON.stringify(look)); } catch { /* facoltativo */ } apply(); }
 sys.addEventListener('change', apply); clear.addEventListener('change', apply); apply();
 
@@ -31,6 +31,17 @@ export async function fly(src, from, to, { r0 = 24, r1 = 0, done = null } = {}) 
 export function sheet(host, art, box) {
   if (calm.matches || !look.foglio) return 0; const d = document.createElement('div'), p = document.createElement('div'), s = document.createElement('div'), c = document.createElement('canvas'), k = Math.min(1, 700 / Math.max(art.width, art.height)); d.className = 'paper'; c.width = Math.max(1, art.width * k); c.height = Math.max(1, art.height * k); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(art, 0, 0, c.width, c.height); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#e9e3ff'; x.fillRect(0, 0, c.width, c.height);
   d.style.cssText = `left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px;margin:${-box.h / 2}px 0 0 ${-box.w / 2}px;rotate:${box.rot}rad;scale:${box.flip ? -1 : 1} 1`; s.append(c); p.append(s); d.append(p); host.append(d); setTimeout(() => d.remove(), 1100); return 620; // ms: quando sotto il foglio compare lo stencil
+}
+/** Toglie un elemento dalla pagina dopo averlo fatto uscire. fold: chi sta sotto si richiude sul posto vuoto. */
+export async function leave(e, { fold = false, to = 'scale(.94)' } = {}) {
+  if (!e?.isConnected || e.leaving) return; e.leaving = true; e.style.pointerEvents = 'none'; const m = moto(); if (m === 'off' || !e.animate) return e.remove(); const quiet = m === 'less', h = e.offsetHeight, w = e.offsetWidth, s = getComputedStyle(e);
+  const a = [e.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: quiet ? 'none' : to }], { duration: 160, easing: 'ease-out', fill: 'forwards' })]; if (fold && !quiet) { e.style.overflow = 'clip'; const k = fold === 'x' ? ['width', w, 'marginRight'] : ['height', h, 'marginBottom']; a.push(e.animate([{ [k[0]]: k[1] + 'px', [k[2]]: s[k[2]] }, { [k[0]]: '0px', [k[2]]: '0px' }], { duration: 240, delay: 60, easing: OUT, fill: 'both' })); }
+  await Promise.all(a.map(q => q.finished)).catch(() => {}); e.remove();
+}
+/** Avviso che scende dall'alto e se ne va da solo. pic: immagine (URL); act: [testo, azione]; busy: resta finche' non arriva il prossimo. */
+export function toast(text, { pic = '', act = null, ms = 0, busy = false } = {}) {
+  const e = document.getElementById('toast'); clearTimeout(toast.t); const gone = () => { e.hidden = true; toast.q = setTimeout(() => { try { e.hidePopover(); } catch { /* gia' chiuso */ } }, 260); }; if (!text) return gone(); const s = document.createElement('span'), l = []; s.textContent = text; if (busy) l.push(Object.assign(document.createElement('i'), { className: 'spin' })); if (pic) l.push(Object.assign(new Image(), { src: pic, alt: '' })); l.push(s);
+  if (act) l.push(Object.assign(document.createElement('button'), { textContent: act[0], onclick: () => { toast(''); act[1](); } })); const again = !e.hidden; e.replaceChildren(...l); clearTimeout(toast.q); try { e.popover = 'manual'; if (e.matches(':popover-open')) e.hidePopover(); e.showPopover(); } catch { /* resta sotto le finestre */ } e.hidden = false; if (again && moto() === 'full') e.animate([{ scale: .96 }, { scale: 1 }], { duration: 300, easing: SPRING }); if (!busy) toast.t = setTimeout(hide, ms || (act ? 7000 : 3600)); function hide() { if (e.matches(':hover,:focus-within')) toast.t = setTimeout(hide, 1200); else gone(); }
 }
 /** La parte bianca dei cursori arriva fino al valore. */
 export const fill = root => { for (const e of root.querySelectorAll('input[type=range]')) e.style.setProperty('--p', (e.value - e.min) / (e.max - e.min) * 100 + '%'); };

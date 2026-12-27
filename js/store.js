@@ -53,8 +53,8 @@ export function unpack(v) {
 export async function exportFile(ids, lib = false) {
   const out = ['{"app":"prova-tatuaggio","v":1,"projects":['];
   for (const [i, id] of ids.entries()) { const p = await get(id), b = {}; if (!p) continue; for (const k of await keys(id)) b[k.slice(id.length + 1)] = await blob(k); out.push((i ? ',' : '') + JSON.stringify(await pack({ p, b }))); }
-  const st = []; if (lib) for (const s of await list('stencil/')) st.push(JSON.stringify(await pack(s))); const ch = []; if (lib) for (const c of await list('chat/')) ch.push(JSON.stringify(await pack(c)));
-  return new Blob([...out, ']', st.length ? `,"stencils":[${st.join()}]` : '', ch.length ? `,"chats":[${ch.join()}]` : '', '}'], { type: 'application/json' });
+  const st = [], dirs = lib && await blob('lib/folders') || []; if (lib) for (const s of await list('stencil/')) st.push(JSON.stringify(await pack(s))); const ch = []; if (lib) for (const c of await list('chat/')) ch.push(JSON.stringify(await pack(c)));
+  return new Blob([...out, ']', dirs.length ? `,"folders":${JSON.stringify(dirs)}` : '', st.length ? `,"stencils":[${st.join()}]` : '', ch.length ? `,"chats":[${ch.join()}]` : '', '}'], { type: 'application/json' });
 }
 export const newId = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const str = (v, n = 4000) => typeof v === 'string' ? v.slice(0, n) : '', num = (v, d = 0) => Number.isFinite(v) ? v : d;
@@ -75,11 +75,14 @@ export function tidyDoc(d) {
     shape: l.shape && nums(l.m, 6) ? { k: ['srect', 'sell', 'sline', 'spoly'].includes(l.shape.k) ? l.shape.k : 'srect', w: f(l.shape.w, 1, 1, 5000), h: f(l.shape.h, 1, 1, 5000), fill: COL(l.shape.fill), stroke: COL(l.shape.stroke), sw: f(l.shape.sw, 4, 1, 200), rad: f(l.shape.rad, 0, 0, 2000), n: Math.round(f(l.shape.n, 5, 3, 32)), star: f(l.shape.star, 0, 0, 95), a: nums(l.shape.a, 2) ? l.shape.a : [0, 0], b: nums(l.shape.b, 2) ? l.shape.b : [0, 0] } : null }));
   if (!layers.length) return null; const pt = v => nums(v, 2) ? v : null; return { v: 2, w: Math.round(d.w), h: Math.round(d.h), px: f(d.px, 100, 1, 5000), sized: !!d.sized, paper: d.paper !== false, name: str(d.name, 120), act: f(d.act, 0, 0, layers.length - 1) | 0, path: (Array.isArray(d.path) ? d.path : []).slice(0, 500).filter(s => s && Array.isArray(s.p)).map(s => ({ closed: !!s.closed, p: s.p.slice(0, 5000).filter(q => q && Number.isFinite(q.x) && Number.isFinite(q.y)).map(q => ({ x: q.x, y: q.y, i: pt(q.i), o: pt(q.o) })) })).filter(s => s.p.length), guides: { x: (Array.isArray(d.guides?.x) ? d.guides.x : []).filter(Number.isFinite).slice(0, 100), y: (Array.isArray(d.guides?.y) ? d.guides.y : []).filter(Number.isFinite).slice(0, 100) }, layers };
 }
+/** Cartelle della raccolta lette da file. */
+export const tidyFolders = l => (Array.isArray(l) ? l : []).slice(0, 500).filter(f => f && /^d[a-z0-9]+$/.test(f.id) && str(f.name, 80)).map(f => ({ id: f.id, name: str(f.name, 80) }));
+const home = s => ({ ...(['ai', 'hand', 'file'].includes(s.src) ? { src: s.src } : {}), dir: /^d[a-z0-9]+$/.test(s.dir) ? s.dir : null });
 /** Stencil letto da file, portato alla forma attesa; null se manca l'immagine. */
 export function tidyStencil(s) {
-  if (!s || !(s.blob instanceof Blob) || !/^s[a-z0-9]+$/.test(s.id)) return null; const f = (v, d, a, b) => Math.min(b, Math.max(a, num(v, d))), d = s.doc || {}, two = tidyDoc(d); if (two) return { id: s.id, name: str(s.name, 120) || 'Stencil', at: num(s.at, Date.now()), px: s.px > 0 ? s.px : null, blob: s.blob, doc: two };
+  if (!s || !(s.blob instanceof Blob) || !/^s[a-z0-9]+$/.test(s.id)) return null; const f = (v, d, a, b) => Math.min(b, Math.max(a, num(v, d))), d = s.doc || {}, two = tidyDoc(d); if (two) return { id: s.id, name: str(s.name, 120) || 'Stencil', at: num(s.at, Date.now()), px: s.px > 0 ? s.px : null, ...home(s), blob: s.blob, doc: two };
   const layers = (Array.isArray(d.layers) ? d.layers : []).filter(l => l && l.blob instanceof Blob).map(l => ({ blob: l.blob, name: str(l.name, 120), x: f(l.x, 800, -4000, 6000), y: f(l.y, 800, -4000, 6000), s: f(l.s, 1, .01, 50), r: num(l.r), flip: !!l.flip, op: f(l.op, 1, 0, 1), on: l.on !== false, free: !!l.free, svg: null, fx: { mode: ['orig', 'lines', 'black'].includes(l.fx?.mode) ? l.fx.mode : 'orig', det: f(l.fx?.det, .5, 0, 1), thick: f(l.fx?.thick, 0, -4, 8) } }));
-  return { id: s.id, name: str(s.name, 120) || 'Stencil', at: num(s.at, Date.now()), blob: s.blob, doc: { name: str(s.name, 120), id: s.id, sel: Math.min(num(d.sel, 0), layers.length - 1), layers: layers.length ? layers : [{ blob: s.blob, name: str(s.name, 120), x: 800, y: 800, s: 1, r: 0, flip: false, op: 1, on: true, free: false, svg: null, fx: { mode: 'orig', det: .5, thick: 0 } }] } };
+  return { id: s.id, name: str(s.name, 120) || 'Stencil', at: num(s.at, Date.now()), ...home(s), blob: s.blob, doc: { name: str(s.name, 120), id: s.id, sel: Math.min(num(d.sel, 0), layers.length - 1), layers: layers.length ? layers : [{ blob: s.blob, name: str(s.name, 120), x: 800, y: 800, s: 1, r: 0, flip: false, op: 1, on: true, free: false, svg: null, fx: { mode: 'orig', det: .5, thick: 0 } }] } };
 }
 /** Chat letta da file, portata alla forma attesa; null se non c'e' niente da mostrare. */
 /** Le altre versioni di un disegno: { vers, v }, con un posto vuoto per quella in vista. Capisce anche il vecchio "originale". */
@@ -96,6 +99,7 @@ export function tidyChat(c) {
 export async function importFile(file, parts) {
   let j; try { j = JSON.parse(await file.text()); } catch { throw new Error('Questo file non è un progetto o un backup di Calco.'); }
   if (!j || j.app !== 'prova-tatuaggio' || !Array.isArray(j.projects)) throw new Error('Questo file non è un progetto o un backup di Calco.'); const n = { added: 0, same: 0, bad: 0, stencils: 0, chats: 0, last: null };
+  { const have = await blob('lib/folders') || [], more = tidyFolders(j.folders).filter(f => !have.some(h => h.id === f.id)); if (more.length) await put('lib/folders', [...have, ...more].sort((a, b) => a.name.localeCompare(b.name, 'it'))); }
   for (const e of Array.isArray(j.stencils) ? j.stencils : []) try { const s = tidyStencil(unpack(e)); if (s && !await blob('stencil/' + s.id)) { await put('stencil/' + s.id, s); n.stencils++; } } catch (x) { console.warn('Stencil saltato', x); }
   for (const e of Array.isArray(j.chats) ? j.chats : []) try { const c = tidyChat(unpack(e)); if (c && !await blob('chat/' + c.id)) { await puts({ ['chat/' + c.id]: c, ['chats/' + c.id]: { id: c.id, title: c.title, at: c.at, find: c.msgs.filter(m => m.who === 'me').map(m => m.text).join(' ').slice(0, 3000) } }); n.chats++; } } catch (x) { console.warn('Chat saltata', x); }
   for (const e of j.projects) try {

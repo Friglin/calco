@@ -94,6 +94,15 @@ export function cleanMask(mask, w, h) {
   return r;
 }
 
+/** Dopo una correzione a mano: toglie solo i puntini rimasti dalla bacchetta. I buchi voluti (fra braccio e fianco, un anello) restano aperti. */
+export function tidyMask(mask, w, h) {
+  const n = w * h, m = blur(mask, w, h, 1, 1).map(v => v > .5 ? 1 : 0), r = Uint8Array.from(m), seen = new Uint8Array(n), stack = new Int32Array(n), least = Math.max(6, n * 1.5e-5);
+  for (let s = 0; s < n; s++) { if (seen[s]) continue; const v = m[s], got = [s]; let top = 0, size = 0; seen[s] = 1; stack[top++] = s;
+    while (top) { const i = stack[--top], x = i % w; if (++size < least) got.push(i); for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < n && !seen[j] && m[j] === v) { seen[j] = 1; stack[top++] = j; } }
+    if (size < least) for (const i of got) r[i] = v ? 0 : 1; }
+  return r;
+}
+
 /** Riduce una mappa a una griglia piu' piccola (media d'area). */
 export function resample(src, w, h, W, H) {
   const o = new Float32Array(W * H);
