@@ -52,9 +52,9 @@ export function wrapped(kind, mask, H, w, h, D = 3) {
 }
 
 const FAMS = { braccio: ['braccio', 'avambraccio', 'mano'], gamba: ['coscia', 'polpaccio', 'piede'] }, CF = Object.fromEntries(Object.entries(FAMS).map(([k, v]) => [k, v.map(q => ORDER.indexOf(G.KINDS.indexOf(q)))]));
-/** Oltre questa quota di pelle contesa fra braccio e gamba conviene chiedere: su 272 foto vere prende 11 errori su 12 e disturba una volta su cento nelle foto normali. */
+/** Oltre questa quota di pelle contesa fra braccio e gamba conviene avvisare che i nomi vanno controllati: su 272 foto vere prende 11 errori su 12 e disturba una volta su cento nelle foto normali. */
 export const ASK = .12;
-/** La rete dice a parte se il corpo e' di fronte o di spalle: quando ne e' sicura (oltre FACE), per ogni persona la schiena vista di fronte passa a petto e addome, e viceversa. Quando non lo e', ritorna true se la persona principale mostra soprattutto il busto (conviene chiedere): su 198 foto vere chiede 2 volte, entrambe confuse. face: 'davanti' o 'dietro', la risposta, vale solo per chi e' incerto. Cambia P. */
+/** La rete dice a parte se il corpo e' di fronte o di spalle: quando ne e' sicura (oltre FACE), per ogni persona la schiena vista di fronte passa a petto e addome, e viceversa. Quando non lo e', ritorna true se la persona principale mostra soprattutto il busto (conviene avvisare). face: 'davanti' o 'dietro', la risposta data nei progetti salvati prima, vale solo per chi e' incerto. Cambia P. */
 const FACE = 3.5, [BACK, CHEST] = ['schiena', 'petto'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)));
 function facing(o, P, mask, w, h, face) {
   const n = w * h, F = G.bilinear(map(o.tok.d, 2, o.tok.w, o.tok.h), o.tok.w, o.tok.h, w, h), { at, list } = G.zones(new Uint8Array(n), mask, w, h), S = new Float32Array(list.length + 1), T = new Float32Array(list.length + 1), C = new Float32Array(list.length + 1), B = new Float32Array(list.length + 1);
