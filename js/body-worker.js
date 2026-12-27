@@ -1,10 +1,20 @@
 const base = new URL('../vendor/', import.meta.url).href; let ready = null;
+/** Scarica un file intero. Se i dati smettono di arrivare per STALL millisecondi si ricomincia, invece di aspettare per sempre. */
+const STALL = 15000;
+async function take(url, tell) {
+  for (let turn = 1; ; turn++) {
+    const stop = new AbortController(); let timer; const wait = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), STALL); }; wait();
+    try {
+      const r = await fetch(url, { signal: stop.signal }); if (!r.ok) throw new Error('modello non trovato'); const parts = [], rd = r.body.getReader(); let got = 0;
+      for (;;) { const { done, value } = await rd.read(); if (done) break; wait(); parts.push(value); got += value.length; tell?.(got); }
+      const b = new Uint8Array(got); let o = 0; for (const p of parts) { b.set(p, o); o += p.length; } return b;
+    } catch (e) { if (turn > 2 || !stop.signal.aborted) throw e; } finally { clearTimeout(timer); }
+  }
+}
 async function load(tell) {
-  const ort = await import(base + 'ort.wasm.min.mjs'); ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = { mjs: base + 'ort-wasm-simd-threaded.mjs', wasm: base + 'ort-wasm-simd-threaded.wasm' };
-  const r = await fetch(base + 'body-model.wasm'); if (!r.ok) throw new Error('modello non trovato'); // e' un .onnx: l'estensione serve solo al server
-  const total = 32768071, parts = [], rd = r.body.getReader(); let got = 0; for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; tell(Math.min(1, got / total)); }
-  const b = new Uint8Array(got); let o = 0; for (const p of parts) { b.set(p, o); o += p.length; }
-  return { ort, s: await ort.InferenceSession.create(b, { executionProviders: ['wasm'] }) };
+  const ort = await import(base + 'ort.wasm.min.mjs'), total = 32768071 + 11815498; ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = { mjs: base + 'ort-wasm-simd-threaded.mjs', wasm: base + 'ort-wasm-simd-threaded.wasm' }; let a = 0, c = 0; const up = () => tell(Math.min(1, (a + c) / total));
+  const [net, wasm] = await Promise.all([take(base + 'body-model.wasm', v => { a = v; up(); }), take(base + 'ort-wasm-simd-threaded.wasm', v => { c = v; up(); })]); // la rete e' un .onnx: l'estensione serve solo al server
+  ort.env.wasm.wasmBinary = wasm.buffer; return { ort, s: await ort.InferenceSession.create(net, { executionProviders: ['wasm'] }) };
 }
 let last = Promise.resolve();
 let who = 0, done = 0; const prepare = () => ready ||= load(p => { done = p; if (who) postMessage({ id: who, progress: p }); }).catch(e => { ready = null; throw e; }); // l'avanzamento va alla foto che sta aspettando
