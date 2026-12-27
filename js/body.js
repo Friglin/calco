@@ -1,0 +1,157 @@
+// Modulo del corpo: uscite della rete (vedi tools/bench) -> pelle, zone, lato, scala, volume. Funzioni pure.
+import * as G from './geometry.js';
+
+// classi della rete: 0 sfondo, 1 vestito, 2 capelli, 3.. parti nell'ordine qui sotto, tradotto negli indici di KINDS
+const ORDER = ['testa', 'braccio', 'avambraccio', 'mano', 'schiena', 'petto', 'addome', 'coscia', 'polpaccio', 'piede', 'collo', 'spalla', 'fianco'].map(k => G.KINDS.indexOf(k));
+/** softmax per pixel su k mappe w x h messe in fila. */
+function soft(a, k, n) { const o = new Float32Array(k * n); for (let i = 0; i < n; i++) { let m = -1e9, s = 0; for (let c = 0; c < k; c++) m = Math.max(m, a[c * n + i]); for (let c = 0; c < k; c++) s += o[c * n + i] = Math.exp(a[c * n + i] - m); for (let c = 0; c < k; c++) o[c * n + i] /= s; } return o; }
+const map = (a, c, w, h) => a.subarray(c * w * h, c * w * h + w * h);
+
+/** Probabilita' alla risoluzione della foto, nel formato che fuse() si aspetta. o.fin: { d, w, h } con 4 classi. */
+/**
+ * Nero pieno e campiture fitte: la rete delle superfici li scambia per stoffa, quella dei tatuaggi li vede. Qui si mettono d'accordo, sulle uscite grezze (o.fin):
+ * dove c'e' tatuaggio e' pelle, e le macchie dello stesso scuro chiuse dentro il tatuaggio ne fanno parte. Una stampa su un vestito e' circondata da stoffa e resta fuori.
+ * lab: colori della foto, w x h. Si chiama una volta sola, prima di skinMaps e pack.
+ */
+export function solidInk(o, lab, w, h) {
+  const f = o.fin, a = f.w, b = f.h, n = a * b; if (f.d.length < 5 * n || o.solid) return o; o.solid = true;
+  const p = soft(f.d, 4, n), q = Float32Array.from(map(f.d, 4, a, b), v => 1 / (1 + Math.exp(-v))), [L, A, B] = [lab.L, lab.A, lab.B].map(v => G.resample(v, w, h, a, b)), on = new Uint8Array(n), side = i => { const x = i % a; return [x ? i - 1 : -1, x < a - 1 ? i + 1 : -1, i - a, i < n - a ? i + a : -1]; };
+  const stuff = i => p[i] < .5 && p[2 * n + i] < .4, skin = i => p[3 * n + i] > .5, one = new Uint8Array(n);
+  // 1. tatuaggio visto come stoffa
+  const add = Uint8Array.from(q, (v, i) => v > .5 && stuff(i) && !skin(i) ? 1 : 0), Z = G.zones(one, add, a, b), T = Z.list.map(() => [0, 0]); for (let i = 0; i < n; i++) if (add[i]) for (const j of side(i)) if (j >= 0 && !add[j]) { const t = T[Z.at[i] - 1]; if (skin(j)) t[0]++; else if (stuff(j)) t[1]++; }
+  for (let i = 0; i < n; i++) if (q[i] > .5 && stuff(i) && (skin(i) || T[Z.at[i] - 1][0] > T[Z.at[i] - 1][1])) on[i] = 1;
+  // 2. lo stesso scuro, chiuso dentro il tatuaggio
+  const S = [], ink = []; for (let i = 0; i < n; i++) if (on[i]) ink.push(i); else if (skin(i) && q[i] < .1) S.push(L[i]); if (ink.length < n * .002) return o; const mid = (v, t) => v.sort((x, y) => x - y)[v.length * t | 0], bare = S.length > 50 ? mid(S, .5) : 75, dark = ink.filter(i => L[i] < bare - 18); if (dark.length < 20) return done();
+  const l = mid(dark.map(i => L[i]), .5), ca = mid(dark.map(i => A[i]), .5), cb = mid(dark.map(i => B[i]), .5);
+  for (let t = 0; t < 2; t++) { const c = new Uint8Array(n); for (let i = 0; i < n; i++) if (!on[i] && stuff(i) && L[i] < Math.min(l + 8, bare - 15) && Math.hypot(A[i] - ca, B[i] - cb) < 12) c[i] = 1; const { at, list } = G.zones(one, c, a, b), E = list.map(() => [0, 0]);
+    for (let i = 0; i < n; i++) if (c[i]) for (const j of side(i)) if (j < 0 || !c[j]) { const e = E[at[i] - 1]; e[1]++; if (j >= 0 && on[j]) e[0]++; } let more = 0; for (let i = 0; i < n; i++) if (c[i]) { const z = at[i] - 1; if (E[z][0] > .55 * E[z][1] && list[z].area < ink.length) { on[i] = 1; q[i] = Math.max(q[i], .9); more++; } } if (!more) break; }
+  return done();
+  function done() { for (let i = 0; i < n; i++) if (on[i]) { f.d[3 * n + i] = Math.max(f.d[3 * n + i], f.d[n + i] + 3); f.d[4 * n + i] = Math.max(f.d[4 * n + i], Math.log(q[i] / Math.max(1e-6, 1 - q[i]))); } return o; }
+}
+
+export function skinMaps(o, w, h) {
+  const { d, w: a, h: b } = o.fin, p = soft(d, 4, a * b), s = soft(o.seg.d, 16, o.seg.w * o.seg.h), up = c => G.bilinear(map(p, c, a, b), a, b, w, h);
+  return { bg: up(0), hair: up(2), skin: up(3), cloth: up(1), face: G.bilinear(map(s, 3, o.seg.w, o.seg.h), o.seg.w, o.seg.h, w, h), ink: d.length >= 5 * a * b ? G.bilinear(Float32Array.from(map(d, 4, a, b), v => 1 / (1 + Math.exp(-v))), a, b, w, h) : null };
+}
+
+/** Quello che serve per rifare zone, volume e scala senza ripassare la rete: poco piu' di mezzo MB, si salva nel progetto. */
+export const pack = o => ({ seg: { ...o.seg, d: Uint8Array.from(soft(o.seg.d, 16, o.seg.w * o.seg.h), v => Math.round(v * 255)) }, geo: o.geo, tok: o.tok, ...(o.fin && o.fin.d.length >= 5 * o.fin.w * o.fin.h ? { ink: { w: o.fin.w, h: o.fin.h, d: Uint8Array.from(map(o.fin.d, 4, o.fin.w, o.fin.h), v => Math.round(255 / (1 + Math.exp(-v)))) } } : {}) });
+const probs = seg => seg.d instanceof Uint8Array ? Float32Array.from(seg.d, v => v / 255) : soft(seg.d, 16, seg.w * seg.h);
+export const headMap = (o, w, h) => G.bilinear(map(probs(o.seg), 3, o.seg.w, o.seg.h), o.seg.w, o.seg.h, w, h);
+
+/** Quanto la rete e' sicura che una cella sia sfondo. */
+export const backMap = (o, w, h) => G.bilinear(map(probs(o.seg), 0, o.seg.w, o.seg.h), o.seg.w, o.seg.h, w, h);
+
+const TRUNK = new Set(['schiena', 'petto', 'addome', 'fianco', 'spalla'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)))), LIMB = new Set(['braccio', 'avambraccio', 'mano', 'coscia', 'polpaccio', 'piede'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)))), ARM = ORDER.indexOf(G.KINDS.indexOf('braccio')), BELLY = ORDER.indexOf(G.KINDS.indexOf('addome')), SHIN = new Set(['polpaccio', 'piede'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)))), ENDS = new Set(['mano', 'piede'].map(k => ORDER.indexOf(G.KINDS.indexOf(k))));
+/** Per ogni pezzo d'arto, quota del contorno che continua liscia nel busto. H: rilievo sulla griglia; kind in ordine della rete. */
+export function wrapped(kind, mask, H, w, h, D = 3) {
+  const { at, list } = G.zones(kind, mask, w, h), S = Math.sqrt(w * h) / (2 * D + 1), out = new Map(), c = (t, m) => Math.min(m - 1, Math.max(0, t)); for (const z of list) if (LIMB.has(z.k)) out.set(z.id, { id: z.id, k: z.k, at, per: 0, on: 0, low: 0, near: new Set(), by: new Map() });
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, e = out.get(at[i]); if (!e) continue; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + dx, Y = y + dy, inn = X >= 0 && Y >= 0 && X < w && Y < h, j = Y * w + X; if (inn && at[j] === at[i]) continue; e.per++; if (!inn || !at[j] || !TRUNK.has(kind[j])) continue;
+    e.near.add(at[j]); e.by.set(kind[j], (e.by.get(kind[j]) || 0) + 1); if (Math.abs(H[c(y - dy * D, h) * w + c(x - dx * D, w)] - H[c(Y + dy * D, h) * w + c(X + dx * D, w)]) * S < 1) { e.on++; if (kind[j] === BELLY) e.low++; } } }
+  return [...out.values()].map(e => ({ ...e, big: [...e.near].some(id => TRUNK.has(list[id - 1].k) && list[id - 1].area > list[e.id - 1].area), quota: e.on / Math.max(1, e.per), low: e.low / Math.max(1, e.per) }));
+}
+
+const FAMS = { braccio: ['braccio', 'avambraccio', 'mano'], gamba: ['coscia', 'polpaccio', 'piede'] }, CF = Object.fromEntries(Object.entries(FAMS).map(([k, v]) => [k, v.map(q => ORDER.indexOf(G.KINDS.indexOf(q)))]));
+/** Oltre questa quota di pelle contesa fra braccio e gamba conviene chiedere: su 272 foto vere prende 11 errori su 12 e disturba una volta su cento nelle foto normali. */
+export const ASK = .12;
+/** La rete dice a parte se il corpo e' di fronte o di spalle: quando ne e' sicura (oltre FACE), per ogni persona la schiena vista di fronte passa a petto e addome, e viceversa. Quando non lo e', ritorna true se la persona principale mostra soprattutto il busto (conviene chiedere): su 198 foto vere chiede 2 volte, entrambe confuse. face: 'davanti' o 'dietro', la risposta, vale solo per chi e' incerto. Cambia P. */
+const FACE = 3.5, [BACK, CHEST] = ['schiena', 'petto'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)));
+function facing(o, P, mask, w, h, face) {
+  const n = w * h, F = G.bilinear(map(o.tok.d, 2, o.tok.w, o.tok.h), o.tok.w, o.tok.h, w, h), { at, list } = G.zones(new Uint8Array(n), mask, w, h), S = new Float32Array(list.length + 1), T = new Float32Array(list.length + 1), C = new Float32Array(list.length + 1), B = new Float32Array(list.length + 1);
+  for (let i = 0; i < n; i++) if (mask[i]) { const t = P[BACK][i] + P[CHEST][i] + P[BELLY][i]; S[at[i]] += F[i] * t; T[at[i]] += t; C[at[i]] += P[CHEST][i]; B[at[i]] += P[BELLY][i]; }
+  let top = 0, all = 0; for (let i = 0; i < n; i++) all += mask[i]; T.forEach((v, i) => { if (v > T[top]) top = i; });
+  const f = S.map((v, i) => T[i] > 20 ? v / T[i] : 0), unsure = T[top] > Math.max(20, .2 * all) && Math.abs(f[top]) <= FACE; if (face) f.forEach((v, i) => { if (T[i] > 20 && Math.abs(v) <= FACE) f[i] = face === 'davanti' ? 2 * FACE : -2 * FACE; }); if (!f.some(v => Math.abs(v) > FACE)) return unsure;
+  const r = Math.max(2, Math.round(Math.max(w, h) / 12)), [c, b] = [CHEST, BELLY].map(k => G.blur(P[k].map((v, i) => mask[i] ? v : 0), w, h, r, 2)); // dove la rete vedeva solo schiena decidono i dintorni, poi tutta la persona
+  for (let i = 0; i < n; i++) { if (!mask[i]) continue; const v = f[at[i]];
+    if (v > FACE) { const z = .03 / (C[at[i]] + B[at[i]] + 1e-6), x = P[CHEST][i] + .05 * c[i] + z * C[at[i]] + 1e-6, y = P[BELLY][i] + .05 * b[i] + z * B[at[i]] + 1e-6, q = x / (x + y); P[CHEST][i] += P[BACK][i] * q; P[BELLY][i] += P[BACK][i] * (1 - q); P[BACK][i] = 0; }
+    else if (v < -FACE) { P[BACK][i] += P[CHEST][i] + P[BELLY][i]; P[CHEST][i] = P[BELLY][i] = 0; } }
+  return unsure;
+}
+/** Zone sulla griglia: { kind, sure, left, doubt, turn } con turn = non si capisce se e' davanti o dietro, left > .5 = lato sinistro della persona e doubt = quota contesa fra braccio e gamba. fam: 'braccio' o 'gamba' se si sa gia' quale dei due e'. */
+export function kindsOf(o, mask, w, h, fam = null, face = null) {
+  const { w: a, h: b } = o.seg, s = probs(o.seg), hush = fam === 'braccio' ? CF.gamba : fam === 'gamba' ? CF.braccio : [], mate = hush === CF.gamba ? CF.braccio : CF.gamba, P = ORDER.map((_, c) => G.bilinear(map(s, c + 3, a, b), a, b, w, h)), n = w * h, kind = new Uint8Array(n), r = Math.max(1, Math.round(Math.max(w, h) / 130)); let all = 0, good = 0;
+  let doubt = 0; { let both = 0, one = 0; for (let i = 0; i < n; i++) if (mask[i]) { const [x, y] = [CF.braccio, CF.gamba].map(l => l.reduce((t, c) => t + P[c][i], 0)); both += Math.min(x, y); one += x + y; } doubt = one > .15 * mask.reduce((t, v) => t + v, 0) ? both / one : 0; }
+  hush.forEach((c, j) => { const A = P[c], B = P[mate[j]]; for (let i = 0; i < n; i++) { B[i] += A[i]; A[i] = 0; } }); // la probabilita' passa alla parte corrispondente: coscia e braccio, polpaccio e avambraccio, piede e mano
+  const turn = facing(o, P, mask, w, h, face);
+  // solo fra celle di pelle: lo sfondo non deve pesare sul bordo
+  const den = G.blur(mask, w, h, r, 2), Q = P.map(p => { const f = G.blur(p.map((v, i) => mask[i] ? v + 1e-4 : 0), w, h, r, 2); return f; });
+  for (let i = 0; i < n; i++) { let k = 0, t = 0; for (let c = 0; c < 13; c++) { const v = Q[c][i]; t += v; if (v > Q[k][i]) k = c; } kind[i] = k; if (mask[i]) { all++; good += Q[k][i] / Math.max(t, 1e-6); } }
+  // pezzetti isolati: passano alla zona che li circonda, scelta con le probabilita' di tutto il pezzo
+  for (let t = 0; t < 60; t++) { const { at, list } = G.zones(kind, mask, w, h); let moved = 0; const big = {}; for (const z of list) big[z.k] = Math.max(big[z.k] || 0, z.area);
+    for (const z of list.sort((x, y) => x.area - y.area)) { if (!z.near.size || z.area > .012 * all || (z.area > .003 * all && z.area === big[z.k] && open(z, at) && conf(z, at) > .8)) continue; let best = 0, k = z.k; const by = {}; for (const [q, l] of z.near) { const Z = list.find(v => v.id === q); if (Z.area > z.area) by[Z.k] = (by[Z.k] || 0) + l; } for (const q in by) if (by[q] > best) { best = by[q]; k = +q; } if (k !== z.k) { for (let i = 0; i < n; i++) if (at[i] === z.id) kind[i] = k; moved++; break; } }
+    if (!moved) break; }
+  function open(z, at) { for (let i = 0; i < n; i++) if (at[i] === z.id) { const x = i % w; if (!x || x === w - 1 || i < w || i >= n - w || !mask[i - 1] || !mask[i + 1] || !mask[i - w] || !mask[i + w]) return true; } return false; } // arriva al profilo: una mano vera, non una macchia in mezzo
+  function conf(z, at) { let s = 0, m = 0; for (let i = 0; i < n; i++) if (at[i] === z.id) { m++; s += Q[z.k][i] / Math.max(den[i], 1e-3); } return s / m; }
+  // un arto si stacca dal busto o ne esce: se la pelle del busto lo avvolge senza salti di profondita' (o un braccio continua liscio nella pancia, o un polpaccio nella schiena), e' busto
+  const g = o.geo && o.geo.w * o.geo.h, H = g && G.bilinear(o.geo.d.subarray(3 * g, 4 * g), o.geo.w, o.geo.h, w, h);
+  for (let t = 0; H && t < 20; t++) { const e = wrapped(kind, mask, H, w, h).filter(e => e.k === ARM ? e.quota > .52 || e.low > .08 : SHIN.has(e.k) && e.quota > .1 && e.big ? true : e.quota > .36 && !(ENDS.has(e.k) && conf(e, e.at) > .8)).sort((x, y) => y.quota - x.quota)[0]; if (!e) break;
+    const s = [...e.by.keys()].map(k => { let v = 0; for (let i = 0; i < n; i++) if (e.at[i] === e.id) v += Q[k][i]; return [v + 1e-3 * e.by.get(k), k]; }).sort((x, y) => y[0] - x[0])[0][1]; for (let i = 0; i < n; i++) if (e.at[i] === e.id) kind[i] = s; }
+  if (fam !== 'gamba') openArms(); // un braccio aperto preso per busto: striscia molto piu' sottile del busto e lunga, attaccata da un capo solo, dove la rete stessa vede anche un arto
+  function openArms() {
+    const th = G.thickness(mask, w, h), thin = new Uint8Array(n); let R = 0; for (let i = 0; i < n; i++) if (mask[i] && TRUNK.has(kind[i]) && th[i] > R) R = th[i]; for (let i = 0; i < n; i++) if (mask[i] && TRUNK.has(kind[i]) && th[i] < .42 * R) thin[i] = 1;
+    const { at, list } = G.zones(new Uint8Array(n), thin, w, h); for (const z of list) { if (z.area < .015 * all) continue; let t = 0, limb = 0, join = 0;
+      for (let i = 0; i < n; i++) if (at[i] === z.id) { t += th[i]; for (const c of [...CF.braccio, ...CF.gamba]) limb += Q[c][i] / Math.max(den[i], 1e-3); const x = i % w; for (const j of [x ? i - 1 : i, x < w - 1 ? i + 1 : i, i >= w ? i - w : i, i < n - w ? i + w : i]) if (mask[j] && TRUNK.has(kind[j]) && !thin[j]) join++; }
+      t /= z.area; if (z.area / (2 * t) < 4 * t || limb / z.area < .25 || join > 3.2 * t) continue;
+      const sum = c => { let v = 0; for (let i = 0; i < n; i++) if (at[i] === z.id) v += Q[c][i]; return v; }, k = sum(CF.braccio[1]) > sum(CF.braccio[0]) ? CF.braccio[1] : CF.braccio[0]; for (let i = 0; i < n; i++) if (at[i] === z.id) kind[i] = k; }
+  }
+  const left = G.bilinear(map(o.tok.d, 1, o.tok.w, o.tok.h), o.tok.w, o.tok.h, w, h).map(v => 1 / (1 + Math.exp(-v)));
+  return { kind: kind.map(k => ORDER[k]), sure: good / Math.max(all, 1), left, doubt, turn };
+}
+
+const TIPS = new Set(['mano', 'piede'].map(k => G.KINDS.indexOf(k)));
+/** Mani e piedi piccoli nella foto, da rileggere ingranditi: [{ x, y, w, h, on }], riquadro in frazioni della foto e celle della zona. Su corpi 3D il secondo sguardo toglie circa un quinto dell'errore di curvatura. */
+export function closeups(kind, mask, w, h, most = 3) {
+  const { at, list } = G.zones(kind, mask, w, h); return list.filter(z => TIPS.has(z.k) && z.area > .0015 * w * h).sort((a, b) => b.area - a.area).map(z => {
+    let l = w, r = 0, t = h, b = 0; const on = new Uint8Array(w * h); for (let i = 0; i < on.length; i++) if (at[i] === z.id) { on[i] = 1; const x = i % w, y = i / w | 0; if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y; }
+    const s = Math.max(r - l, b - t, .05 * w) * .9, cx = (l + r + 1) / 2, cy = (t + b + 1) / 2, x0 = Math.max(0, cx - s), x1 = Math.min(w, cx + s), y0 = Math.max(0, cy - s), y1 = Math.min(h, cy + s); return { x: x0 / w, y: y0 / h, w: (x1 - x0) / w, h: (y1 - y0) / h, on };
+  }).filter(q => q.w * q.h < .5 && q.w / q.h < 4 && q.h / q.w < 4).slice(0, most); // se riempie gia' la foto non c'e' nulla da ingrandire
+}
+/** Innesta le normali lette nel riquadro q al posto di quelle della foto intera, sfumando sul bordo della zona. Ritorna la nuova mappa geo. */
+export function graft(geo, near, q, w, h) {
+  const { w: a, h: b } = geo, n = a * b, d = Float32Array.from(geo.d), m = G.blur(q.on, w, h, Math.max(1, Math.round(w / 130)), 2), on = G.bilinear(m, w, h, a, b), N = near.w * near.h;
+  for (let i = 0; i < n; i++) { if (on[i] < .02) continue; const u = ((i % a + .5) / a - q.x) / q.w, v = (((i / a | 0) + .5) / b - q.y) / q.h; if (u < 0 || v < 0 || u > 1 || v > 1) continue;
+    const x = Math.min(near.w - 1, Math.max(0, u * near.w - .5)), y = Math.min(near.h - 1, Math.max(0, v * near.h - .5)), x0 = x | 0, y0 = y | 0, x1 = Math.min(near.w - 1, x0 + 1), y1 = Math.min(near.h - 1, y0 + 1), f = x - x0, g = y - y0, get = (p, k) => { const V = (X, Y) => p[k + Y * near.w + X]; return (V(x0, y0) * (1 - f) + V(x1, y0) * f) * (1 - g) + (V(x0, y1) * (1 - f) + V(x1, y1) * f) * g; };
+    const A = [0, 1, 2].map(c => geo.d[c * n + i]), B = [0, 1, 2].map(c => get(near.d, c * N)), la = Math.hypot(...A) || 1, lb = Math.hypot(...B) || 1, t = Math.min(1, on[i]); for (let c = 0; c < 3; c++) d[c * n + i] = A[c] / la * (1 - t) + B[c] / lb * t; }
+  return { ...geo, d };
+}
+
+/** Pezzi di pelle piccoli nella foto (persona lontana), da rileggere ingranditi per trovare i tatuaggi piccoli: [{ x, y, w, h }] in frazioni della foto. */
+export function pieces(mask, w, h, most = 4) {
+  const { at, list } = G.zones(new Uint8Array(w * h), mask, w, h), box = new Map(list.map(z => [z.id, [w, h, 0, 0]])); for (let i = 0; i < at.length; i++) { const b = box.get(at[i]); if (!b) continue; const x = i % w, y = i / w | 0; if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x >= b[2]) b[2] = x + 1; if (y >= b[3]) b[3] = y + 1; }
+  return list.filter(z => z.area > .0008 * w * h).sort((a, b) => b.area - a.area).map(z => {
+    const [l, t, r, b] = box.get(z.id), a = (r - l) * 1.35, c = (b - t) * 1.35, W = Math.max(a, c * .6) / 2, H = Math.max(c, a * .6) / 2, cx = (l + r) / 2, cy = (t + b) / 2, x0 = Math.max(0, cx - W), x1 = Math.min(w, cx + W), y0 = Math.max(0, cy - H), y1 = Math.min(h, cy + H); return { x: x0 / w, y: y0 / h, w: (x1 - x0) / w, h: (y1 - y0) / h };
+  }).filter(q => q.w * q.h < .45 && Math.min(q.w * w, q.h * h) > 8).slice(0, most);
+}
+/** Aggiunge alla mappa dell'inchiostro quello visto da vicino nel riquadro q (o: uscite della rete sul ritaglio). Ritorna la nuova mappa. */
+export function graftInk(ink, o, q) {
+  const { w, h } = ink, { d, w: a, h: b } = o.fin, n = a * b, S = new Float32Array(w * h), N = new Uint32Array(w * h), out = Uint8Array.from(ink.d);
+  const fw = Math.max(1, Math.ceil(q.w * w / a * 2)), fh = Math.max(1, Math.ceil(q.h * h / b * 2)); // se il ritaglio ha meno punti della mappa ogni punto ne copre piu' d'uno
+  for (let j = 0; j < b * fh; j++) for (let i = 0; i < a * fw; i++) { const k = (j / fh | 0) * a + (i / fw | 0), x = Math.min(w - 1, (q.x + q.w * (i + .5) / (a * fw)) * w | 0), y = Math.min(h - 1, (q.y + q.h * (j + .5) / (b * fh)) * h | 0), t = y * w + x; N[t]++; if (d[3 * n + k] >= d[k] && d[3 * n + k] >= d[n + k] && d[3 * n + k] >= d[2 * n + k]) S[t] += 1 / (1 + Math.exp(-d[4 * n + k])); }
+  for (let i = 0; i < out.length; i++) if (N[i]) out[i] = Math.max(out[i], Math.round(255 * S[i] / N[i])); return { ...ink, d: out };
+}
+
+/** Celle per centimetro stimate dalla rete, media sulla pelle scelta (where: 0/1 per cella). */
+export function netScale(o, where, w, h) {
+  const m = G.bilinear(map(o.tok.d, 0, o.tok.w, o.tok.h), o.tok.w, o.tok.h, w, h), v = []; for (let i = 0; i < w * h; i++) if (where[i]) v.push(m[i]); if (!v.length) return 0; v.sort((a, b) => a - b); return Math.exp(v[v.length >> 1]) * Math.sqrt(w * h);
+}
+
+/**
+ * Volume in celle: la rete da' l'altezza (forma generale) e le normali (curvatura locale); si cerca la superficie che rispetta
+ * le normali senza allontanarsi dall'altezza. Fra parti staccate (lab diverso) non c'e' legame.
+ */
+export function volumeOf(o, mask, lab, w, h, keep = .001, iters = 90, deep = 3) {
+  const { d, w: a, h: b } = o.geo, n = w * h, S = Math.sqrt(n), up = c => G.bilinear(map(d, c, a, b), a, b, w, h), nx = up(0), ny = up(1), nz = up(2), H0 = up(3).map(v => v * S), gx = new Float32Array(n), gy = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const l = Math.hypot(nx[i], ny[i], nz[i]) || 1, z = Math.max(.12, nz[i] / l); gx[i] = -nx[i] / l / z; gy[i] = -ny[i] / l / z; }
+  const H = Float32Array.from(H0);
+  if (deep && Math.min(w, h) > 48) { // prima a meta' risoluzione: la forma generale arriva subito, qui restano i dettagli
+    const W2 = Math.round(w / 2), h2 = Math.round(h / 2), m2 = new Uint8Array(W2 * h2), l2 = new lab.constructor(W2 * h2), at = (x, y) => Math.min(h - 1, (y + .5) * h / h2 | 0) * w + Math.min(w - 1, (x + .5) * w / W2 | 0);
+    for (let y = 0; y < h2; y++) for (let x = 0; x < W2; x++) { const i = at(x, y); m2[y * W2 + x] = mask[i]; l2[y * W2 + x] = lab[i]; }
+    const c = volumeOf(o, m2, l2, W2, h2, keep * 4, iters, deep - 1), S2 = Math.sqrt(W2 * h2), h0 = G.bilinear(map(d, 3, a, b), a, b, W2, h2), z = c.map((v, i) => m2[i] ? v - h0[i] * S2 : 0), q = G.bilinear(z, W2, h2, w, h), k = G.bilinear(Float32Array.from(m2), W2, h2, w, h), r = S / S2;
+    for (let i = 0; i < n; i++) if (mask[i] && k[i] > .05) H[i] += q[i] / k[i] * r;
+  }
+  const on = (i, j) => mask[i] && mask[j] && lab[i] === lab[j] && Math.abs(H0[i] - H0[j]) < .03 * S, L = new Uint8Array(n), D = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { if (i % w < w - 1 && on(i, i + 1)) L[i] = 1; if (i < n - w && on(i, i + w)) D[i] = 1; }
+  for (let t = 0; t < iters; t++) for (let c = 0; c < 2; c++) for (let y = 0; y < h; y++) for (let x = (y + c) & 1; x < w; x += 2) { const i = y * w + x; if (!mask[i]) continue; let s = keep * H0[i], k = keep;
+    if (x && L[i - 1]) { s += H[i - 1] + (gx[i - 1] + gx[i]) / 2; k++; } if (L[i]) { s += H[i + 1] - (gx[i + 1] + gx[i]) / 2; k++; } if (y && D[i - w]) { s += H[i - w] + (gy[i - w] + gy[i]) / 2; k++; } if (D[i]) { s += H[i + w] - (gy[i + w] + gy[i]) / 2; k++; } H[i] += 1.5 * (s / k - H[i]); }
+  return H;
+}
