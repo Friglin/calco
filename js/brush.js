@@ -13,13 +13,13 @@ function tip(b, r, col) { const n = Math.max(2, Math.ceil(r * 2) + 2), c = cpu(n
 
 export class Stroke {
   /** b: opzioni del pennello, size in pixel del foglio; col: '#rrggbb'; spots(x, y): copie per la simmetria, con angolo. */
-  constructor(doc, b, col, spots) { Object.assign(this, { doc, b, col, spots, r: Math.max(.35, b.size / 2), c: doc.buf('stroke'), left: 0, last: null, box: null }); if (b.tip === 'dots' && /^#(0|1)[0-9a-f](0|1)[0-9a-f](0|1)/i.test(col)) this.col = '#0c0c1e'; /* il controllo del tratto riconosce i puntini */ this.c.x.clearRect(0, 0, doc.w, doc.h); this.solid = b.tip === 'round' && b.hard >= 100 && b.flow >= 100; if (!this.solid && b.tip !== 'dots') this.t = b.tip === 'flat' ? null : tip(b, this.r, col); this.dot = Math.max(.6, (b.dot || .35) * doc.px / 20); }
+  constructor(doc, b, col, spots) { Object.assign(this, { doc, b, col, spots, r: Math.max(.35, b.size / 2), c: doc.buf('stroke'), left: 0, last: null, box: null }); if (b.tip === 'dots' && /^#(0|1)[0-9a-f](0|1)[0-9a-f](0|1)/i.test(col)) this.col = '#0c0c1e'; /* il controllo del tratto riconosce i puntini */ this.c.x.clearRect(0, 0, doc.w, doc.h); this.rnd = doc.rnd || Math.random; this.solid = b.tip === 'round' && b.hard >= 100 && b.flow >= 100; if (!this.solid && b.tip !== 'dots') this.t = b.tip === 'flat' ? null : tip(b, this.r, col); this.dot = Math.max(.6, (b.dot || .35) * doc.px / 20); }
   grow(x, y, r) { const b = this.fresh ||= { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 }; b.x0 = Math.min(b.x0, x - r); b.y0 = Math.min(b.y0, y - r); b.x1 = Math.max(b.x1, x + r); b.y1 = Math.max(b.y1, y + r); }
   one(x, y, k) {
     const b = this.b, c = this.c.x, r = this.r * k; for (const [X, Y, a = 0, f = 1] of this.spots(x, y)) { this.grow(X, Y, r + 3); c.globalAlpha = this.solid ? 1 : b.flow / 100 * (b.pop && this.p !== undefined ? this.p : 1); c.fillStyle = this.col;
-      if (b.tip === 'dots') { const n = Math.max(1, Math.round((b.dens || 14) * r * r / 900 + .5)); c.beginPath(); for (let i = 0; i < n; i++) { const q = Math.sqrt(Math.random()) * r, t = Math.random() * 7; const u = X + Math.cos(t) * q, v = Y + Math.sin(t) * q; c.moveTo(u + this.dot, v); c.arc(u, v, this.dot, 0, 7); } c.fill(); }
+      if (b.tip === 'dots') { const n = Math.max(1, Math.round((b.dens || 14) * r * r / 900 + .5)); c.beginPath(); for (let i = 0; i < n; i++) { const q = Math.sqrt(this.rnd()) * r, t = this.rnd() * 7; const u = X + Math.cos(t) * q, v = Y + Math.sin(t) * q; c.moveTo(u + this.dot, v); c.arc(u, v, this.dot, 0, 7); } c.fill(); }
       else if (b.tip === 'flat') { c.beginPath(); c.ellipse(X, Y, r, Math.max(.5, r * (b.thin || 20) / 100), (b.angle || 0) * Math.PI / 180 * f + a, 0, 7); c.fill(); }
-      else if (this.solid) { c.beginPath(); c.arc(X, Y, r, 0, 7); c.fill(); } else { if (b.tip === 'chalk') { c.save(); c.translate(X, Y); c.rotate(Math.random() * 7); c.drawImage(this.t, -r - 1, -r - 1, 2 * r + 2, 2 * r + 2); c.restore(); } else c.drawImage(this.t, X - r - 1, Y - r - 1, 2 * r + 2, 2 * r + 2); } }
+      else if (this.solid) { c.beginPath(); c.arc(X, Y, r, 0, 7); c.fill(); } else { if (b.tip === 'chalk') { c.save(); c.translate(X, Y); c.rotate(this.rnd() * 7); c.drawImage(this.t, -r - 1, -r - 1, 2 * r + 2, 2 * r + 2); c.restore(); } else c.drawImage(this.t, X - r - 1, Y - r - 1, 2 * r + 2, 2 * r + 2); } }
   }
   /** Porta il tratto fino a (x, y). p: pressione 0..1. Ritorna il riquadro nuovo. */
   to(x, y, p = 1) {
@@ -29,6 +29,16 @@ export class Stroke {
     this.last = { x, y, k: kp }; return this.done();
   }
   done() { const f = this.fresh; if (!f) return null; this.box = this.box ? { x0: Math.min(this.box.x0, f.x0), y0: Math.min(this.box.y0, f.y0), x1: Math.max(this.box.x1, f.x1), y1: Math.max(this.box.y1, f.y1) } : { ...f }; return f; }
+}
+/**
+ * Campione del tratto, disegnato dal pennello vero su un foglietto finto. b: opzioni (size in pixel del foglio); w, h in pixel dello schermo; px: pixel del foglio in un centimetro;
+ * k: quanto si vede grande un pixel del foglio. Le punte che non ci stanno si vedono alla misura massima: il tratto e' lo stesso, solo piu' piccolo. taper: la pressione sale e scende.
+ */
+export function sample(b, w, h, { px, k = 1, col = '#0c0c0f', taper = false, dpr = Math.min(2, globalThis.devicePixelRatio || 1), bg = '#fff' }) {
+  if (b.tip === 'chalk') dpr = 1; const q = k * dpr, W = Math.round(w * dpr), H = Math.round(h * dpr), c = document.createElement('canvas'), ink = cpu(W, H), size = Math.max(dpr, Math.min(b.size * q, H * (b.hard < 60 || b.tip === 'dots' || b.tip === 'chalk' ? .62 : .42))); c.width = W; c.height = H; let s = 7;
+  const st = new Stroke({ w: W, h: H, px: px * q, buf: () => ink, rnd: () => (s = s * 16807 % 2147483647) / 2147483647 }, { ...b, size, dens: (b.dens || 14) / (q * q), psize: taper }, col, (x, y) => [[x, y]]), m = Math.max(size / 2, 5 * dpr) + 3 * dpr, a = (H - size) / 2 - 2 * dpr, n = 60;
+  for (let i = 0; i <= n; i++) { const t = i / n; st.to(m + (W - 2 * m) * t, H / 2 - Math.sin(t * Math.PI * 2) * a * .8, taper ? Math.sin(Math.PI * t) ** .8 : 1); }
+  const x = c.getContext('2d'); x.fillStyle = bg; x.fillRect(0, 0, W, H); x.globalAlpha = (b.op ?? 100) / 100; x.drawImage(ink, 0, 0); return c;
 }
 /** Tela della selezione: opaca dove si puo' disegnare. */
 const masks = new WeakMap(); export function selCanvas(doc) { const m = doc.sel; if (!m) return null; let c = masks.get(m); if (!c) { c = cpu(doc.w, doc.h); const d = c.x.createImageData(doc.w, doc.h), u = d.data; for (let i = 0; i < m.length; i++) u[i * 4 + 3] = m[i]; c.x.putImageData(d, 0, 0); masks.set(m, c); } return c; }
