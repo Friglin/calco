@@ -448,17 +448,6 @@ export function zones(kind, mask, w, h) {
   return { at, list };
 }
 
-/** Busto tagliato: senza collo, testa, spalle o braccia attaccate si vede solo la parte bassa (addome o zona lombare). */
-export function lowTrunk(kind, mask, w, h) {
-  const { list } = zones(kind, mask, w, h), t = list.filter(z => [K.schiena, K.addome, K.petto].includes(z.k)).sort((a, b) => b.area - a.area)[0]; return !!t && ![...t.near.keys()].some(j => [K.collo, K.testa, K.spalla, K.braccio].includes(list[j - 1].k));
-}
-
-/** Il busto e' visto davanti: petto in alto, addome in basso se se ne vede abbastanza. */
-export function frontView(kind, mask, w, h) {
-  if (lowTrunk(kind, mask, w, h)) return kind.map(k => k === K.schiena ? K.addome : k);
-  let a = w, b = 0, c = h, d = 0; for (let i = 0; i < kind.length; i++) if (mask[i] && kind[i] === K.schiena) { const x = i % w, y = (i / w) | 0; a = Math.min(a, x); b = Math.max(b, x); c = Math.min(c, y); d = Math.max(d, y); }
-  const cut = d - c > (b - a) * .95 ? c + (d - c) * .5 : h; return kind.map((k, i) => k === K.schiena ? ((i / w) | 0) < cut ? K.petto : K.addome : k);
-}
 export const backView = kind => kind.map(k => k === K.petto || k === K.addome ? K.schiena : k);
 
 /** Assegna un tipo alla pelle aggiunta dopo, partendo dalle celle gia' note piu' vicine. */

@@ -4,7 +4,7 @@ const FS = `precision highp float; uniform vec2 r; uniform float t,k,b; uniform 
 float h(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*f*(f*(f*6.-15.)+10.); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
 float f(vec2 p){ return n(p)*.6+n(p*2.03+7.1)*.28+n(p*4.1+3.7)*.12; }
-void main(){ vec2 u=gl_FragCoord.xy/r, p=(gl_FragCoord.xy-.5*r)/r.y; float T=t*.035; p+=m*.05;
+void main(){ vec2 u=gl_FragCoord.xy/r, p=(gl_FragCoord.xy-.5*r)/r.y; float T=t*.026; p+=m*.03;
   vec2 q=vec2(f(p*1.3+vec2(T,-T*.7)),f(p*1.3+vec2(5.2-T*.6,1.3+T))); vec2 w=vec2(f(p*1.5+q*2.1+vec2(1.7,9.2)+T*.8),f(p*1.5+q*2.1+vec2(8.3,2.8)-T*.6));
   float v=f(p*1.2+w*2.4), d=smoothstep(.36,.8,v), low=smoothstep(1.05,-.1,u.y+(q.x-.5)*.55);
   float glow=exp(-dot(p-vec2(m.x*.5,-.42+m.y*.12),p-vec2(m.x*.5,-.42+m.y*.12))*1.7);
@@ -18,13 +18,13 @@ export function initSky(cv, level) {
   const paint = () => { size(); gl.viewport(0, 0, cv.width, cv.height); gl.uniform2f(U.r, cv.width, cv.height); gl.uniform1f(U.t, T); gl.uniform1f(U.k, k); gl.uniform1f(U.b, b); gl.uniform2f(U.m, mx, my); gl.drawArrays(gl.TRIANGLES, 0, 3); };
   function step(now) {
     raf = 0; const to = level(), full = moto() === 'full'; if (document.hidden || (!to && k < .01)) { last = 0; cv.hidden = !to; return; } cv.hidden = false; if (!full) { k = to; b = want; mx = my = 0; paint(); last = 0; return; }
-    const dt = last ? now - last : 33; if (dt < 30) { raf = requestAnimationFrame(step); return; } last = now; const e = Math.min(1, dt / 420); k += (to - k) * e; b += (want - b) * e; mx += (tx - mx) * e * .35; my += (ty - my) * e * .35; T += Math.min(dt, 100) / 1000 * (1 + b * 2.5); if (dt > 55) { if (++slow > 12 && scale > .16) { scale *= .7; slow = 0; } } else slow = Math.max(0, slow - .3); paint(); raf = requestAnimationFrame(step);
+    const dt = last ? now - last : 33; if (dt < 30) { raf = requestAnimationFrame(step); return; } last = now; const e = Math.min(1, dt / 420); k += (to - k) * e; b += (want - b) * e; mx += (tx - mx) * e * .35; my += (ty - my) * e * .35; T += Math.min(dt, 100) / 1000 * (1 + b * 1.6); if (dt > 55) { if (++slow > 12 && scale > .16) { scale *= .7; slow = 0; } } else slow = Math.max(0, slow - .3); paint(); raf = requestAnimationFrame(step);
   }
   const wake = () => { raf ||= requestAnimationFrame(step); }; addEventListener('resize', wake); document.addEventListener('visibilitychange', wake); addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { tx = e.clientX / innerWidth - .5; ty = .5 - e.clientY / innerHeight; } }, { passive: true });
   cv.addEventListener('webglcontextlost', () => { cancelAnimationFrame(raf); raf = 1; cv.hidden = true; }); wake(); return { wake, busy(v) { want = v ? 1 : 0; wake(); } };
 }
 /** Le schede seguono il mouse: si inclinano appena e prendono luce dove passa il puntatore. */
-export function tilt(root, pick, deg = 5) {
+export function tilt(root, pick, deg = 1.8) {
   let now = null; const off = () => { if (!now) return; now.classList.remove('tilt'); for (const p of ['--rx', '--ry', '--tx', '--ty']) now.style.removeProperty(p); now = null; };
-  root.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse' || moto() !== 'full') return off(); const c = e.target.closest(pick); if (c !== now) { off(); now = c; c?.classList.add('tilt'); } if (!c) return; const r = c.parentElement.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / c.offsetHeight, s = c.style; s.setProperty('--ry', (x - .5) * 2 * deg + 'deg'); s.setProperty('--rx', (.5 - y) * 2 * deg + 'deg'); s.setProperty('--tx', (.5 - x) * 10 + 'px'); s.setProperty('--ty', (.5 - y) * 10 + 'px'); s.setProperty('--mx', x * 100 + '%'); s.setProperty('--my', y * 100 + '%'); }, { passive: true }); root.addEventListener('pointerleave', off);
+  root.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse' || moto() !== 'full') return off(); const c = e.target.closest(pick); if (c !== now) { off(); now = c; c?.classList.add('tilt'); } if (!c) return; const r = c.parentElement.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / c.offsetHeight, s = c.style; s.setProperty('--ry', (x - .5) * 2 * deg + 'deg'); s.setProperty('--rx', (.5 - y) * 2 * deg + 'deg'); s.setProperty('--tx', (.5 - x) * 3 + 'px'); s.setProperty('--ty', (.5 - y) * 3 + 'px'); s.setProperty('--mx', x * 100 + '%'); s.setProperty('--my', y * 100 + '%'); }, { passive: true }); root.addEventListener('pointerleave', off);
 }

@@ -28,7 +28,7 @@ export class Surface {
 }
 
 let nid = 1; const uid = () => nid++;
-const META = ['id', 'name', 'on', 'op', 'mode', 'lock', 'clip', 'ink', 'guide', 'x', 'y', 'adj', 'text', 'shape', 'm', 'src'];
+const META = ['id', 'name', 'on', 'op', 'mode', 'lock', 'clip', 'ink', 'guide', 'x', 'y', 'adj', 'text', 'shape', 'm', 'src', 'ground'];
 export const FULL = d => ({ x0: 0, y0: 0, x1: d.w, y1: d.h });
 export const join = (a, b) => !a ? b : !b ? a : { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) };
 
@@ -39,8 +39,11 @@ export class Doc {
   get cur() { return this.layers[this.act] || null; }
   /* ---------- livelli ---------- */
   make(o = {}) { return { id: uid(), name: 'Livello', on: true, op: 1, mode: 'source-over', lock: '', clip: false, ink: true, guide: false, x: 0, y: 0, adj: null, text: null, shape: null, m: null, src: null, s: null, mk: null, ...o }; }
-  /** Nuovo livello sopra quello attivo. src: immagine; m: come sta sul foglio. */
-  add(o = {}, src = null) { const l = this.make(o); if (src && !l.m) l.m = [1, 0, 0, 1, 0, 0]; if (src) { l.src = src; this.render(l); } else if (!l.adj && !l.text && !l.shape) l.s = new Surface(this.w, this.h); this.layers.splice(this.act + 1, 0, l); this.act = this.layers.indexOf(l); this.onMask = false; this.soak(); return l; }
+  /** Il foglio e' bianco: per la carta, o per la carta sbloccata e diventata livello. Quel bianco non e' disegno. */
+  get white() { return this.paper || this.layers.some(l => l.ground && l.on); }
+  peel() { const l = this.make({ name: 'Livello 0', ground: true, ink: false }); l.s = new Surface(this.w, this.h); l.s.x.fillStyle = '#fff'; l.s.x.fillRect(0, 0, this.w, this.h); this.layers.unshift(l); this.paper = false; this.act = 0; this.onMask = false; this.soak(); return l; }
+  /** Nuovo livello sopra quello attivo, o in cima se non ce n'e' uno scelto; at: posto preciso. src: immagine; m: come sta sul foglio. */
+  add(o = {}, src = null, at = this.act < 0 ? this.layers.length : this.act + 1) { const l = this.make(o); if (src && !l.m) l.m = [1, 0, 0, 1, 0, 0]; if (src) { l.src = src; this.render(l); } else if (!l.adj && !l.text && !l.shape) l.s = new Surface(this.w, this.h); this.layers.splice(at, 0, l); this.act = this.layers.indexOf(l); this.onMask = false; this.soak(); return l; }
   /** Ridisegna un livello che conserva la sua origine (immagine, testo, forma) nella posizione attuale: cosi' si trasforma tante volte senza rovinarsi. */
   render(l) {
     if (!l.src || !l.m) return; const w = l.src.width, h = l.src.height, q = [[0, 0], [w, 0], [w, h], [0, h]].map(p => B.apply(l.m, ...p)), x0 = Math.floor(Math.min(...q.map(p => p[0]))) - 1, y0 = Math.floor(Math.min(...q.map(p => p[1]))) - 1, x1 = Math.ceil(Math.max(...q.map(p => p[0]))) + 1, y1 = Math.ceil(Math.max(...q.map(p => p[1]))) + 1, W = Math.min(6000, Math.max(1, x1 - x0)), H = Math.min(6000, Math.max(1, y1 - y0));
@@ -94,8 +97,8 @@ export class Doc {
   /** Aggiorna comp dove serve; ritorna il riquadro cambiato. */
   refresh() { const b = this.wet; this.wet = null; if (!b || b.x1 <= b.x0 || b.y1 <= b.y0) return null; this.paint(this.comp.x, b); return b; }
   /** Tutto il disegno su una tela nuova. white: sulla carta; altrimenti il bianco della carta diventa trasparente. */
-  flat({ white = false, only = null } = {}) { const c = cpu(this.w, this.h), b = FULL(this); if (white) { this.paint(c.x, b, { paper: true, guides: false, only }); return c; } this.paint(c.x, b, { paper: this.paper, guides: false, only }); if (this.paper) { const im = c.x.getImageData(0, 0, this.w, this.h); P.unwhite(im.data); c.x.putImageData(im, 0, 0); } return c; }
-  get empty() { return !this.layers.some(l => !l.guide && !l.adj && l.s && l.s.box()); }
+  flat({ white = false, only = null } = {}) { const c = cpu(this.w, this.h), b = FULL(this); if (white) { this.paint(c.x, b, { paper: true, guides: false, only }); return c; } this.paint(c.x, b, { paper: this.paper, guides: false, only }); if (this.white) { const im = c.x.getImageData(0, 0, this.w, this.h); P.unwhite(im.data); c.x.putImageData(im, 0, 0); } return c; }
+  get empty() { return !this.layers.some(l => !l.guide && !l.adj && !l.ground && l.s && l.s.box()); }
 
   /* ---------- foglio ---------- */
   /** Cambia foglio: ritaglia o allarga. Con cut i pixel fuori si buttano. */
@@ -108,12 +111,12 @@ export class Doc {
   async pack() {
     const L = this.layers.map(l => ({ ...l, t: l.s?.tiles, c: l.s && !l.src ? l.s.cv : null, q: l.mk && { ...l.mk, t: l.mk.s.tiles, c: l.mk.s.cv } })), out = { v: 2, w: this.w, h: this.h, px: this.px, sized: this.sized, paper: this.paper, name: this.name, act: this.act, path: this.path, guides: this.guides, layers: [] };
     const jobs = L.map(l => [l.c ? png(l.c, l.s.dirty ? null : l.t) : null, l.src && !l.text && !l.shape ? png(l.src, l.src) : null, l.q ? png(l.q.c, l.q.s.dirty ? null : l.q.t) : null]); // le tele si copiano subito, prima di ogni attesa
-    for (const [i, l] of L.entries()) { const [blob, src, mask] = await Promise.all(jobs[i]); out.layers.push({ name: l.name, on: l.on, op: l.op, mode: l.mode, lock: l.lock, clip: l.clip, ink: l.ink, guide: l.guide, x: l.x, y: l.y, adj: l.adj, text: l.text, shape: l.shape, m: l.m, ...(blob ? { blob } : {}), ...(src ? { src } : {}), ...(mask ? { mask, mx: l.q.x, my: l.q.y, mon: l.q.on, mout: l.q.out } : {}) }); } return out;
+    for (const [i, l] of L.entries()) { const [blob, src, mask] = await Promise.all(jobs[i]); out.layers.push({ name: l.name, on: l.on, op: l.op, mode: l.mode, lock: l.lock, clip: l.clip, ink: l.ink, guide: l.guide, ...(l.ground ? { ground: true } : {}), x: l.x, y: l.y, adj: l.adj, text: l.text, shape: l.shape, m: l.m, ...(blob ? { blob } : {}), ...(src ? { src } : {}), ...(mask ? { mask, mx: l.q.x, my: l.q.y, mon: l.q.on, mout: l.q.out } : {}) }); } return out;
   }
   /** Riapre un documento salvato, anche quelli del foglio di prima. redraw(l): ricrea l'origine di testi e forme. */
   static async open(d, redraw) {
     if (d.v !== 2) return Doc.old(d); const o = new Doc(d.w, d.h, d); o.path = d.path || []; o.guides = d.guides || { x: [], y: [] };
-    for (const q of d.layers) { const l = o.make({ name: q.name, on: q.on, op: q.op, mode: OKMODE.has(q.mode) ? q.mode : 'source-over', lock: q.lock || '', clip: !!q.clip, ink: q.ink !== false, guide: !!q.guide, x: q.x, y: q.y, adj: q.adj && P.ADJ[q.adj.k] ? q.adj : null, text: q.text || null, shape: q.shape || null, m: q.m || null }); if (q.src) { l.src = await load(q.src); o.render(l); } else if ((l.text || l.shape) && redraw) { redraw(l); o.render(l); } else if (q.blob) { const c = await load(q.blob); l.s = new Surface(c.width, c.height, c); } else if (!l.adj) l.s = new Surface(o.w, o.h); if (q.mask) { const c = await load(q.mask); l.mk = { s: new Surface(c.width, c.height, c), x: q.mx || 0, y: q.my || 0, on: q.mon !== false, out: !!q.mout }; } o.layers.push(l); }
+    for (const q of d.layers) { const l = o.make({ name: q.name, on: q.on, op: q.op, mode: OKMODE.has(q.mode) ? q.mode : 'source-over', lock: q.lock || '', clip: !!q.clip, ink: q.ink !== false, guide: !!q.guide, ground: !!q.ground, x: q.x, y: q.y, adj: q.adj && P.ADJ[q.adj.k] ? q.adj : null, text: q.text || null, shape: q.shape || null, m: q.m || null }); if (q.src) { l.src = await load(q.src); o.render(l); } else if ((l.text || l.shape) && redraw) { redraw(l); o.render(l); } else if (q.blob) { const c = await load(q.blob); l.s = new Surface(c.width, c.height, c); } else if (!l.adj) l.s = new Surface(o.w, o.h); if (q.mask) { const c = await load(q.mask); l.mk = { s: new Surface(c.width, c.height, c), x: q.mx || 0, y: q.my || 0, on: q.mon !== false, out: !!q.mout }; } o.layers.push(l); }
     o.act = Math.min(Number.isInteger(d.act) ? d.act : 0, o.layers.length - 1); return o;
   }
   static async old(d) { const A = 1600, o = new Doc(A, A, { px: d.px || 80, sized: !!d.sized, name: d.name || '' }); for (const l of d.layers || []) { let c = await load(l.blob); const f = l.fx; if (f && (f.mode !== 'orig' || f.thick)) { const im = c.x.getImageData(0, 0, c.width, c.height); stencil(im.data, c.width, c.height, f); c.x.putImageData(im, 0, 0); } const C = Math.cos(l.r || 0) * l.s, S = Math.sin(l.r || 0) * l.s, k = l.flip ? -1 : 1; o.add({ name: l.name || 'Livello', on: l.on !== false, op: l.op ?? 1, guide: !!l.guide, m: B.mul([C * k, S * k, -S, C, l.x, l.y], [1, 0, 0, 1, -c.width / 2, -c.height / 2]) }, c); } o.act = Math.min(d.sel ?? 0, o.layers.length - 1); return o; }
