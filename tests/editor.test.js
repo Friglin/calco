@@ -19,3 +19,4 @@ test('un disegno con lo sfondo trasparente non diventa un rettangolo nero', () =
   const d = new Uint8ClampedArray([0, 0, 0, 0, 20, 20, 20, 255, 0, 0, 0, 128, 255, 255, 255, 255]); P.unwhite(d);
   assert.equal(d[3], 0); assert.ok(d[7] > 245); assert.ok(d[11] > 110 && d[11] < 145); assert.equal(d[15], 0);
 });
+test('zoom a scatti come i preset, senza uscire dai limiti', async () => { globalThis.matchMedia ||= () => ({ matches: false, addEventListener() {} }); const { STEPS, nextStep } = await import('../js/editor.js'); assert.equal(nextStep(1, 1), STEPS[STEPS.indexOf(1) + 1]); assert.equal(nextStep(1, -1), STEPS[STEPS.indexOf(1) - 1]); assert.ok(nextStep(.86, 1) === 1 && nextStep(.86, -1) < .86); assert.equal(nextStep(STEPS.at(-1), 1), STEPS.at(-1)); assert.equal(nextStep(STEPS[0], -1), STEPS[0]); });

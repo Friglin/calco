@@ -4,6 +4,7 @@ import { initMenu } from './menu.js';
 import { initInstall } from './install.js';
 const $ = id => document.getElementById(id), el = (t, o = {}, ...c) => { const e = Object.assign(document.createElement(t), o); e.append(...c); return e; };
 const STATES = ['Da iniziare', 'In lavorazione', 'Da approvare', 'Approvato', 'Completato'];
+const HELLO = ['Chi si tatua oggi?', 'Cosa tatuiamo oggi?', 'Su quale pelle lavoriamo?', 'Che idea proviamo oggi?', 'A chi tocca oggi?', 'Da quale foto partiamo?', 'Pronti per il prossimo tatuaggio?', 'Cosa mettiamo sulla pelle oggi?'];
 const ls = { get: k => { try { return localStorage.getItem('pt-' + k); } catch { return null; } }, set: (k, v) => { try { v === null ? localStorage.removeItem('pt-' + k) : localStorage.setItem('pt-' + k, v); } catch { /* facoltativo */ } } };
 const who = p => `${p.client.first} ${p.client.last}`.trim(), title = p => p.title || (p.trial ? trialName(p) : 'Senza titolo'), name = p => who(p) || title(p), day = t => new Date(t).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' }), plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 /** "Prova di oggi", "Prova di ieri", "Prova del 27 dicembre". */
@@ -63,6 +64,8 @@ export async function initProjects(app) {
     if (cur && !await leave()) return; if (cur || app.ph) { cur = null; ls.set('open', null); app.reset(); } opening++; atHome = true; app.view(v); status(lasting ? '' : 'Questo browser non conserva i progetti', !lasting); head(); await refresh();
   }
   const home = () => away2('home'), welcome = () => away2('start');
+  /** La frase della Home cambia a ogni avvio, mai due volte la stessa di fila; passando fra le sezioni resta quella. */
+  { const l = HELLO.filter(t => t !== ls.get('ciao')), t = l[Math.floor(Math.random() * l.length)]; ls.set('ciao', t); $('hello').textContent = t; }
   /** Ultimi lavori, da riprendere con un clic. */
   let sUrls = []; function recent() {
     sUrls.forEach(u => URL.revokeObjectURL(u)); sUrls = []; const l = [...list].sort((a, b) => b.updated - a.updated).slice(0, 4); $('go-more').hidden = !l.length; $('go-try').hidden = !!l.length;
@@ -169,7 +172,7 @@ export async function initProjects(app) {
   const EXP = 'Esporta', PRJ = 'Progetto';
   initMenu($('menus'), () => { const o = !app.ph; return [
     [EXP, [{ t: 'Foto', i: 'photo', k: 'Ctrl+E', f: app.exportPhoto, off: o }, { t: 'Prima e dopo', i: 'split', f: app.exportPair, off: o || !S.layers.length }, S.v3 && { t: 'Immagine della vista 3D', i: 'cube', f: app.export3 }, { t: 'Video che gira', i: 'turn', f: app.video, off: o }, { t: 'File del progetto', i: 'folder', f: exportOne, off: !cur }]],
-    [PRJ, [{ t: 'Versioni', i: 'ver', f: () => app.panelOpen('vers'), off: o }, real() && { t: 'Scheda del progetto', i: 'pencil', f: () => sheet(cur.id) }, { t: 'Duplica', i: 'dup', f: copy, off: !cur }, { t: 'Cambia foto', i: 'photo', f: click('photo-file') }, { t: cur?.trial ? 'Elimina questa prova' : 'Elimina progetto', i: 'del', bad: true, f: () => drop(cur.id), off: !cur }]],
+    [PRJ, [{ t: 'Versioni', i: 'ver', f: () => app.panelOpen('vers'), off: o }, real() && { t: 'Scheda del progetto', i: 'pencil', f: () => sheet(cur.id) }, { t: 'Duplica', i: 'dup', f: copy, off: !cur }, { t: 'Cambia foto', i: 'photo', f: click('photo-file') }, { t: 'Scansiona pelle e zone', i: 'eye', f: () => app.rescan('all'), off: o }, { t: cur?.trial ? 'Elimina questa prova' : 'Elimina progetto', i: 'del', bad: true, f: () => drop(cur.id), off: !cur }]],
   ]; });
   addEventListener('keydown', e => {
     if (document.querySelector('dialog[open]')) return; const k = e.key.toLowerCase(); if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyN') { e.preventDefault(); return newOne(); } if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;

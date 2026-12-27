@@ -5,12 +5,13 @@ import { canvas } from './designs.js';
 import { calm, leave } from './motion.js';
 const el = (t, o = {}, ...c) => { const e = Object.assign(document.createElement(t), o); e.append(...c); return e; }, $ = id => document.getElementById(id), ic = n => { const b = el('span'); b.innerHTML = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${DRAW[n] || `<use href="#i-${n}"/>`}</svg>`; return b.firstChild; };
 const DRAW = { clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7.500V12l3 2"/>', all: '<rect x="4.500" y="4.500" width="6" height="6" rx="1.500"/><rect x="13.500" y="4.500" width="6" height="6" rx="1.500"/><rect x="4.500" y="13.500" width="6" height="6" rx="1.500"/><rect x="13.500" y="13.500" width="6" height="6" rx="1.500"/>', who: '<circle cx="12" cy="8.500" r="3.500"/><path d="M5 19.500c.6-3.600 3.300-5.500 7-5.500s6.400 1.900 7 5.500"/>', star: '<path d="m12 4.500 2.300 4.800 5.200.7-3.800 3.600.9 5.200-4.600-2.500-4.600 2.500.9-5.200L4.500 10l5.200-.7z"/>', layer: '<path d="m12 4.500 8 4-8 4-8-4zM4 12.500l8 4 8-4"/>', more: '<circle cx="6" cy="12" r="1.200"/><circle cx="12" cy="12" r="1.200"/><circle cx="18" cy="12" r="1.200"/>', plus: '<path d="M12 6v12M6 12h12"/>' };
-export const ORIGIN = { ai: ['Creati con l\'AI', 'spark'], hand: ['Disegnati a mano', 'pencil'], file: ['Importati', 'photo'] };
+export const ORIGIN = { ai: ['Creati con l\'AI', 'spark'], edit: ['Ritoccati', 'brush'], hand: ['Fatti da zero', 'pencil'], file: ['Importati', 'photo'] };
+const ABOUT = { ai: 'Così come sono usciti dalla chat.', edit: 'Disegni dell\'AI o immagini importate che hai modificato nell\'editor.', hand: 'Disegnati da te su un foglio vuoto dell\'editor.', file: 'Immagini caricate da te, senza modifiche.', demo: 'Disegni di prova, già pronti.', recent: 'Gli ultimi che hai salvato.' };
 
 /* ---------- parti senza interfaccia, provate in tests/library.test.js ---------- */
-/** Da dove viene uno stencil. Quelli salvati prima non lo dicono: un documento con il solo livello "Disegno" arriva dalla chat. */
-export const originOf = s => ORIGIN[s.src] ? s.src : s.doc?.layers?.length === 1 && s.doc.layers[0].name === 'Disegno' ? 'ai' : 'hand';
-/** Gli stencil di una raccolta, dal piu' recente. view: all, recent, ai, hand, file, dir:<id>. dirs: cartelle esistenti. */
+/** Da dove viene uno stencil. Quelli salvati prima non lo dicono sempre: il livello "Disegno" arriva dalla chat, e se non e' solo il disegno e' stato ritoccato. */
+export const originOf = s => { const L = s.doc?.layers || [], more = L.length > 1; if (ORIGIN[s.src]) return more && (s.src === 'ai' || s.src === 'file') ? 'edit' : s.src; return L.some(l => l.name === 'Disegno') ? more ? 'edit' : 'ai' : 'hand'; };
+/** Gli stencil di una raccolta, dal piu' recente. view: all, recent, ai, edit, hand, file, dir:<id>. dirs: cartelle esistenti. */
 export function inView(list, view, dirs = []) {
   const l = [...list].sort((a, b) => b.at - a.at); if (view === 'recent') return l.slice(0, 24); if (ORIGIN[view]) return l.filter(s => originOf(s) === view);
   if (view?.startsWith('dir:')) return dirs.some(d => 'dir:' + d.id === view) ? l.filter(s => 'dir:' + s.dir === view) : []; return view === 'all' ? l : [];
@@ -29,7 +30,7 @@ export function initLibrary(app, sheet, demo) {
   const saved = s => ({ key: `s:${s.id}:${s.at}`, name: s.name, canvas: s.canvas, px: s.px || null, s, blob: async () => s.blob }), sample = d => ({ key: 'demo:' + d.i, name: d.name, canvas: d.canvas, px: null, sample: d.i, blob: () => toBlob(d.canvas) });
   /** Le raccolte da scegliere, con quanti disegni hanno. */
   async function views() {
-    const [l, D, P] = await Promise.all([sheet.saved(), dir(), DB.all().catch(() => [])]), n = v => inView(l, v, D).length; return { base: [{ id: 'recent', name: 'Recenti', icon: 'clock', n: n('recent') }, ...Object.entries(ORIGIN).map(([id, [name, icon]]) => ({ id, name, icon, n: n(id) })), { id: 'demo', name: 'Esempi', icon: 'star', n: demo.length }], dirs: D.map(d => ({ id: 'dir:' + d.id, name: d.name, icon: 'folder', n: n('dir:' + d.id) })), who: clientsOf(P, app.who().client).map(c => ({ id: c.id, name: c.name, icon: 'who', n: c.arts.length })), all: l.length };
+    const [l, D, P] = await Promise.all([sheet.saved(), dir(), DB.all().catch(() => [])]), n = v => inView(l, v, D).length; return { base: [{ id: 'recent', name: 'Recenti', icon: 'clock', n: n('recent') }, ...Object.entries(ORIGIN).map(([id, [name, icon]]) => ({ id, name, icon, n: n(id) })).filter(v => v.n || v.id !== 'hand'), { id: 'demo', name: 'Esempi', icon: 'star', n: demo.length }], dirs: D.map(d => ({ id: 'dir:' + d.id, name: d.name, icon: 'folder', n: n('dir:' + d.id) })), who: clientsOf(P, app.who().client).map(c => ({ id: c.id, name: c.name, icon: 'who', n: c.arts.length })), all: l.length };
   }
   async function items(v) {
     if (v === 'demo') return demo.map(sample); if (v?.startsWith('who:')) { const c = clientsOf(await DB.all().catch(() => [])).find(q => q.id === v), out = []; for (const a of c?.arts || []) { let q = small.get(a.key); if (!q) { const b = await DB.blob(a.key).catch(() => null); if (!b) continue; try { small.set(a.key, q = { key: a.key, name: a.name, canvas: thumb(await pic(b)), px: null, cut: a.cut, blob: () => DB.blob(a.key) }); } catch { continue; } } out.push(q); } return out; }
@@ -49,7 +50,7 @@ export function initLibrary(app, sheet, demo) {
   }
   const mark = () => { for (const b of nav.querySelectorAll('[data-v]')) b.toggleAttribute('data-on', b.dataset.v === view); const b = nav.querySelector('[data-on]'); if (b) b.setAttribute('aria-current', 'true'); for (const x of nav.querySelectorAll('[aria-current]')) if (x !== b) x.removeAttribute('aria-current'); };
   async function paint(move) {
-    const me = ++turn, f = flat(q.value), l = (await items(view)).filter(i => !f || flat(i.name).includes(f)); if (me !== turn) return; if (move && !calm.matches && box.firstChild) { await box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 90, fill: 'forwards' }).finished.catch(() => {}); if (me !== turn) return; } box.getAnimations().forEach(a => a.cancel()); box.scrollTop = 0;
+    $('shelf-d').textContent = ABOUT[view] || ''; const me = ++turn, f = flat(q.value), l = (await items(view)).filter(i => !f || flat(i.name).includes(f)); if (me !== turn) return; if (move && !calm.matches && box.firstChild) { await box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 90, fill: 'forwards' }).finished.catch(() => {}); if (me !== turn) return; } box.getAnimations().forEach(a => a.cancel()); box.scrollTop = 0;
     box.replaceChildren(l.length ? el('div', { className: 'tiles' }, ...l.map((it, i) => tile(it, move ? i : -1))) : el('p', { className: 'note none', textContent: f ? 'Nessuno stencil con questo nome.' : view.startsWith('dir:') ? 'Cartella vuota. Trascina qui uno stencil, oppure usa "Sposta in una cartella" dal suo menu.' : view === 'file' ? 'Le immagini che carichi nella Prova arrivano qui da sole.' : 'Qui non c\'è ancora niente.' }));
   }
   function tile(it, i) {
