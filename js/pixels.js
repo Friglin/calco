@@ -9,6 +9,7 @@ export function onWhite(d) { for (let i = 0; i < d.length; i += 4) { const a = d
 /** Toglie la carta bianca, sul posto: rimesso sul bianco e' identico a prima. I quasi neri restano pieni. */
 export function unwhite(d) {
   for (let i = 0; i < d.length; i += 4) {
+    const t = d[i + 3]; if (t < 255) { if (!t) { d[i] = d[i + 1] = d[i + 2] = 0; continue; } for (let c = 0; c < 3; c++) d[i + c] = 255 + (d[i + c] - 255) * t / 255; } // il trasparente e' carta, non inchiostro nero
     const m = Math.min(d[i], d[i + 1], d[i + 2]); let a = Math.min(1, (1 - m / 255) / .94); if (a < .02) { d[i] = d[i + 1] = d[i + 2] = d[i + 3] = 0; continue; }
     a = Math.max(1, Math.round(a * 255)) / 255; for (let c = 0; c < 3; c++) d[i + c] = Math.round(clamp((d[i + c] - 255 * (1 - a)) / a)); d[i + 3] = a * 255;
   } return d;

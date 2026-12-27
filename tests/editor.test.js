@@ -14,3 +14,8 @@ test('lazo magnetico: segue il bordo invece della linea retta', () => { const w 
 test('togli macchie: via la macchiolina, resta il disegno', () => { const d = px((x, y) => (x > 5 && x < 8 && y > 5 && y < 8) || (y > 20 && y < 24) ? [0, 0, 0, 255] : [255, 255, 255, 255]); P.FILTERS.specks.run(d, W, H, { n: 5 }); assert.equal(d[(6 * W + 6) * 4], 255); assert.equal(d[(22 * W + 6) * 4], 0); });
 test('ancoraggio aggiunto senza cambiare la curva', () => { const s = { closed: false, p: [{ x: 0, y: 0, i: null, o: [10, 40] }, { x: 60, y: 0, i: [50, 40], o: null }] }, a = B.cubic(B.seg(...s.p), .3), n = B.insert(s, 0, .3); assert.ok(Math.hypot(n.p[1].x - a[0], n.p[1].y - a[1]) < 1e-9); const q = B.cubic(B.seg(n.p[1], n.p[2]), .5), b = B.cubic(B.seg(...s.p), .65); assert.ok(Math.hypot(q[0] - b[0], q[1] - b[1]) < 1e-6); });
 test('prospettiva: gli angoli vanno al loro posto', () => { const q = [[0, 0], [100, 10], [90, 80], [5, 70]], f = B.project(q); [[0, 0], [1, 0], [1, 1], [0, 1]].forEach(([u, v], i) => { const p = f(u, v); assert.ok(Math.hypot(p[0] - q[i][0], p[1] - q[i][1]) < 1e-6); }); assert.ok(B.convex(q)); assert.ok(!B.convex([[0, 0], [100, 0], [20, 20], [0, 100]]) ); const m = [2, .5, -.3, 1.5, 7, 9], I = B.mul(m, B.inverse(m)); assert.ok(Math.abs(I[0] - 1) + Math.abs(I[4]) < 1e-9); });
+
+test('un disegno con lo sfondo trasparente non diventa un rettangolo nero', () => {
+  const d = new Uint8ClampedArray([0, 0, 0, 0, 20, 20, 20, 255, 0, 0, 0, 128, 255, 255, 255, 255]); P.unwhite(d);
+  assert.equal(d[3], 0); assert.ok(d[7] > 245); assert.ok(d[11] > 110 && d[11] < 145); assert.equal(d[15], 0);
+});

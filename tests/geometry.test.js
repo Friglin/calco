@@ -9,6 +9,11 @@ const strip = ang => { // fascia di raggio R inclinata di ang
   return m;
 };
 
+test('la pelle tolta a mano fra braccio e fianco resta tolta, i puntini della bacchetta no', async () => {
+  const { tidyMask } = await import('../js/geometry.js'), w = 300, h = 300, m = new Uint8Array(w * h).fill(1); for (let y = 100; y < 160; y++) for (let x = 140; x < 144; x++) m[y * w + x] = 0; m[50 * w + 50] = 0; m[51 * w + 50] = 0;
+  for (let y = 200; y < 260; y++) for (let x = 0; x < w; x++) m[y * w + x] = 0; m[230 * w + 100] = 1; const o = tidyMask(m, w, h);
+  assert.equal(o[130 * w + 142], 0); assert.equal(o[50 * w + 50], 1); assert.equal(o[230 * w + 100], 0); assert.equal(o[230 * w + 200], 0); assert.equal(o[20 * w + 20], 1); });
+
 test('una fascia diventa un cilindro del raggio giusto', () => {
   const h = inflate(strip(0), W, H);
   for (const dx of [0, 30, 60, 70]) {
