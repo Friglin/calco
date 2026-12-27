@@ -1,0 +1,36 @@
+// Movimento e aspetto: quanto si anima l'interfaccia, vetro dei pannelli, testo grande. Ogni animazione spiega un passaggio e si puo' spegnere.
+const page = typeof document !== 'undefined', none = { matches: false, addEventListener() {} }; // nelle prove automatiche non c'e' una pagina
+const KEY = 'pt-aspetto', root = page ? document.documentElement : null, sys = page ? matchMedia('(prefers-reduced-motion: reduce)') : none, clear = page ? matchMedia('(prefers-reduced-transparency: reduce)') : none;
+export const look = { moto: '', foglio: true, vetro: true, grande: false };
+try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); if (['full', 'less', 'off'].includes(s.moto)) look.moto = s.moto; for (const k of ['foglio', 'vetro', 'grande']) if (typeof s[k] === 'boolean') look[k] = s[k]; } catch { /* facoltativo */ }
+/** Senza una scelta dell'utente vale quella del dispositivo. */
+export const moto = () => look.moto || (sys.matches ? 'less' : 'full');
+export const calm = { get matches() { return moto() !== 'full'; } };
+export function apply() { if (!page) return; root.dataset.motion = moto(); root.classList.toggle('solid', !look.vetro || clear.matches); root.classList.toggle('big', look.grande); }
+export function set(k, v) { look[k] = v; try { localStorage.setItem(KEY, JSON.stringify(look)); } catch { /* facoltativo */ } apply(); }
+sys.addEventListener('change', apply); clear.addEventListener('change', apply); apply();
+
+export const SPRING = 'linear(0,.12 5%,.36 12%,.62 21%,.80 31%,.905 42%,.96 54%,.985 67%,.997 82%,1)', OUT = 'cubic-bezier(.23,1,.32,1)';
+/** La scelta attiva di un gruppo scivola al nuovo posto invece di saltare. */
+export function thumbs() {
+  const put = s => { const b = s.querySelector('[aria-pressed=true]:not([hidden])'); if (!b || !b.offsetWidth) return s.classList.remove('slid'); const first = !s.classList.contains('slid'); s.style.setProperty('--x', b.offsetLeft + 'px'); s.style.setProperty('--w', b.offsetWidth + 'px'); s.style.setProperty('--y', b.offsetTop + 'px'); s.style.setProperty('--ht', b.offsetHeight + 'px'); if (first) { s.classList.add('still', 'slid'); requestAnimationFrame(() => requestAnimationFrame(() => s.classList.remove('still'))); } };
+  const ro = new ResizeObserver(l => l.forEach(e => put(e.target))), mo = new MutationObserver(l => new Set(l.map(m => m.target.closest?.('.seg')).filter(Boolean)).forEach(put));
+  const watch = s => { if (s.dataset.th) return; s.dataset.th = 1; ro.observe(s); mo.observe(s, { attributes: true, attributeFilter: ['aria-pressed', 'hidden'], subtree: true, childList: true }); put(s); };
+  document.querySelectorAll('.seg').forEach(watch); return watch;
+}
+/** Una scheda diventa la foto a tutto schermo, o torna scheda. from e to: riquadri; il velo resta finche' done non e' pronto. */
+export async function fly(src, from, to, { r0 = 24, r1 = 0, done = null } = {}) {
+  if (calm.matches || !src || !from?.width || !to?.width) return done && await done;
+  const i = new Image(); i.src = src; i.className = 'fly'; i.alt = ''; try { await i.decode(); } catch { return done && await done; } const box = r => ({ left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+  Object.assign(i.style, box(from), { borderRadius: r0 + 'px' }); document.body.append(i);
+  const a = i.animate([{ ...box(from), borderRadius: r0 + 'px' }, { ...box(to), borderRadius: r1 + 'px' }], { duration: 560, easing: SPRING, fill: 'forwards' });
+  try { await Promise.all([a.finished, done]); await i.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease-out', fill: 'forwards' }).finished; } finally { i.remove(); }
+}
+/** Il foglio da stencil si posa sulla pelle e si stacca. box: centro, misure e rotazione sullo schermo. */
+export function sheet(host, art, box) {
+  if (calm.matches || !look.foglio) return 0; const d = document.createElement('div'), p = document.createElement('div'), s = document.createElement('div'), c = document.createElement('canvas'), k = Math.min(1, 700 / Math.max(art.width, art.height)); d.className = 'paper'; c.width = Math.max(1, art.width * k); c.height = Math.max(1, art.height * k); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(art, 0, 0, c.width, c.height); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#e9e3ff'; x.fillRect(0, 0, c.width, c.height);
+  d.style.cssText = `left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px;margin:${-box.h / 2}px 0 0 ${-box.w / 2}px;rotate:${box.rot}rad;scale:${box.flip ? -1 : 1} 1`; s.append(c); p.append(s); d.append(p); host.append(d); setTimeout(() => d.remove(), 1100); return 620; // ms: quando sotto il foglio compare lo stencil
+}
+/** La parte bianca dei cursori arriva fino al valore. */
+export const fill = root => { for (const e of root.querySelectorAll('input[type=range]')) e.style.setProperty('--p', (e.value - e.min) / (e.max - e.min) * 100 + '%'); };
+if (page) document.addEventListener('input', e => { if (e.target.type === 'range') e.target.style.setProperty('--p', (e.target.value - e.target.min) / (e.target.max - e.target.min) * 100 + '%'); }, true);

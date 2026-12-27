@@ -3,7 +3,7 @@ const W = 1240, H = 1754, M = 84, INK = '#181a24', SOFT = '#626878', LINE = '#df
 const n1 = v => v.toLocaleString('it-IT', { maximumFractionDigits: v < 10 ? 1 : 0 }), pc = v => Math.round(v * 100) + '%';
 function page(d, i, of) {
   const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.textBaseline = 'alphabetic';
-  text(x, d.studio || 'Prova tatuaggio', M, 92, 26, 600); text(x, d.date, W - M, 92, 20, 400, SOFT, 'right'); text(x, `Pagina ${i} di ${of}`, W - M, H - 56, 18, 400, SOFT, 'right'); return [c, x];
+  text(x, d.studio || 'Calco', M, 92, 26, 600); text(x, d.date, W - M, 92, 20, 400, SOFT, 'right'); text(x, `Pagina ${i} di ${of}`, W - M, H - 56, 18, 400, SOFT, 'right'); return [c, x];
 }
 function text(x, t, X, Y, s, w = 400, col = INK, al = 'left', max) { x.font = font(s, w); x.fillStyle = col; x.textAlign = al; if (max) while (t.length > 3 && x.measureText(t).width > max) t = t.slice(0, -2).trimEnd() + '…'; x.fillText(t, X, Y); x.textAlign = 'left'; }
 function para(x, t, X, Y, s, w, max, col = INK, lh = 1.45) { x.font = font(s, w); let line = ''; for (const q of t.split(' ')) { if (line && x.measureText(line + ' ' + q).width > max) { text(x, line, X, Y, s, w, col); line = q; Y += s * lh; } else line = line ? line + ' ' + q : q; } text(x, line, X, Y, s, w, col); return Y + s * lh; }
