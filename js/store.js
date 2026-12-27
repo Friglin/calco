@@ -19,10 +19,15 @@ export function write(p, blobs = {}) {
   if (mem) { mem.projects.set(p.id, structuredClone(p)); for (const [k, v] of Object.entries(blobs)) v === null ? mem.blobs.delete(k) : mem.blobs.set(k, v); return Promise.resolve(); }
   return new Promise((ok, no) => { const t = db.transaction(['projects', 'blobs'], 'readwrite'); t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error || new Error('scrittura annullata')); t.objectStore('projects').put(p); const b = t.objectStore('blobs'); for (const [k, v] of Object.entries(blobs)) v === null ? b.delete(k) : b.put(v, k); });
 }
-/** Contenuti fuori dai progetti: "stencil/<id>" stencil salvati, "studio/draft" bozza dello studio. null cancella. */
+/** Contenuti fuori dai progetti: "stencil/<id>" stencil salvati, "studio/draft" foglio a mano, "chat/<id>" chat intere, "chats/<id>" voci della cronologia. null cancella. */
 export function put(key, v) {
   if (mem) { v === null ? mem.blobs.delete(key) : mem.blobs.set(key, v); return Promise.resolve(); }
   return new Promise((ok, no) => { const t = db.transaction('blobs', 'readwrite'); t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error || new Error('scrittura annullata')); const b = t.objectStore('blobs'); v === null ? b.delete(key) : b.put(v, key); });
+}
+/** Piu' contenuti in una volta sola: o tutti o nessuno. */
+export function puts(all) {
+  if (mem) { for (const [k, v] of Object.entries(all)) v === null ? mem.blobs.delete(k) : mem.blobs.set(k, v); return Promise.resolve(); }
+  return new Promise((ok, no) => { const t = db.transaction('blobs', 'readwrite'); t.oncomplete = () => ok(); t.onerror = t.onabort = () => no(t.error || new Error('scrittura annullata')); const b = t.objectStore('blobs'); for (const [k, v] of Object.entries(all)) v === null ? b.delete(k) : b.put(v, k); });
 }
 export const list = async prefix => mem ? [...mem.blobs].filter(([k]) => k.startsWith(prefix)).map(([, v]) => v) : wait(table('blobs').getAll(IDBKeyRange.bound(prefix, prefix + '\uffff')));
 export function remove(id) {
@@ -44,11 +49,12 @@ export function unpack(v) {
   if (v.$ === 'Blob') { if (!/^image\//.test(v.type)) throw new Error('contenuto non ammesso'); return new Blob([unb64(v.d)], { type: v.type }); }
   if (ARR[v.$]) return new ARR[v.$](unb64(v.d).buffer); return Object.fromEntries(Object.entries(v).filter(([k]) => k !== '__proto__').map(([k, q]) => [k, unpack(q)]));
 }
-/** File con uno o piu' progetti; lib: anche gli stencil salvati. */
+/** File con uno o piu' progetti; lib: anche stencil salvati e chat. */
 export async function exportFile(ids, lib = false) {
   const out = ['{"app":"prova-tatuaggio","v":1,"projects":['];
   for (const [i, id] of ids.entries()) { const p = await get(id), b = {}; if (!p) continue; for (const k of await keys(id)) b[k.slice(id.length + 1)] = await blob(k); out.push((i ? ',' : '') + JSON.stringify(await pack({ p, b }))); }
-  const st = []; if (lib) for (const s of await list('stencil/')) st.push(JSON.stringify(await pack(s))); return new Blob([...out, st.length ? `],"stencils":[${st.join()}]}` : ']}'], { type: 'application/json' });
+  const st = []; if (lib) for (const s of await list('stencil/')) st.push(JSON.stringify(await pack(s))); const ch = []; if (lib) for (const c of await list('chat/')) ch.push(JSON.stringify(await pack(c)));
+  return new Blob([...out, ']', st.length ? `,"stencils":[${st.join()}]` : '', ch.length ? `,"chats":[${ch.join()}]` : '', '}'], { type: 'application/json' });
 }
 export const newId = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const str = (v, n = 4000) => typeof v === 'string' ? v.slice(0, n) : '', num = (v, d = 0) => Number.isFinite(v) ? v : d;
@@ -66,11 +72,18 @@ export function tidyStencil(s) {
   const layers = (Array.isArray(d.layers) ? d.layers : []).filter(l => l && l.blob instanceof Blob).map(l => ({ blob: l.blob, name: str(l.name, 120), x: f(l.x, 800, -4000, 6000), y: f(l.y, 800, -4000, 6000), s: f(l.s, 1, .01, 50), r: num(l.r), flip: !!l.flip, op: f(l.op, 1, 0, 1), on: l.on !== false, free: !!l.free, svg: null, fx: { mode: ['orig', 'lines', 'black'].includes(l.fx?.mode) ? l.fx.mode : 'orig', det: f(l.fx?.det, .5, 0, 1), thick: f(l.fx?.thick, 0, -4, 8) } }));
   return { id: s.id, name: str(s.name, 120) || 'Stencil', at: num(s.at, Date.now()), blob: s.blob, doc: { name: str(s.name, 120), id: s.id, sel: Math.min(num(d.sel, 0), layers.length - 1), layers: layers.length ? layers : [{ blob: s.blob, name: str(s.name, 120), x: 800, y: 800, s: 1, r: 0, flip: false, op: 1, on: true, free: false, svg: null, fx: { mode: 'orig', det: .5, thick: 0 } }] } };
 }
+/** Chat letta da file, portata alla forma attesa; null se non c'e' niente da mostrare. */
+export function tidyChat(c) {
+  if (!c || !/^c[a-z0-9]+$/.test(c.id) || !Array.isArray(c.msgs)) return null; const im = b => b instanceof Blob, key = v => /^[a-z0-9]{1,20}$/.test(v) ? v : null;
+  const msgs = c.msgs.filter(m => m && key(m.id) && ['me', 'ai', 'hand'].includes(m.who)).map(m => ({ id: m.id, who: m.who, at: num(m.at, Date.now()), text: str(m.text), ...(m.who === 'me' ? { pics: (Array.isArray(m.pics) ? m.pics : []).filter(p => p && im(p.blob)).slice(0, 8).map(p => ({ blob: p.blob, name: str(p.name, 60) })), base: key(m.base), o: { styles: (Array.isArray(m.o?.styles) ? m.o.styles : []).filter(i => Number.isInteger(i) && i >= 0 && i < 9).slice(0, 2), ratio: /^\d+:\d+$/.test(m.o?.ratio) ? m.o.ratio : 'auto', size: m.o?.size === '1K' ? '1K' : '2K', rules: m.o?.rules !== false } } : { to: key(m.to), name: str(m.name, 120), cm: m.cm > 0 && m.cm <= 100 ? m.cm : null, ...(im(m.img) ? { img: m.img } : {}), ...(m.err ? { err: str(m.err, 300) } : {}), ...(m.who === 'hand' ? { kept: true } : {}) }) })).filter(m => m.who === 'me' || m.img || m.err || m.text);
+  if (!msgs.length) return null; return { id: c.id, title: str(c.title, 80) || 'Chat', at: num(c.at, Date.now()), cur: msgs.some(m => m.id === c.cur && m.img) ? c.cur : null, msgs };
+}
 /** Importa senza mai sovrascrivere: se il progetto c'e' gia' ed e' diverso ne crea una copia. Ritorna { added, same, bad }. */
 export async function importFile(file, parts) {
   let j; try { j = JSON.parse(await file.text()); } catch { throw new Error('Questo file non è un progetto o un backup di Prova tatuaggio.'); }
-  if (!j || j.app !== 'prova-tatuaggio' || !Array.isArray(j.projects)) throw new Error('Questo file non è un progetto o un backup di Prova tatuaggio.'); const n = { added: 0, same: 0, bad: 0, stencils: 0, last: null };
+  if (!j || j.app !== 'prova-tatuaggio' || !Array.isArray(j.projects)) throw new Error('Questo file non è un progetto o un backup di Prova tatuaggio.'); const n = { added: 0, same: 0, bad: 0, stencils: 0, chats: 0, last: null };
   for (const e of Array.isArray(j.stencils) ? j.stencils : []) try { const s = tidyStencil(unpack(e)); if (s && !await blob('stencil/' + s.id)) { await put('stencil/' + s.id, s); n.stencils++; } } catch (x) { console.warn('Stencil saltato', x); }
+  for (const e of Array.isArray(j.chats) ? j.chats : []) try { const c = tidyChat(unpack(e)); if (c && !await blob('chat/' + c.id)) { await puts({ ['chat/' + c.id]: c, ['chats/' + c.id]: { id: c.id, title: c.title, at: c.at, find: c.msgs.filter(m => m.who === 'me').map(m => m.text).join(' ').slice(0, 3000) } }); n.chats++; } } catch (x) { console.warn('Chat saltata', x); }
   for (const e of j.projects) try {
     const { p: q, b } = unpack(e), p = tidyProject(q, parts), old = p.id && await get(p.id); if (old && old.updated === p.updated) { n.same++; continue; }
     if (old || !/^p[a-z0-9]+$/.test(p.id)) { p.id = newId(); p.title = (p.title || 'Senza titolo') + ' (importato)'; }
