@@ -28,6 +28,6 @@ export function initInstall({ save }) {
     const watch = w => { if (!w) return; const see = () => { if (w.state === 'installed' && navigator.serviceWorker.controller) { ready = w; paint(); } }; see(); w.addEventListener('statechange', see); }; watch(reg.waiting); watch(reg.installing); reg.addEventListener('updatefound', () => watch(reg.installing));
     let last = Date.now(); document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > 36e5) { last = Date.now(); reg.update().catch(() => {}); } });
   }).catch(x => console.warn('Uso senza internet non disponibile', x));
-  if (alone()) { keep(); all(); } paint();
+  if (alone()) { keep(); all(); } addEventListener('ai-pronta', () => all().catch(() => {}), { once: true }); paint(); // a rete gia' scaricata la copia per l'uso senza internet non pesa sulla connessione
   return () => [...(ready ? [{ t: 'Aggiorna l\'app', f: update }] : []), ...(alone() ? [] : [{ t: 'Installa l\'app…', f: install }])];
 }
