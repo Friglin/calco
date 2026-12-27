@@ -13,7 +13,7 @@ export const key = () => mem ?? store.get(KEY) ?? '';
 /** Ritorna false se la chiave non resta salvata dopo la chiusura della pagina. */
 export function setKey(k) { mem = k || ''; return store.set(KEY, k || null); }
 
-export const request = (text, pics, { ratio, size }) => ({ contents: [{ role: 'user', parts: [...pics.map(({ type, data }) => ({ inlineData: { mimeType: type, data } })), { text }] }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: ratio, imageSize: size } } });
+export const request = (text, pics, { ratio, size }) => ({ contents: [{ role: 'user', parts: [...pics.map(({ type, data }) => ({ inlineData: { mimeType: type, data } })), { text }] }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { ...(ratio ? { aspectRatio: ratio } : {}), imageSize: size } } });
 const fail = (message, more) => Object.assign(new Error(message), { plain: true }, more);
 /** Da una risposta di errore di Google a una frase utile. fix 'key' apre la chiave, 'bill' il pagamento, retry: vale la pena riprovare. */
 export function explain(status, body) {

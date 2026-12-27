@@ -5,7 +5,7 @@ import * as Z from './area.js';
 import { Renderer } from './render.js';
 import { body, camera } from './view3d.js';
 import { sheets, layout, printerFix } from './print.js';
-import { stencil } from './studio.js';
+import { stencil } from './stencil.js';
 import { pdf } from './report.js';
 import { aiBody, warm } from './body-ai.js';
 import { SAMPLES, clean, canvas } from './designs.js';
@@ -421,7 +421,7 @@ const papers = () => { if (PR.what === 'art') return [{ ...PR.art, art: lined(PR
 let prPages = null; function printView() {
   const L = papers(), fix = printerFix(PR.cm), many = L.reduce((n, p) => n + layout(p.w * 10 * fix, p.h * 10 * fix).n, 0), ok = many > 0 && many <= 16, one = L[0], n = many; prPages = ok ? L.flatMap(p => sheets(p.art, p.w * 10, p.h * 10, { mirror: p.mirror, name: p.name, fix })) : []; $('print-ok').disabled = !ok; $('print-t').textContent = PR.what === 'old' ? 'Ricalco del vecchio tatuaggio' : 'Stencil a misura reale';
   const l = PR.what === 'tat' ? sel() : one, own = PR.what === 'art'; $('print-n').textContent = !ok ? 'È troppo grande per la stampa in A4: sotto i 70 cm circa funziona.' : `${PR.all && L.length > 1 ? L.length + ' tatuaggi' : `${nf(l.w)} × ${nf(l.h)} cm`}, su ${n === 1 ? 'un foglio' : n + ' fogli'} A4.${PR.what === 'tat' && L.length && S.layers.some(l => l.skip && (PR.all || l === sel())) ? ' Il disegno si ferma attorno al vecchio, come nell\'anteprima.' : ''}`;
-  $('print-scale').hidden = own && PR.art.sized; $('print-cal').hidden = own; $('print-scale').classList.toggle('ok', !!S.cm && !own); $('print-scale-t').textContent = own ? 'Non hai ancora deciso la misura: chiudi e scrivi quanto deve essere largo il disegno.' : S.cm ? 'Misure reali, prese col metro: su carta esce grande come lo vedi sulla pelle.' : 'I centimetri sono stimati dalla foto e possono sbagliare del 10-20%. Prima di stampare prendi una misura vera sul corpo.'; $('print-cal').textContent = S.cm ? 'Misura di nuovo' : 'Misura col metro'; $('print-cal').className = S.cm ? '' : 'main';
+  $('print-scale').hidden = own && PR.art.sized; $('print-cal').hidden = own; $('print-scale').classList.toggle('ok', !!S.cm && !own); $('print-scale-t').textContent = own ? 'Non hai ancora deciso la misura: chiudi e scrivi quanto deve essere largo, nella scheda Stencil.' : S.cm ? 'Misure reali, prese col metro: su carta esce grande come lo vedi sulla pelle.' : 'I centimetri sono stimati dalla foto e possono sbagliare del 10-20%. Prima di stampare prendi una misura vera sul corpo.'; $('print-cal').textContent = S.cm ? 'Misura di nuovo' : 'Misura col metro'; $('print-cal').className = S.cm ? '' : 'main';
   $('print-who').hidden = PR.what !== 'tat' || S.layers.length < 2; for (const b of $('print-who').children) b.setAttribute('aria-pressed', (b.dataset.a === '1') === PR.all); $('print-old-l').hidden = PR.what !== 'tat' || !cover.oldUnder(sel()); $('print-old').checked = PR.old; if (document.activeElement !== $('print-cm')) $('print-cm').value = PR.cm; $('print-cm-n').textContent = fix !== 1 ? `Correggo del ${nf(Math.abs(fix - 1) * 100)}%.` : '';
   $('print-pages').replaceChildren(...prPages.map(p => { const k = 260 / p.width, c = canvas(p.width * k, p.height * k), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(p, 0, 0, c.width, c.height); return c; })); for (const b of $('print-mode').children) b.setAttribute('aria-pressed', b.dataset.m === PR.mode); $('print-mir').checked = PR.mirror;
 }

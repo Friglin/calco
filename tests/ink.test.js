@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as I from '../js/ink.js';
-import { stencil } from '../js/studio.js';
+import { stencil } from '../js/stencil.js';
 const W = 160, H = 120, n = W * H, S = [.5, .28, .18], srgb = v => 255 * (v <= .0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - .055);
 /** Pelle illuminata di lato con un quadrato di inchiostro; T: luce che passa. */
 function scene(T) {

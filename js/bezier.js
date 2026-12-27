@@ -1,0 +1,30 @@
+// Tracciati della penna e deformazioni: solo geometria. Un tracciato e' un elenco di linee { p: [{ x, y, i: [x, y] | null, o: [x, y] | null }], closed }.
+const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], at = q => [q.x, q.y];
+/** I quattro punti di controllo del tratto fra due ancoraggi. */
+export const seg = (a, b) => [at(a), a.o || at(a), b.i || at(b), at(b)];
+export const cubic = ([a, b, c, d], t) => { const u = 1 - t, A = u * u * u, B = 3 * u * u * t, C = 3 * u * t * t, D = t * t * t; return [A * a[0] + B * b[0] + C * c[0] + D * d[0], A * a[1] + B * b[1] + C * c[1] + D * d[1]]; };
+export const segs = s => { const o = [], n = s.p.length; for (let i = 0; i < n - (s.closed ? 0 : 1); i++) o.push([i, (i + 1) % n]); return n > 1 ? o : []; };
+/** Punti lungo una linea, abbastanza fitti da sembrare curva. */
+export function flatten(s, step = 3) { if (!s.p.length) return []; const o = [at(s.p[0])]; for (const [i, j] of segs(s)) { const q = seg(s.p[i], s.p[j]), L = Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) + Math.hypot(q[2][0] - q[1][0], q[2][1] - q[1][1]) + Math.hypot(q[3][0] - q[2][0], q[3][1] - q[2][1]), n = !s.p[i].o && !s.p[j].i ? 1 : Math.max(4, Math.min(200, Math.ceil(L / step))); for (let k = 1; k <= n; k++) o.push(cubic(q, k / n)); } return o; }
+export function draw(x, path, map = (a, b) => [a, b]) { for (const s of path) { if (!s.p.length) continue; x.moveTo(...map(s.p[0].x, s.p[0].y)); for (const [i, j] of segs(s)) { const q = seg(s.p[i], s.p[j]); x.bezierCurveTo(...map(...q[1]), ...map(...q[2]), ...map(...q[3])); } if (s.closed) x.closePath(); } }
+/** Il punto della linea piu' vicino: { i, t, d }. */
+export function nearest(s, x, y) { let b = null; for (const [i, j] of segs(s)) { const q = seg(s.p[i], s.p[j]); for (let k = 0; k <= 40; k++) { const [X, Y] = cubic(q, k / 40), d = Math.hypot(X - x, Y - y); if (!b || d < b.d) b = { i, t: k / 40, d }; } } return b; }
+/** Aggiunge un ancoraggio senza cambiare la forma (de Casteljau). */
+export function insert(s, i, t) { const j = (i + 1) % s.p.length, a = s.p[i], b = s.p[j], [p0, p1, p2, p3] = seg(a, b), q0 = lerp(p0, p1, t), q1 = lerp(p1, p2, t), q2 = lerp(p2, p3, t), r0 = lerp(q0, q1, t), r1 = lerp(q1, q2, t), m = lerp(r0, r1, t), flat = !a.o && !b.i, p = s.p.map(k => ({ ...k })); if (!flat) { p[i].o = q0; p[j].i = q2; } p.splice(i + 1, 0, { x: m[0], y: m[1], i: flat ? null : r0, o: flat ? null : r1 }); return { ...s, p }; }
+export const shift = (s, dx, dy) => ({ ...s, p: s.p.map(q => ({ x: q.x + dx, y: q.y + dy, i: q.i && [q.i[0] + dx, q.i[1] + dy], o: q.o && [q.o[0] + dx, q.o[1] + dy] })) });
+
+/* ---------- matrici [a, b, c, d, e, f] come in canvas ---------- */
+export const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+export const apply = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+export const inverse = m => { const k = 1 / (m[0] * m[3] - m[1] * m[2]); return [m[3] * k, -m[1] * k, -m[2] * k, m[0] * k, (m[2] * m[5] - m[3] * m[4]) * k, (m[1] * m[4] - m[0] * m[5]) * k]; };
+/** Matrice che porta il rettangolo w x h sul parallelogramma q (quattro angoli in senso orario dall'alto a sinistra), o null se non e' un parallelogramma. */
+export function affine(q, w, h) { if (Math.hypot(q[0][0] + q[2][0] - q[1][0] - q[3][0], q[0][1] + q[2][1] - q[1][1] - q[3][1]) > .6) return null; return [(q[1][0] - q[0][0]) / w, (q[1][1] - q[0][1]) / w, (q[3][0] - q[0][0]) / h, (q[3][1] - q[0][1]) / h, q[0][0], q[0][1]]; }
+/** Prospettiva: funzione (u, v) in 0..1 -> punto del quadrilatero. */
+export function project(q) { const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q, sx = x0 - x1 + x2 - x3, sy = y0 - y1 + y2 - y3, d1 = x1 - x2, d2 = x3 - x2, e1 = y1 - y2, e2 = y3 - y2, D = d1 * e2 - d2 * e1 || 1e-9, g = (sx * e2 - d2 * sy) / D, k = (d1 * sy - sx * e1) / D; return (u, v) => { const z = g * u + k * v + 1; return [((x1 - x0 + g * x1) * u + (x3 - x0 + k * x3) * v + x0) / z, ((y1 - y0 + g * y1) * u + (y3 - y0 + k * y3) * v + y0) / z]; }; }
+export const convex = q => { let s = 0; for (let i = 0; i < 4; i++) { const [a, b, c] = [q[i], q[(i + 1) % 4], q[(i + 2) % 4]], k = Math.sign((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])); if (!k || (s && k !== s)) return false; s = k; } return true; };
+/** Disegna src sul quadrilatero q. Un parallelogramma esce esatto, il resto passa da una rete fitta di triangoli. */
+export function warp(x, src, q) {
+  const w = src.width, h = src.height, m = affine(q, w, h); x.save(); x.imageSmoothingQuality = 'high'; if (m) { x.transform(...m); x.drawImage(src, 0, 0); x.restore(); return; }
+  const P = project(q), N = 24, tri = (a, b, c, A, B, C) => { const D = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]); if (!D) return; const ux = ((B[0] - A[0]) * (c[1] - a[1]) - (C[0] - A[0]) * (b[1] - a[1])) / D, vx = ((C[0] - A[0]) * (b[0] - a[0]) - (B[0] - A[0]) * (c[0] - a[0])) / D, uy = ((B[1] - A[1]) * (c[1] - a[1]) - (C[1] - A[1]) * (b[1] - a[1])) / D, vy = ((C[1] - A[1]) * (b[0] - a[0]) - (B[1] - A[1]) * (c[0] - a[0])) / D, cx = (A[0] + B[0] + C[0]) / 3, cy = (A[1] + B[1] + C[1]) / 3, out = p => { const X = p[0] - cx, Y = p[1] - cy, L = Math.hypot(X, Y) || 1; return [p[0] + X / L * .7, p[1] + Y / L * .7]; }; x.save(); x.beginPath(); x.moveTo(...out(A)); x.lineTo(...out(B)); x.lineTo(...out(C)); x.closePath(); x.clip(); x.transform(ux, uy, vx, vy, A[0] - ux * a[0] - vx * a[1], A[1] - uy * a[0] - vy * a[1]); x.drawImage(src, 0, 0); x.restore(); };
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const u = [i / N, (i + 1) / N], v = [j / N, (j + 1) / N], s = (a, b) => [a * w, b * h], a = s(u[0], v[0]), b = s(u[1], v[0]), c = s(u[1], v[1]), d = s(u[0], v[1]), A = P(u[0], v[0]), B = P(u[1], v[0]), C = P(u[1], v[1]), E = P(u[0], v[1]); tri(a, b, c, A, B, C); tri(a, c, d, A, C, E); } x.restore();
+}
