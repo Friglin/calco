@@ -1,9 +1,0 @@
-/*
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src blob:; connect-src 'self' blob: data: https://generativelanguage.googleapis.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'
-  X-Content-Type-Options: nosniff
-  Referrer-Policy: strict-origin-when-cross-origin
-  X-Robots-Tag: noindex
-/vendor/ort.wasm.min.mjs
-  Content-Type: text/javascript
-/vendor/ort-wasm-simd-threaded.mjs
-  Content-Type: text/javascript
