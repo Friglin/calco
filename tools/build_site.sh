@@ -15,7 +15,3 @@ sw = o / 'sw.js'; t = sw.read_text(); v = h(t.encode() + b''.join((o / f).read_b
 sw.write_text(t.replace('__V__', v).replace('__APP__', json.dumps(app)).replace('__BIG__', json.dumps(big))); print('versione', v)
 P
 (cd dist/prova-tatuaggio && python3 -m zipfile -c ../prova-tatuaggio.zip *); du -h dist/prova-tatuaggio.zip
-# Pacchetto per provare l'app su un computer Windows senza hosting: stessa cartella piu' un piccolo server avviato con doppio clic.
-L="dist/Prova tatuaggio"; mkdir -p "$L"; cp -r $O "$L/app"; cp tools/local/avvio.ps1 "$L/app/"
-for f in "Avvia Prova tatuaggio.bat" LEGGIMI.txt; do sed 's/\r*$/\r/' "tools/local/$f" > "$L/$f"; done
-(cd dist && python3 -m zipfile -c prova-tatuaggio-windows.zip "Prova tatuaggio"); du -h dist/prova-tatuaggio-windows.zip

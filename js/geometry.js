@@ -266,9 +266,9 @@ export function evenChroma(lab, w, h) {
  * Toglie i pezzetti di sfondo o di vestito presi per pelle sul bordo: non hanno la tinta della pelle (grigi, bianchi, neri) e
  * continuano uguali fuori dalla sagoma. Un tatuaggio invece finisce col corpo e resta; di una frangia sottile si tolgono solo pochi pixel.
  */
-export function trimEdge(mask, { L, A, B }, mu, w, h) {
+export function trimEdge(mask, { L, A, B }, mu, w, h, ink = null) { // ink: dove la rete vede un tatuaggio non si toglie niente
   const n = w * h, c = Math.hypot(mu[1], mu[2]) || 1, near = Math.max(2, Math.round(Math.max(w, h) * .004)), gray = new Uint8Array(n), out = Uint8Array.from(mask), dist = new Uint8Array(n).fill(255); let all = 0;
-  for (let i = 0; i < n; i++) if (mask[i]) { all++; if ((A[i] * mu[1] + B[i] * mu[2]) / c < .4 * c) gray[i] = 1; }
+  for (let i = 0; i < n; i++) if (mask[i]) { all++; if ((A[i] * mu[1] + B[i] * mu[2]) / c < .4 * c && !(ink && ink[i] > .6)) gray[i] = 1; }
   // distanza dal fuori, fino a near pixel
   let front = []; for (let i = 0; i < n; i++) if (!mask[i]) { dist[i] = 0; const x = i % w; if ((x && mask[i - 1]) || (x < w - 1 && mask[i + 1]) || (i >= w && mask[i - w]) || (i < n - w && mask[i + w])) front.push(i); }
   for (let d = 1; d <= near; d++) { const next = []; for (const i of front) { const x = i % w; for (const q of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (q >= 0 && q < n && dist[q] === 255) { dist[q] = d; next.push(q); } } front = next; }
@@ -297,8 +297,8 @@ function seamless(m, base, { L, A, B }, w, h) {
  */
 export function fuse(lab, even, w, h, ai) {
   const n = w * h, skin = guided(lab.L.map(v => v / 100), ai.skin, w, h, Math.max(3, Math.round(Math.max(w, h) / 170)), 4e-4), m = new Uint8Array(n), { L, A, B } = even;
-  let c = 0, s = [0, 0, 0], q = [0, 0, 0];
-  for (let i = 0; i < n; i++) if (skin[i] > .5) { m[i] = 1; if (ai.skin[i] > .9 && !(ai.extra && ai.extra[i])) { c++; [L[i], A[i], B[i]].forEach((v, k) => { s[k] += v; q[k] += v * v; }); } }
+  let c = 0, s = [0, 0, 0], q = [0, 0, 0]; let bare = 0; if (ai.ink) for (let i = 0; i < n; i++) if (skin[i] > .5 && ai.skin[i] > .9 && ai.ink[i] < .3) bare++; const clean = bare > n * .01; // la tinta della pelle si misura fuori dai tatuaggi, se ne resta abbastanza
+  for (let i = 0; i < n; i++) if (skin[i] > .5) { m[i] = 1; if (ai.skin[i] > .9 && !(clean && ai.ink[i] >= .3) && !(ai.extra && ai.extra[i])) { c++; [L[i], A[i], B[i]].forEach((v, k) => { s[k] += v; q[k] += v * v; }); } }
   if (c < n * .003) return null;
   const mu = s.map(v => v / c), sd = q.map((v, k) => Math.max([9, 3, 3.5][k], Math.min([18, 6, 7][k], Math.sqrt(Math.max(0, v / c - mu[k] ** 2)))));
   if (ai.extra) for (let i = 0; i < n; i++) if (ai.extra[i] && ((A[i] - mu[1]) / sd[1]) ** 2 + ((B[i] - mu[2]) / sd[2]) ** 2 > 7) m[i] = 0; // in ombra cambia la luce, non la tinta
@@ -306,7 +306,7 @@ export function fuse(lab, even, w, h, ai) {
   const like = j => ((L[j] - mu[0]) / sd[0]) ** 2 * .5 + ((A[j] - mu[1]) / sd[1]) ** 2 + ((B[j] - mu[2]) / sd[2]) ** 2 < 5, st = [], cloth = ai.cloth || new Float32Array(n);
   const grow = free => { for (let i = 0; i < n; i++) if (m[i]) st.push(i); while (st.length) { const i = st.pop(), x = i % w; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) { if (j < 0 || j >= n || m[j] || ai.bg[j] > .5 || ai.hair[j] > .4 || (!free && cloth[j] > .5) || !like(j)) continue; m[j] = 1; st.push(j); } } };
   grow(false); const base = Uint8Array.from(m); grow(true); seamless(m, base, even, w, h);
-  return cleanMask(trimEdge(cleanMask(m, w, h), even, mu, w, h), w, h);
+  return cleanMask(trimEdge(cleanMask(m, w, h), even, mu, w, h, ai.ink), w, h);
 }
 
 /**

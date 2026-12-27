@@ -7,7 +7,7 @@ import * as B from './body.js';
 export const PARTS = { avambraccio: ['Avambraccio', 8.5, 1], braccio: ['Braccio', 11, 1], spalla: ['Spalla', 15, .9], mano: ['Mano', 8.5, .45], schiena: ['Schiena', 40, .4], petto: ['Petto', 34, .5], addome: ['Addome', 30, .65], fianco: ['Fianco e costole', 24, .75], coscia: ['Coscia', 18, 1], polpaccio: ['Polpaccio', 12, 1], piede: ['Piede', 9.5, .7], collo: ['Collo', 11.5, 1], testa: ['Viso e testa', 15, .8] };
 
 /** Pelle dalle uscite della rete, agganciata ai bordi della foto; null se non ne ha vista. */
-export const skinOf = (ph, o) => G.fuse(ph.lab, ph.even, ph.w, ph.h, B.skinMaps(o, ph.w, ph.h));
+export const skinOf = (ph, o) => G.fuse(ph.lab, ph.even, ph.w, ph.h, B.skinMaps(B.solidInk(o, ph.lab, ph.w, ph.h), ph.w, ph.h));
 
 /** Dalla maschera alla griglia: pelle, pezzi separati, spessore, corpo coperto dai vestiti, volume dal contorno. ph.net: uscite della rete o niente. */
 export function cells(ph, w, h) {

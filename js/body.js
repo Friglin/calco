@@ -8,15 +8,39 @@ function soft(a, k, n) { const o = new Float32Array(k * n); for (let i = 0; i < 
 const map = (a, c, w, h) => a.subarray(c * w * h, c * w * h + w * h);
 
 /** Probabilita' alla risoluzione della foto, nel formato che fuse() si aspetta. o.fin: { d, w, h } con 4 classi. */
+/**
+ * Nero pieno e campiture fitte: la rete delle superfici li scambia per stoffa, quella dei tatuaggi li vede. Qui si mettono d'accordo, sulle uscite grezze (o.fin):
+ * dove c'e' tatuaggio e' pelle, e le macchie dello stesso scuro chiuse dentro il tatuaggio ne fanno parte. Una stampa su un vestito e' circondata da stoffa e resta fuori.
+ * lab: colori della foto, w x h. Si chiama una volta sola, prima di skinMaps e pack.
+ */
+export function solidInk(o, lab, w, h) {
+  const f = o.fin, a = f.w, b = f.h, n = a * b; if (f.d.length < 5 * n || o.solid) return o; o.solid = true;
+  const p = soft(f.d, 4, n), q = Float32Array.from(map(f.d, 4, a, b), v => 1 / (1 + Math.exp(-v))), [L, A, B] = [lab.L, lab.A, lab.B].map(v => G.resample(v, w, h, a, b)), on = new Uint8Array(n), side = i => { const x = i % a; return [x ? i - 1 : -1, x < a - 1 ? i + 1 : -1, i - a, i < n - a ? i + a : -1]; };
+  const stuff = i => p[i] < .5 && p[2 * n + i] < .4, skin = i => p[3 * n + i] > .5, one = new Uint8Array(n);
+  // 1. tatuaggio visto come stoffa
+  const add = Uint8Array.from(q, (v, i) => v > .5 && stuff(i) && !skin(i) ? 1 : 0), Z = G.zones(one, add, a, b), T = Z.list.map(() => [0, 0]); for (let i = 0; i < n; i++) if (add[i]) for (const j of side(i)) if (j >= 0 && !add[j]) { const t = T[Z.at[i] - 1]; if (skin(j)) t[0]++; else if (stuff(j)) t[1]++; }
+  for (let i = 0; i < n; i++) if (q[i] > .5 && stuff(i) && (skin(i) || T[Z.at[i] - 1][0] > T[Z.at[i] - 1][1])) on[i] = 1;
+  // 2. lo stesso scuro, chiuso dentro il tatuaggio
+  const S = [], ink = []; for (let i = 0; i < n; i++) if (on[i]) ink.push(i); else if (skin(i) && q[i] < .1) S.push(L[i]); if (ink.length < n * .002) return o; const mid = (v, t) => v.sort((x, y) => x - y)[v.length * t | 0], bare = S.length > 50 ? mid(S, .5) : 75, dark = ink.filter(i => L[i] < bare - 18); if (dark.length < 20) return done();
+  const l = mid(dark.map(i => L[i]), .5), ca = mid(dark.map(i => A[i]), .5), cb = mid(dark.map(i => B[i]), .5);
+  for (let t = 0; t < 2; t++) { const c = new Uint8Array(n); for (let i = 0; i < n; i++) if (!on[i] && stuff(i) && L[i] < Math.min(l + 8, bare - 15) && Math.hypot(A[i] - ca, B[i] - cb) < 12) c[i] = 1; const { at, list } = G.zones(one, c, a, b), E = list.map(() => [0, 0]);
+    for (let i = 0; i < n; i++) if (c[i]) for (const j of side(i)) if (j < 0 || !c[j]) { const e = E[at[i] - 1]; e[1]++; if (j >= 0 && on[j]) e[0]++; } let more = 0; for (let i = 0; i < n; i++) if (c[i]) { const z = at[i] - 1; if (E[z][0] > .55 * E[z][1] && list[z].area < ink.length) { on[i] = 1; q[i] = Math.max(q[i], .9); more++; } } if (!more) break; }
+  return done();
+  function done() { for (let i = 0; i < n; i++) if (on[i]) { f.d[3 * n + i] = Math.max(f.d[3 * n + i], f.d[n + i] + 3); f.d[4 * n + i] = Math.max(f.d[4 * n + i], Math.log(q[i] / Math.max(1e-6, 1 - q[i]))); } return o; }
+}
+
 export function skinMaps(o, w, h) {
   const { d, w: a, h: b } = o.fin, p = soft(d, 4, a * b), s = soft(o.seg.d, 16, o.seg.w * o.seg.h), up = c => G.bilinear(map(p, c, a, b), a, b, w, h);
-  return { bg: up(0), hair: up(2), skin: up(3), cloth: up(1), face: G.bilinear(map(s, 3, o.seg.w, o.seg.h), o.seg.w, o.seg.h, w, h) };
+  return { bg: up(0), hair: up(2), skin: up(3), cloth: up(1), face: G.bilinear(map(s, 3, o.seg.w, o.seg.h), o.seg.w, o.seg.h, w, h), ink: d.length >= 5 * a * b ? G.bilinear(Float32Array.from(map(d, 4, a, b), v => 1 / (1 + Math.exp(-v))), a, b, w, h) : null };
 }
 
 /** Quello che serve per rifare zone, volume e scala senza ripassare la rete: poco piu' di mezzo MB, si salva nel progetto. */
 export const pack = o => ({ seg: { ...o.seg, d: Uint8Array.from(soft(o.seg.d, 16, o.seg.w * o.seg.h), v => Math.round(v * 255)) }, geo: o.geo, tok: o.tok, ...(o.fin && o.fin.d.length >= 5 * o.fin.w * o.fin.h ? { ink: { w: o.fin.w, h: o.fin.h, d: Uint8Array.from(map(o.fin.d, 4, o.fin.w, o.fin.h), v => Math.round(255 / (1 + Math.exp(-v)))) } } : {}) });
 const probs = seg => seg.d instanceof Uint8Array ? Float32Array.from(seg.d, v => v / 255) : soft(seg.d, 16, seg.w * seg.h);
 export const headMap = (o, w, h) => G.bilinear(map(probs(o.seg), 3, o.seg.w, o.seg.h), o.seg.w, o.seg.h, w, h);
+
+/** Quanto la rete e' sicura che una cella sia sfondo. */
+export const backMap = (o, w, h) => G.bilinear(map(probs(o.seg), 0, o.seg.w, o.seg.h), o.seg.w, o.seg.h, w, h);
 
 const TRUNK = new Set(['schiena', 'petto', 'addome', 'fianco', 'spalla'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)))), LIMB = new Set(['braccio', 'avambraccio', 'mano', 'coscia', 'polpaccio', 'piede'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)))), ARM = ORDER.indexOf(G.KINDS.indexOf('braccio')), BELLY = ORDER.indexOf(G.KINDS.indexOf('addome')), SHIN = new Set(['polpaccio', 'piede'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)))), ENDS = new Set(['mano', 'piede'].map(k => ORDER.indexOf(G.KINDS.indexOf(k))));
 /** Per ogni pezzo d'arto, quota del contorno che continua liscia nel busto. H: rilievo sulla griglia; kind in ordine della rete. */
