@@ -168,7 +168,7 @@ export async function initProjects(app) {
   ]);
   addEventListener('keydown', e => {
     if (document.querySelector('dialog[open]')) return; const k = e.key.toLowerCase(); if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyN') { e.preventDefault(); return newOne(); } if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
-    const f = { s: () => inStudio() ? app.onSheet() && $('st-save').click() : saveNow(), o: () => atHome || home(), e: () => away() || app.exportPhoto(), j: () => away() || !S.layers[S.sel] || $('dup').click() }[k]; if (f) { e.preventDefault(); f(); }
+    const f = { s: () => inStudio() || saveNow(), o: () => atHome || home(), e: () => away() || app.exportPhoto(), j: () => away() || !S.layers[S.sel] || $('dup').click() }[k]; if (f) { e.preventDefault(); f(); }
   });
 
   /* ---------- avvio ---------- */
