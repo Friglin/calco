@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { titleOf, byDay, wording } from '../js/chat.js'; import { tidyChat } from '../js/store.js';
+import { titleOf, byDay, wording, version, addVersion, dropVersion, upgrade } from '../js/chat.js'; import { tidyChat } from '../js/store.js';
 const o = { styles: [] }, png = new Blob(['x'], { type: 'image/png' }), me = (id, text, more = {}) => ({ id, who: 'me', text, pics: [], base: null, o, ...more }), ai = (id, to, more = {}) => ({ id, who: 'ai', to, text: '', ...more });
 
 test('titolo dalla prima frase', () => { assert.equal(titleOf('  Una   rosa\ncon pugnale '), 'Una rosa con pugnale'); assert.equal(titleOf(''), 'Nuova chat'); assert.ok(titleOf('parola '.repeat(30)).length <= 48); });
@@ -23,5 +23,12 @@ test('chat letta da un file: solo cio\' che serve', () => {
 test('ritocco letto da un file: livelli controllati e originale', () => {
   const doc = { v: 2, w: 100, h: 80, px: 10, sized: true, name: 'Rosa', act: 7, path: [{ closed: true, p: [{ x: 1, y: 2, i: null, o: [3, 4] }, { x: 'no', y: 1 }] }], layers: [{ name: 'Uno', blob: png, x: 5, y: 6, op: 9, mode: 'multiply', lock: 'boh', mask: png, mx: 1, my: 2 }, { name: 'vuoto' }, { name: 'Curve', adj: { k: 'cur', p: { ch: { rgb: [[0, 0], [255, 255]] } } } }] };
   const c = tidyChat({ id: 'c1', msgs: [me('a', 'x'), ai('b', 'a', { img: png, doc, orig: { img: png, cm: 12 } }), ai('d', 'a', { img: png, doc: { v: 1 }, orig: { img: 'no' } })] }), d = c.msgs[1].doc;
-  assert.equal(d.layers.length, 2); assert.equal(d.act, 1); assert.equal(d.layers[0].op, 1); assert.equal(d.layers[0].lock, ''); assert.equal(d.layers[0].mode, 'multiply'); assert.equal(d.path[0].p.length, 1); assert.deepEqual(d.layers[1].adj.p.ch.rgb, [[0, 0], [255, 255]]); assert.equal(c.msgs[1].orig.cm, 12); assert.ok(!('doc' in c.msgs[2]) && !('orig' in c.msgs[2]));
+  assert.equal(d.layers.length, 2); assert.equal(d.act, 1); assert.equal(d.layers[0].op, 1); assert.equal(d.layers[0].lock, ''); assert.equal(d.layers[0].mode, 'multiply'); assert.equal(d.path[0].p.length, 1); assert.deepEqual(d.layers[1].adj.p.ch.rgb, [[0, 0], [255, 255]]); assert.equal(c.msgs[1].vers[0].cm, 12); assert.equal(c.msgs[1].v, 1); assert.equal(c.msgs[1].vers[1], null); assert.ok(!('doc' in c.msgs[2]) && !('vers' in c.msgs[2]));
 });
+test('versioni: ogni ritocco in fila, scambio, eliminazione', () => {
+  const m = { img: 'o', cm: 12, svg: '<svg/>' }; addVersion(m, { img: 'a', doc: 1, cm: 10 }); assert.deepEqual([m.img, m.v, m.vers.length, m.svg], ['a', 1, 2, undefined]);
+  assert.ok(version(m, 0)); assert.deepEqual([m.img, m.cm, m.svg, m.doc], ['o', 12, '<svg/>', undefined]); assert.equal(m.vers[0], null); assert.equal(m.vers[1].img, 'a'); assert.ok(!version(m, 0) && !version(m, 9));
+  addVersion(m, { img: 'b' }); assert.deepEqual([m.img, m.v, m.vers.map(q => q && q.img)], ['b', 2, ['o', 'a', null]]); dropVersion(m); assert.deepEqual([m.img, m.v, m.vers.length], ['a', 1, 2]); dropVersion(m); assert.deepEqual([m.img, m.cm, m.vers, m.v], ['o', 12, undefined, undefined]); dropVersion(m); assert.equal(m.img, 'o');
+});
+test('versioni: le chat di prima, con il solo originale da parte', () => { const m = upgrade({ img: 'r', doc: 1, orig: { img: 'o', cm: 5 } }); assert.deepEqual([m.v, m.vers, m.orig], [1, [{ img: 'o', cm: 5 }, null], undefined]); version(m, 0); assert.equal(m.img, 'o'); assert.equal(m.vers[1].doc, 1); });
+test('versioni lette da un file: i posti rovinati si saltano', () => { const c = tidyChat({ id: 'c1', msgs: [me('a', 'x'), ai('b', 'a', { img: png, v: 2, vers: [{ img: png, cm: 9 }, { img: 'no' }, null, { img: png }] }), ai('d', 'a', { img: png, v: 7, vers: [{ img: png }] })] }); assert.equal(c.msgs[1].v, 1); assert.deepEqual(c.msgs[1].vers.map(q => !!q), [true, false, true]); assert.ok(!('vers' in c.msgs[2])); });
