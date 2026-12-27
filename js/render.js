@@ -22,7 +22,7 @@ const INK = `#version 300 es
 precision highp float; precision highp sampler2D;
 in vec2 v; out vec4 o;
 uniform sampler2D uPhoto,uBase,uMask,uTat,uKeep;
-uniform vec3 uSkin; uniform float uOpacity,uAge,uFresh,uSpread,uSkip;
+uniform vec3 uSkin; uniform float uOpacity,uAge,uFresh,uSpread,uSkip,uSten;
 ${UVLIB}
 vec3 lin(vec3 c){ return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(.04045,c)); }
 vec3 srgb(vec3 c){ c=clamp(c,0.,1.); return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c)); }
@@ -40,6 +40,8 @@ void main(){
   k/=W; { float d=1.-pow(1.-min(k.a,1.),1.5); k*=d/max(k.a,1e-4); } // densita' ottica
   vec3 S=lin(src), low=lin(textureLod(uBase,v,4.).rgb);
   float a=k.a*uOpacity*m; vec3 c=k.a>.002?lin(clamp(k.rgb/k.a,0.,1.)):vec3(0.);
+  // stencil: restano solo le linee scure, nel viola della carta da ricalco
+  float ln=k.a*smoothstep(.55,.92,1.-lum(c))*m*uOpacity; vec3 sten=mix(S,S*vec3(.20,.12,.62)+vec3(.018,.008,.10),clamp(ln*.92,0.,1.));
   float Ls=lum(uSkin), shade=clamp(lum(S)/Ls,0.,2.5);
   // i riflessi stanno sull'epidermide, sopra l'inchiostro
   float spec=max(0.,min(S.r,min(S.g,S.b))-min(low.r,min(low.g,low.b))*1.12)*.9;
@@ -60,6 +62,7 @@ void main(){
     for(int i=0;i<14;i++){ float q=float(i)*2.39996, d=sqrt((float(i)+.5)/14.); halo+=tat(t+hr*d*vec2(cos(q),sin(q)),dx*4.,dy*4.).a; }
     halo=smoothstep(0.,.3,halo/14.)*(1.-a)*m*uFresh; r*=mix(vec3(1.),vec3(1.03,.83,.82),halo);
   }
+  r=mix(r,sten,uSten);
   o=vec4(srgb(r),1.);
 }`;
 
@@ -75,7 +78,7 @@ void main(){
     if(uGridOn>0.){ vec2 d=abs(fract(q+.5)-.5)/max(w,1e-5); float l=1.-smoothstep(.4,1.3,min(d.x,d.y)); vec2 e=abs(q)/max(w,1e-5); float ax=1.-smoothstep(.8,1.8,min(e.x,e.y));
       float vis=1.-smoothstep(.25,.6,max(w.x,w.y)); float R=max(uSize.x,uSize.y); vis*=1.-smoothstep(R*.8+2.,R+4.,length(q)); m*=1.-smoothstep(R*.8+2.,R+4.,length(q)); c=mix(c,vec3(1.),l*.55*vis*m); c=mix(c,vec3(.36,.24,.95),ax*m); }
     if(uBox>0.){ vec2 t=toTat(s.xy), f=max(fwidth(t),1e-5), d=min(abs(t),abs(1.-t))/f; vec2 z=min(1.5*f,vec2(.03)); bool in1=t.x>-z.x&&t.x<1.+z.x&&t.y>-z.y&&t.y<1.+z.y;
-      if(in1){ float l=1.-smoothstep(.5,1.5,min(d.x,d.y)); vec2 u=t*uSize; float along=d.x<d.y?u.y:u.x; float dash=step(.5,fract(along/max(uSize.x,uSize.y)*22.)); c=mix(c,mix(vec3(1.),vec3(.36,.24,.95),dash),l*.95*m); } }
+      if(in1){ float l=1.-smoothstep(.5,1.5,min(d.x,d.y)); c=mix(c,vec3(1.),l*.95*m); } }
   }
   o=vec4(c,1.);
 }`;
@@ -107,11 +110,11 @@ precision highp float; in vec2 v; in vec3 n1; in vec3 eye; out vec4 o; uniform s
 void main(){ if(texture(uMask,v).r<.5) discard; if(uBack>.5||dot(n1,eye)<0.){ o=vec4(0.); return; } vec2 k=clamp(v,0.,1.)*65535., h=floor(k/256.); o=vec4(h.x,k.x-h.x*256.,h.y,k.y-h.y*256.)/255.; }`;
 const BACKF = `#version 300 es
 precision highp float; in vec2 v; out vec4 o; uniform float uK;
-void main(){ vec2 d=v-vec2(.5,.42); vec3 c=mix(vec3(.145,.135,.23),vec3(.027,.031,.051),smoothstep(.0,.72,length(d*vec2(uK,1.)))); c+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/255.; o=vec4(c,1.); }`; // un filo di grana: niente gradini nella sfumatura
+void main(){ vec2 d=v-vec2(.5,.42); vec3 c=mix(vec3(.215,.215,.225),vec3(.078,.078,.086),smoothstep(.0,.72,length(d*vec2(uK,1.)))); c+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/255.; o=vec4(c,1.); }`; // un filo di grana: niente gradini nella sfumatura
 
 export class Renderer {
   constructor(canvas) {
-    const gl = this.gl = canvas.getContext('webgl2', { antialias: true, alpha: false, preserveDrawingBuffer: true });
+    const gl = this.gl = canvas.getContext('webgl2', { antialias: true, alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true });
     if (!gl) throw new Error('WebGL2 non disponibile');
     this.canvas = canvas; this.max = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), 8192);
     this.aniso = gl.getExtension('EXT_texture_filter_anisotropic');
@@ -188,13 +191,13 @@ export class Renderer {
     for (const l of layers) {
       if (!l.uvT || !l.tex) continue; dst = fb[k & 1]; k++; gl.bindFramebuffer(gl.FRAMEBUFFER, dst.f);
       this.bind(this.ink, [['uPhoto', src], ['uBase', photo], ['uMask', this.maskT], ['uTat', l.tex], ['uUV', l.uvT], ['uKeep', this.keepT || this.empty]]); gl.uniform1f(this.ink.u.uSkip, l.skip && this.keepT ? 1 : 0); this.xf(this.ink, l, g); const u = this.ink.u;
-      gl.uniform4f(u.uView, 2, 2, -1, -1); gl.uniform3f(u.uSkin, ...g.skin); gl.uniform1f(u.uOpacity, l.opacity * (l.fade ?? 1)); gl.uniform1f(u.uAge, look.age); gl.uniform1f(u.uFresh, look.fresh); gl.uniform1f(u.uSpread, look.spread);
+      gl.uniform4f(u.uView, 2, 2, -1, -1); gl.uniform3f(u.uSkin, ...g.skin); gl.uniform1f(u.uOpacity, l.opacity * (l.fade ?? 1)); const q = l.look || look; gl.uniform1f(u.uAge, q.age); gl.uniform1f(u.uFresh, q.fresh); gl.uniform1f(u.uSpread, q.spread); gl.uniform1f(u.uSten, q.sten || 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); src = dst.t;
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); if (!full && dst) { gl.bindTexture(gl.TEXTURE_2D, src); gl.generateMipmap(gl.TEXTURE_2D); }
     return { tex: src, w, h, fb: big ? fb : null, dst };
   }
-  clear(bg) { const gl = this.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.canvas.width, this.canvas.height); gl.clearColor(...bg, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); }
+  clear(bg) { const gl = this.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.canvas.width, this.canvas.height); gl.clearColor(...(bg || [0, 0, 0]), bg ? 1 : 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); }
   /** view: {x,y,s} in pixel del canvas: angolo in alto a sinistra e scala rispetto alla foto di lavoro. */
   /** o.cut: ridisegna solo la parte a sinistra di questo pixel, senza pulire il resto (confronto prima/dopo). */
   draw(tex, view, sel, g, o) {
@@ -213,9 +216,9 @@ export class Renderer {
   }
   sheets(P) { const gl = this.gl; gl.bindVertexArray(this.mv); for (const k of [0, 1]) { gl.uniform1f(P.u.uBack, k); gl.drawElements(gl.TRIANGLES, this.mn, gl.UNSIGNED_INT, 0); } gl.bindVertexArray(null); }
   draw3d(tex, c, sel, g, o) {
-    const gl = this.gl, W = this.canvas.width, H = this.canvas.height; this.clear([.027, .031, .051]); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.quad); gl.useProgram(this.backP.p); gl.uniform4f(this.backP.u.uView, 2, -2, -1, 1); gl.uniform1f(this.backP.u.uK, W / H); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    const gl = this.gl, W = this.canvas.width, H = this.canvas.height; this.clear([.078, .078, .086]); gl.colorMask(true, true, true, false); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.quad); gl.useProgram(this.backP.p); gl.uniform4f(this.backP.u.uView, 2, -2, -1, 1); gl.uniform1f(this.backP.u.uK, W / H); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); const P = this.mesh; this.bind(P, [['uImg', tex], ['uMask', this.maskT], ['uUV', sel ? sel.uvT : this.empty]]); this.xf(P, sel, g); this.cam(P, c, g, W, H);
-    gl.uniform1f(P.u.uClay, o.clay ? 1 : 0); gl.uniform1f(P.u.uGridOn, o.grid ? 1 : 0); gl.uniform1f(P.u.uBox, o.box ? 1 : 0); this.sheets(P); gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.disable(gl.DEPTH_TEST);
+    gl.uniform1f(P.u.uClay, o.clay ? 1 : 0); gl.uniform1f(P.u.uGridOn, o.grid ? 1 : 0); gl.uniform1f(P.u.uBox, o.box ? 1 : 0); this.sheets(P); gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.disable(gl.DEPTH_TEST); gl.colorMask(true, true, true, true);
   }
   /** Punto della foto (0..1) sotto un pixel della vista 3D, o null. */
   pick3d(c, g, x, y) {

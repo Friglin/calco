@@ -1,6 +1,6 @@
-# Prova tatuaggio
+# Calco
 
-Mostra un tatuaggio sulla foto di un cliente seguendo volume e centimetri reali della pelle.
+Il software per studi di tatuaggi: mostra un tatuaggio sulla foto di un cliente seguendo volume e centimetri reali della pelle.
 Gira tutto nel browser: nessun server, la foto non lascia il dispositivo.
 
     pip install onnx && sh tools/fetch_ai.sh   # una volta: prepara la rete in vendor/ (circa 42 MB, non nel repo)
@@ -20,18 +20,22 @@ Sito statico, senza server, installabile come programma su Windows, Mac, iPad e 
 5. **Disegni** (`js/designs.js`): toglie lo sfondo bianco dalle scansioni.
 
 ## Sezioni
-- **Prova** (`js/app.js`): lo stencil sulla foto.
-- **Studio stencil** (`js/chat.js`): una chat. Si scrive in basso, si allegano fino a 8 immagini di riferimento, le conversazioni restano a sinistra. Ogni disegno si prova sulla pelle, si ritocca, si stampa a misura, si scarica; il messaggio successivo modifica l'ultimo disegno. All'AI si dice solo che si parla di stencil su sfondo bianco: stile e formato sono preferenze facoltative, spente di partenza (`wording`). Ogni ritocco salvato è una versione, con i suoi livelli, fra i quadratini sotto il disegno: un clic la mette al posto dell'originale (`version`, `addVersion`).
+- **Home**: si trascina una foto e si prova subito, senza creare un progetto. La prova si salva da sola (`trial`) e con "Salva" diventa un progetto. Sotto, gli ultimi lavori.
+- **Prova** (`js/app.js`): la foto riempie la finestra. In basso i disegni, accanto al tatuaggio la sua scheda (misura, Stencil/Fresco/Guarito, intensità, altre regolazioni), "Pelle e misure" a sinistra, tutti i comandi nel menu "···".
+- **Stencil** (`js/chat.js`): una chat. Si scrive in basso, si allegano fino a 8 immagini di riferimento, le conversazioni restano a sinistra. Ogni disegno si prova sulla pelle, si ritocca, si stampa a misura, si scarica; il messaggio successivo modifica l'ultimo disegno. All'AI si dice solo che si parla di stencil su sfondo bianco: stile e formato sono preferenze facoltative, spente di partenza (`wording`). Ogni ritocco salvato è una versione, con i suoi livelli, fra i quadratini sotto il disegno: un clic la mette al posto dell'originale (`version`, `addVersion`).
   Dal sito risponde Gemini (`js/gemini.js`), chiamato dal browser con la chiave personale di chi lo usa: la chiave sta in `localStorage`, viaggia solo nell'intestazione verso Google e non è mai nel codice. Le immagini precedenti ripartono come allegati nuovi, perché Google pretende la firma sulle proprie; della conversazione viaggiano solo le parole. Su claude.ai le pagine non possono contattare Google: lì risponde Claude con disegni SVG (`sample`), e Gemini si usa con copia e incolla.
 - **Editor** (si apre con "Ritocca", "Disegna a mano" o dal cover-up), a tutto schermo e con strumenti, menu e scorciatoie come nei programmi di fotoritocco. `js/editor.js` vista, strumenti e comandi; `js/panels.js` interfaccia; `js/icons.js` icone (Lucide e Tabler, licenze in `js/ICONE.txt`); `js/document.js` livelli, maschere, metodi di fusione, cronologia e salvataggio; `js/pixels.js` regolazioni, filtri e selezioni; `js/brush.js` pennelli, testo e forme; `js/bezier.js` penna e trasformazioni; `js/stencil.js` da immagine a stencil. `js/studio.js` lo collega a chat, stencil salvati, cover-up, misura vera e controllo del tratto (`js/line.js`). Il bianco del foglio è carta: non finisce nel disegno.
-- **Cover-up** (`js/cover.js`, calcoli in `js/ink.js`, PDF in `js/report.js`), in tre passi. *Vecchio tatuaggio*: ricostruisce la pelle nuda, misura l'inchiostro (area, carico, colore rispetto alla pelle di quella foto), dice quanto è difficile e quanto grande serve il disegno; se i tatuaggi sono più di uno si spuntano quelli da coprire. *Disegno che lo copre*: prova tutti i disegni e li ordina, cerca la posizione, rinforza a puntini i punti scoperti, apre lo studio con il vecchio in trasparenza a misura. *Stampa e report*.
+- **Cover-up** (`js/cover.js`, calcoli in `js/ink.js`, PDF in `js/report.js`), dentro la stessa schermata della Prova: se la foto ha già un tatuaggio lo propone, il pannello si apre a destra e sotto ogni disegno c'è quanto nasconde. *Vecchio tatuaggio*: ricostruisce la pelle nuda, misura l'inchiostro (area, carico, colore rispetto alla pelle di quella foto), dice quanto è difficile e quanto grande serve il disegno; se i tatuaggi sono più di uno si spuntano quelli da coprire. *Disegno che lo copre*: prova tutti i disegni e li ordina, cerca la posizione, rinforza a puntini i punti scoperti, apre lo studio con il vecchio in trasparenza a misura. *Stampa e report*.
 - **Stampa a misura** (`js/print.js`): PDF A4 con il disegno grande come sulla pelle (stiramenti, specchio e tagli compresi), riga di controllo da 5 cm, correzione della stampante, vecchio tatuaggio in grigio per allineare. Con "Misura col metro" i centimetri sono quelli veri: si misura lungo la superficie, non in linea d'aria.
+
+## Aspetto e impostazioni
+`css/style.css` ha le variabili di colore in cima: superfici scure, pannelli di vetro, bianco per l'azione principale e la scelta attiva, viola solo per interruttori e stencil. `js/motion.js` tiene le animazioni (scheda che diventa foto, foglio da stencil che si posa e si stacca, selettori che scivolano) e si regola in Impostazioni (`js/settings.js`): complete, ridotte o spente, vetro, testo grande. Senza scelta vale quella del dispositivo.
 
 ## Progetti (`js/projects.js`, `js/store.js`)
 Ogni progetto ha cliente, note, stato, appuntamento, zone (automatiche o scelte), foto originale, stencil, composizione e versioni. Si salva da solo.
 - Archivio: IndexedDB nel browser. `projects` contiene le schede leggere, `blobs` foto, stencil, chat e risultato della scansione, così riaprire non rifà il riconoscimento.
 - File di progetto e backup sono JSON. L'importazione controlla i campi e non sovrascrive mai: se il progetto esiste ed è diverso crea una copia.
-- `js/menu.js` è la barra dei menu, `js/info.js` contiene i testi dei pulsanti "i".
+- `js/menu.js` è il menu "···" con tutti i comandi, `js/info.js` contiene i testi dei pulsanti "i".
 
 ## Limiti
 - L'archivio sta in un solo browser, senza password né sincronizzazione: cancellare i dati del sito cancella i progetti. Serve il backup.
