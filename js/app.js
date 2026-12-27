@@ -503,8 +503,8 @@ let now = 'home'; function section(v) {
 /* ---------- collegamento con i progetti ---------- */
 const refs = new WeakMap(); let refN = 0; const ref = o => { if (!o) return 0; if (!refs.has(o)) refs.set(o, ++refN); return refs.get(o); };
 const layersOut = () => S.layers.map(({ art, x, y, w, h, rot, flip, opacity, skip, area }) => ({ art, x, y, w, h, rot, flip, opacity, ...(skip ? { skip } : {}), ...(area ? { area } : {}) }));
-function reset() {
-  if (S.tool) tool(''); for (const l of S.layers) R.del(l.uvT); for (const a of arts.values()) R.del(a.tex); arts.clear(); nid = 1; past.length = next.length = 0; ph = null; zoneKey = shown = ''; cover?.reset();
+let resets = 0; function reset() {
+  resets++;  if (S.tool) tool(''); for (const l of S.layers) R.del(l.uvT); for (const a of arts.values()) R.del(a.tex); arts.clear(); nid = 1; past.length = next.length = 0; ph = null; zoneKey = shown = ''; cover?.reset();
   Object.assign(S, { layers: [], sel: -1, age: 1, part: 'avambraccio', depth: 1, rel: 1, cm: null, tab: 'foto', v3: false, clay: false, grid: false, zones: false, zbox: false, want: null }); hint(''); $('cal').hidden = true; $('ruler').setAttribute('hidden', '');
 }
 const api = {
@@ -528,7 +528,8 @@ const api = {
     if (p.work && ph) { S.age = p.work.age; S.layers = p.work.layers.filter(l => arts.has(l.art)).map(l => ({ ...l, dirty: true })); S.layers.forEach(keepOnSkin); S.sel = Math.min(p.work.sel, S.layers.length - 1); if (S.layers.length) S.tab = 'tat'; }
     lib(); ui(); draw(); if (lost) hint('Uno stencil del progetto non si apre più.'); return { done };
   },
-  async demo() { reset(); setPhoto(await loadImage('samples/braccio.jpg')); ph.how = ''; ph.demo = true; place(art(demo[0], .08, { sample: 0, name: SAMPLES[0][0] })); const l = sel(); resize(l, 7); l.x -= .02; l.y = .4; delete l.area; l.dirty = true; past.length = 0; lib(); ui(); draw(); },
+  /** Foto di esempio. Se mentre si scarica arriva una foto vera, o si apre un progetto, l'esempio non serve piu'. */
+  async demo() { reset(); const t = resets, im = await loadImage('samples/braccio.jpg'); if (ph || t !== resets) return; setPhoto(im); ph.how = ''; ph.demo = true; place(art(demo[0], .08, { sample: 0, name: SAMPLES[0][0] })); const l = sel(); resize(l, 7); l.x -= .02; l.y = .4; delete l.area; l.dirty = true; past.length = 0; lib(); ui(); draw(); },
   reset() { reset(); lib(); ui(); draw(); },
 };
 
