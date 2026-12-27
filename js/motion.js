@@ -21,9 +21,10 @@ export function thumbs() {
 /** Una scheda diventa la foto a tutto schermo, o torna scheda. from e to: riquadri; il velo resta finche' done non e' pronto. */
 export async function fly(src, from, to, { r0 = 24, r1 = 0, done = null } = {}) {
   if (calm.matches || !src || !from?.width || !to?.width) return done && await done;
-  const i = new Image(); i.src = src; i.className = 'fly'; i.alt = ''; try { await i.decode(); } catch { return done && await done; } const box = r => ({ left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
-  Object.assign(i.style, box(from), { borderRadius: r0 + 'px' }); document.body.append(i);
-  const a = i.animate([{ ...box(from), borderRadius: r0 + 'px' }, { ...box(to), borderRadius: r1 + 'px' }], { duration: 560, easing: SPRING, fill: 'forwards' });
+  const i = new Image(); i.src = src; i.className = 'fly'; i.alt = ''; try { await i.decode(); } catch { return done && await done; } const big = from.width * from.height > to.width * to.height ? from : to; // grande da subito: si muove solo la trasformazione, che non rallenta con la pagina occupata
+  const at = (r, q) => { const k = Math.max(r.width / big.width, r.height / big.height), c = (a, b) => Math.max(0, (1 - a / (b * k)) * 50).toFixed(2) + '%'; return { transform: `translate(${r.left + r.width / 2 - big.left - big.width / 2}px,${r.top + r.height / 2 - big.top - big.height / 2}px) scale(${k})`, clipPath: `inset(${c(r.height, big.height)} ${c(r.width, big.width)} round ${q / k}px)` }; };
+  Object.assign(i.style, { left: big.left + 'px', top: big.top + 'px', width: big.width + 'px', height: big.height + 'px' }, at(from, r0)); document.body.append(i);
+  const a = i.animate([at(from, r0), at(to, r1)], { duration: 560, easing: SPRING, fill: 'forwards' });
   try { await Promise.all([a.finished, done]); await i.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease-out', fill: 'forwards' }).finished; } finally { i.remove(); }
 }
 /** Il foglio da stencil si posa sulla pelle e si stacca. box: centro, misure e rotazione sullo schermo. */
