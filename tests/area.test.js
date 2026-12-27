@@ -8,10 +8,10 @@ function draw(boxes) { const kind = new Uint8Array(w * h), mask = new Uint8Array
 const left = Float32Array.from({ length: w * h }, (_, i) => i % w > 50 ? 1 : 0), names = A => A.list.map(e => e.name).sort(), at = (A, d, x, y) => areaAt(A, A.at[y * w + x], d.kind[y * w + x]);
 const torso = [['petto', 25, 20, 75, 45], ['addome', 25, 45, 75, 80], ['collo', 42, 8, 58, 20], ['braccio', 10, 20, 25, 50], ['avambraccio', 10, 50, 25, 80], ['spalla', 75, 18, 90, 30], ['braccio', 75, 30, 90, 55], ['avambraccio', 75, 55, 90, 85]];
 
-test('torso con le braccia attaccate: tre aree, e la spalla sta sia col busto sia col braccio', () => {
+test('torso con le braccia attaccate: ogni area tiene il suo centro, e il disegno puo\' continuare sulla spalla', () => {
   const d = draw(torso), A = areas(d.kind, d.mask, w, h, left);
-  assert.deepEqual(names(A), ['Braccio destro', 'Braccio sinistro', 'Collo', 'Petto e addome']);
-  const b = at(A, d, 50, 60), s = A.at[24 * w + 82]; assert.equal(b.name, 'Petto e addome'); assert.ok(b.zones.has(s)); assert.equal(at(A, d, 82, 24).name, 'Braccio sinistro');
+  assert.deepEqual(names(A), ['Braccio destro', 'Braccio sinistro', 'Collo', 'Petto e addome', 'Spalla sinistra']);
+  const b = at(A, d, 50, 60), s = A.at[24 * w + 82]; assert.equal(b.name, 'Petto e addome'); assert.ok(b.zones.has(s)); assert.ok(!b.home.has(s)); assert.ok(!b.home.has(A.at[12 * w + 50]), 'il centro non va sul collo'); assert.equal(at(A, d, 82, 24).name, 'Spalla sinistra');
   for (const [x, y] of [[15, 30], [15, 70], [80, 40], [80, 70]]) assert.ok(!b.zones.has(A.at[y * w + x]), `braccio dentro il busto in ${x},${y}`);
 });
 

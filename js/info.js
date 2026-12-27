@@ -1,10 +1,10 @@
 // Spiegazioni su richiesta: ogni <i data-i="chiave"> della pagina diventa un pulsante "i".
 const INFO = {
   photo: ['Foto del cliente', 'Carica la foto della parte da tatuare. Vengono meglio le foto nitide, con luce uniforme e la pelle ben visibile.', 'La foto resta su questo dispositivo: il riconoscimento avviene nel browser e niente viene inviato.'],
-  skin: ['Correggi pelle', 'Il tatuaggio compare solo dove l\'app vede pelle. Se manca un pezzo o ne prende troppo, qui lo aggiungi o lo togli con bacchetta magica e pennello.'],
-  zones: ['Zone del corpo', 'L\'app riconosce schiena, braccia, mani e così via, e dà a ogni zona la sua curvatura. La più grande serve anche a stimare i centimetri.', 'Nome sbagliato: cambialo nell\'elenco. Confine sbagliato: usa "Correggi confini". Se nella foto non si vede il viso, il busto viene considerato schiena.'],
+  skin: ['Correggi la pelle', 'Il tatuaggio compare solo dove l\'app vede pelle. Se manca un pezzo o ne prende troppo, qui lo aggiungi o lo togli con bacchetta magica e pennello.'],
+  zones: ['Zone del corpo', 'L\'app riconosce schiena, braccia, mani e così via, e dà a ogni zona la sua curvatura. La più grande serve anche a stimare i centimetri.', 'Nome sbagliato: cambialo nell\'elenco. Confine sbagliato: usa "Correggi i confini". Se nella foto non si vede il viso, il busto viene considerato schiena.'],
   colors: ['Colori sulla foto', 'Mostra ogni zona con il suo colore e il suo nome sopra la foto. Spariscono quando sposti un tatuaggio.'],
-  zfix: ['Correggi confini', 'Scegli una zona e colorala sulla foto: quella pelle prende la curvatura della zona scelta.', '"Togli" esclude quello che non è pelle, come vestiti o sfondo. Se togli troppo, passa a "Colora" e ripassaci sopra. Per togliere una zona intera usa il suo menu nell\'elenco.'],
+  zfix: ['Correggi i confini', 'Scegli una zona e colorala sulla foto: quella pelle prende la curvatura della zona scelta.', '"Togli" esclude quello che non è pelle, come vestiti o sfondo. Se togli troppo, passa a "Colora" e ripassaci sopra. Per togliere una zona intera usa il suo menu nell\'elenco.'],
   scale: ['Centimetri', 'Finché non li misuri sono stimati dalla foto e possono sbagliare del 10-20%.', 'Per averli reali: misura col metro un tratto di pelle vicino al tatuaggio, premi "Misura col metro", traccia la stessa linea sulla foto e scrivi quanto misura. Il disegno resta grande uguale sulla foto, si correggono i numeri e la stampa.'],
   shape: ['Curvatura del corpo', 'Quanto il disegno gira attorno al corpo. Si stringe troppo ai lati? Scegli "Più piatta". Sembra un adesivo? Scegli "Più curva".'],
   depth: ['Curvatura', '100% è la curva stimata dalla foto, 0% è un foglio piatto. Alzala o abbassala se il disegno gira troppo poco o troppo.'],
@@ -13,7 +13,7 @@ const INFO = {
   lib: ['Aggiungi un disegno', 'Tocca un disegno per metterlo sulla pelle. Prima trovi quelli del progetto, poi quattro esempi.'],
   design: ['Carica stencil', 'Va bene un\'immagine JPG, PNG, WebP o SVG. Lo sfondo bianco della carta viene tolto da solo.'],
   placed: ['Sulla pelle', 'I tatuaggi già messi sulla foto. Toccane uno per selezionarlo, la × per rimuoverlo. Tocca fuori dal disegno, o premi Esc, per nascondere la cornice tratteggiata; toccalo di nuovo per farla tornare.'],
-  area: ['Dove va', 'La parte del corpo su cui sta il disegno. Da lì non esce: se lo metti su petto e addome non finisce sulle braccia, neanche quando lo trascini o lo ingrandisci.', 'Scegline un\'altra per spostarlo. "Tutto il corpo" lo lascia passare da una parte all\'altra, per esempio dalla spalla al petto.'],
+  area: ['Zona del corpo', 'Accesa c\'è la parte dove sta il tatuaggio. Toccane un\'altra e ci va, al centro.', 'Trascinandolo resta lì: dal petto può scendere sull\'addome, ma non passa su spalle, collo o braccia. Un disegno grande può comunque continuare sulla spalla vicina, come sulla pelle vera.', '"Libero" toglie il limite.'],
   width: ['Larghezza', 'Larghezza del tatuaggio in centimetri, misurata sulla pelle seguendo la curva.'],
   height: ['Altezza', 'Altezza in centimetri. Togli "Mantieni le proporzioni" per allungare o schiacciare il disegno, oppure trascina i punti sui lati.'],
   lock: ['Mantieni le proporzioni', 'Se attivo, larghezza e altezza cambiano insieme e il disegno non si deforma.'],
@@ -40,7 +40,7 @@ const INFO = {
   cvover: ['Disegnare sopra il vecchio', 'Apre il foglio a mano con il vecchio tatuaggio in trasparenza, steso in piano e a misura. Disegni o ritocchi seguendo le sue forme e, con "Prova sulla pelle", il risultato torna esattamente al suo posto.'],
   cvprint: ['Stampa a misura', 'Lo stencil esce sui fogli A4 grande come lo vedi sulla pelle, con una riga da 5 cm per controllare. Nella finestra di stampa puoi aggiungere il vecchio in grigio, per allineare il foglio sul corpo.', 'Il ricalco è il vecchio tatuaggio steso in piano a grandezza reale: utile per disegnare a mano il cover-up su carta.'],
   cvrep: ['Report', 'Un PDF di una o due pagine con foto, mappa, misure, simulazione e consigli, da mostrare al cliente o tenere nella scheda.'],
-  pzones: ['Zone del progetto', 'Automatico: l\'app riconosce le zone dalla foto. Se le scegli tu, userà solo quelle: è utile nei primi piani, dove spesso l\'AI sbaglia. "Fianco" non viene riconosciuto da solo: se la scegli con altre zone, colorala con "Correggi confini".'],
+  pzones: ['Zone del progetto', 'Automatico: l\'app riconosce le zone dalla foto. Se le scegli tu, userà solo quelle: è utile nei primi piani, dove spesso l\'AI sbaglia. "Fianco" non viene riconosciuto da solo: se la scegli con altre zone, colorala con "Correggi i confini".'],
   pphoto: ['Foto originale', 'Resta salvata com\'è nel progetto, senza tatuaggio. Se la sostituisci, il riconoscimento riparte.'],
   part: ['Stencil del progetto', 'Puoi sceglierne più di uno. Il primo viene messo sulla pelle da solo quando crei il progetto.'],
 };

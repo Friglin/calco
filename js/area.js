@@ -1,5 +1,6 @@
 // Aree del corpo su cui un tatuaggio puo' stare: petto e addome, un braccio, una gamba... Funzioni pure.
 // Un disegno resta nella sua area: dal busto non passa sulle braccia, neanche se nella foto si toccano.
+// home = zone dove puo' stare il centro del disegno (quello che dice il nome dell'area); zones = fin dove il disegno puo' arrivare: da petto a spalla la pelle e' una.
 import { KINDS, zones } from './geometry.js';
 
 const FAM = { schiena: 'busto', petto: 'busto', addome: 'busto', fianco: 'busto', braccio: 'braccio', avambraccio: 'braccio', mano: 'braccio', coscia: 'gamba', polpaccio: 'gamba', piede: 'gamba', testa: 'testa', collo: 'testa', spalla: 'spalla' };
@@ -15,7 +16,7 @@ function title(fam, parts, side) {
 
 /**
  * kind: parte per cella, mask: pelle, left: > .5 = lato sinistro della persona (o null), smooth(a, b): vero se fra le zone a e b
- * la pelle continua senza un bordo. Ritorna { at, list }: list = { id, name, area, zones: Set di zone }, at = zona per cella.
+ * la pelle continua senza un bordo. Ritorna { at, list }: list = { id, name, area, home e zones: Set di zone }, at = zona per cella.
  */
 export function areas(kind, mask, w, h, left = null, smooth = () => false) {
   const { at, list } = zones(kind, mask, w, h), tot = list.reduce((a, z) => a + z.area, 0) || 1, lato = new Float64Array(list.length + 1), rim = new Float64Array(list.length + 1), up = list.map((_, i) => i), find = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
@@ -24,32 +25,32 @@ export function areas(kind, mask, w, h, left = null, smooth = () => false) {
   const as = new Map(); for (const z of list) { if (KINDS[z.k] !== 'testa' || [...z.near.keys()].some(q => KINDS[list[q - 1].k] === 'collo')) continue; const o = [...z.near].filter(([q]) => FAM[KINDS[list[q - 1].k]] !== 'testa' && smooth(z.id, q)).sort((a, b) => b[1] - a[1])[0]; if (o) as.set(z.id, list[o[0] - 1]); }
   // una spalla che arriva fino all'avambraccio e' tutto il braccio: non fa parte del busto
   for (const z of list) if (KINDS[z.k] === 'spalla' && [...z.near].some(([q, c]) => c > 3 && KINDS[list[q - 1].k] === 'avambraccio')) as.set(z.id, { k: KINDS.indexOf('braccio') });
-  const fam = z => FAM[KINDS[(as.get(z.id) || z).k]], limb = z => /braccio|gamba/.test(fam(z)), side = z => { if (!left || !limb(z)) return ''; const v = lato[z.id] / z.area; return v > .7 ? 's' : v < .3 ? 'd' : ''; }, big = list.filter(z => z.area >= .03 * tot);
+  const fam = z => FAM[KINDS[(as.get(z.id) || z).k]], limb = z => /braccio|gamba/.test(fam(z)), side = z => { if (!left || !(limb(z) || fam(z) === 'spalla')) return ''; const v = lato[z.id] / z.area; return v > .7 ? 's' : v < .3 ? 'd' : ''; }, big = list.filter(z => z.area >= .03 * tot);
   const sides = new Map(list.map(z => [z.id - 1, side(z)])), join = (a, b) => { a = find(a); b = find(b); if (a === b) return; const s = sides.get(a) || sides.get(b); up[b] = a; sides.set(a, s); };
   const clash = (a, b) => { const s = sides.get(find(a)), t = sides.get(find(b)); return s && t && s !== t; };
   // pezzi dello stesso arto; braccio e gamba che continuano uno nell'altro senza un bordo sono lo stesso arto letto male
   for (const z of [...list].sort((a, b) => b.area - a.area)) for (const q of z.near.keys()) { const o = list[q - 1]; if (o.area > z.area || !limb(z) || !limb(o)) continue; if (fam(o) === fam(z) ? !clash(z.id - 1, q - 1) : smooth(z.id, q)) join(z.id - 1, q - 1); }
-  const G = new Map(); for (const z of list) { const f = fam(z), r = find(z.id - 1), key = limb(z) ? 'arto' + r : f; if (!G.has(key)) G.set(key, { fam: f, zones: new Set(), parts: {}, by: {}, area: 0, side: limb(z) ? sides.get(r) : '' }); const e = G.get(key); e.zones.add(z.id); e.area += z.area; e.by[f] = (e.by[f] || 0) + z.area; { const k = KINDS[(as.get(z.id) || z).k]; e.parts[k] = (e.parts[k] || 0) + z.area; } }
+  const G = new Map(); for (const z of list) { const f = fam(z), r = find(z.id - 1), key = limb(z) ? 'arto' + r : f === 'spalla' ? f + side(z) : f; if (!G.has(key)) G.set(key, { fam: f, zones: new Set(), parts: {}, by: {}, area: 0, side: limb(z) ? sides.get(r) : side(z) }); const e = G.get(key); e.zones.add(z.id); e.area += z.area; e.by[f] = (e.by[f] || 0) + z.area; { const k = KINDS[(as.get(z.id) || z).k]; e.parts[k] = (e.parts[k] || 0) + z.area; } }
   let A = [...G.values()]; for (const e of A) if (e.by.gamba && e.by.braccio) { e.fam = e.by.gamba > e.by.braccio ? 'gamba' : 'braccio'; for (const k in e.parts) if (FAM[k] !== e.fam) delete e.parts[k]; }
   // due pezzi separati dello stesso arto (una manica rimboccata, un bracciale) sono la stessa area
   A = A.filter(e => { const f = e.side && A.find(o => o.fam === e.fam && o.side === e.side); if (!f || f === e) return true; for (const z of e.zones) f.zones.add(z); for (const k in e.parts) f.parts[k] = (f.parts[k] || 0) + e.parts[k]; f.area += e.area; e.gone = 1; return false; });
   const get = f => A.filter(e => e.fam === f), touch = (e, z) => [...z.near.keys()].some(q => e.zones.has(q));
-  A.forEach(e => (e.core = e.area));
-  // la spalla fa parte del busto e del braccio che le e' attaccato; il collo anche del busto
-  const sp = get('spalla')[0], trunk = get('busto')[0], head = get('testa')[0]; if (sp) { let used = 0; for (const id of sp.zones) { const z = list[id - 1]; for (const e of A) if (e !== sp && (e === trunk || (e.fam === 'braccio' && touch(e, z)))) { e.zones.add(id); used++; } } if (used) A = A.filter(e => e !== sp); }
-  if (trunk && head) for (const id of [...head.zones]) if (KINDS[list[id - 1].k] === 'collo' && touch(trunk, list[id - 1])) trunk.zones.add(id);
+  A.forEach(e => { e.core = e.area; e.home = new Set(e.zones); });
+  // un disegno sul busto o sul braccio puo' continuare sulla spalla e viceversa; dal busto anche sul collo
+  const trunk = get('busto')[0], head = get('testa')[0]; for (const sp of get('spalla')) for (const id of sp.home) { const z = list[id - 1]; for (const e of A) if (e === trunk || (e.fam === 'braccio' && [...z.near.keys()].some(q => e.home.has(q)))) { e.zones.add(id); for (const q of e.home) sp.zones.add(q); } }
+  if (trunk && head) for (const id of [...head.zones]) if (KINDS[list[id - 1].k] === 'collo' && touch(trunk, list[id - 1])) { trunk.zones.add(id); for (const q of trunk.home) head.zones.add(q); }
   // l'anca continua nella coscia: li' il disegno puo' passare, se la pelle non ha un bordo
   if (trunk) for (const e of get('gamba')) for (const id of [...e.zones]) { const z = list[id - 1]; if (KINDS[z.k] === 'coscia') for (const q of z.near.keys()) if (FAM[KINDS[list[q - 1].k]] === 'busto' && smooth(id, q)) trunk.zones.add(id); }
   // macchie lette male: un pezzo piccolo chiuso dentro un'area ne fa parte
-  for (const z of list) { if (z.area > .05 * tot) continue; for (const e of A) { if (e.zones.has(z.id)) continue; let c = 0; for (const [q, n] of z.near) if (e.zones.has(q)) c += n; if (c > .7 * rim[z.id]) { e.zones.add(z.id); } } }
+  for (const z of list) { if (z.area > .05 * tot) continue; for (const e of A) { if (e.zones.has(z.id)) continue; let c = 0; for (const [q, n] of z.near) if (e.zones.has(q)) c += n; if (c > .7 * rim[z.id]) { e.zones.add(z.id); if (![...A].some(o => o.home.has(z.id) && o.core >= .012 * tot)) e.home.add(z.id); } } }
   const n = {}; A = A.filter(e => e.core >= .012 * tot || A.length === 1).sort((a, b) => b.core - a.core); for (const e of A) { const k = e.side ? e.fam + '-' + e.side : e.fam; n[k] = (n[k] || 0) + 1; e.id = k + (n[k] > 1 ? n[k] : ''); e.name = title(e.fam, e.parts, e.side); }
   const names = {}; for (const e of A) names[e.name] = (names[e.name] || 0) + 1; const seen = {}; for (const e of A) if (names[e.name] > 1) { seen[e.name] = (seen[e.name] || 0) + 1; e.name += ' ' + seen[e.name]; }
-  return { at, list: A.map(({ id, name, zones, core, fam }) => ({ id, name, zones, area: core, fam })) };
+  return { at, list: A.map(({ id, name, home, zones, core, fam }) => ({ id, name, home, zones, area: core, fam })) };
 }
 
-/** Area di partenza per un disegno appoggiato in una cella: quella di cui la zona fa parte davvero; per la spalla il braccio, se si vede. */
+/** Area di partenza per un disegno appoggiato in una cella: quella di cui la zona fa parte davvero. */
 export function areaAt(A, zone, kind) {
-  const l = A.list.filter(e => e.zones.has(zone)); if (l.length < 2) return l[0] || null; const f = FAM[KINDS[kind]]; return l.find(e => e.fam === f) || (f === 'spalla' && l.find(e => e.fam === 'braccio')) || l[0];
+  const l = A.list.filter(e => e.home.has(zone)); if (!l.length) l.push(...A.list.filter(e => e.zones.has(zone))); if (l.length < 2) return l[0] || null; const f = FAM[KINDS[kind]]; return l.find(e => e.fam === f) || l[0];
 }
 
 /** Cella dell'area piu' vicina a (x, y) in celle, o -1. */

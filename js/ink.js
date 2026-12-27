@@ -106,9 +106,24 @@ export const SURE = .93, MAYBE = .78;
  * Tatuaggi gia' presenti. o: come readInk, piu' paint (correzioni per cella: 1 e' tatuaggio, -1 no); d: { gw, gh, vol, gm, perCm, rel, kind }.
  * Ritorna null, o { r, g, m, maybe }: m contiene solo i tatuaggi sicuri; maybe quelli da chiedere, che non entrano nelle misure finche' non si confermano.
  */
+/**
+ * Capezzoli e ombelico hanno il colore e i bordi di un tatuaggio piccolo. Qui: macchie tonde, al massimo larghe come un'areola, staccate dal resto e al posto giusto
+ * (petto: meta' bassa e lontano dal centro; addome: vicino alla mezzeria del busto). Sull'addome anche le briciole di peli lungo la mezzeria, se li' vicino non c'e' un tatuaggio vero. Ritorna gli indici da togliere. forced: 1 dove l'ha segnato l'utente.
+ */
+export function anatomy(ink, cell, kind, gm, w, h, gw, gh, perCm, forced = null) {
+  const P = G.KINDS.indexOf('petto'), A = G.KINDS.indexOf('addome'), box = k => { const X = [], Y = []; for (let i = 0; i < kind.length; i++) if (kind[i] === k && gm[i]) { X.push(i % gw); Y.push(i / gw | 0); } if (X.length < 40) return null; X.sort((a, b) => a - b); Y.sort((a, b) => a - b); const q = (v, t) => v[Math.min(v.length - 1, v.length * t | 0)]; return { x0: q(X, .02), x1: q(X, .98), y0: q(Y, .02), y1: q(Y, .98) }; };
+  const p = box(P), a = box(A), out = []; if (!p && !a) return out; const s = w / gw, { at, list } = G.zones(new Uint8Array(w * h), ink, w, h), n = list.length, B = list.map(() => [w, h, 0, 0, 0, 0, 0]); // x0 y0 x1 y1 petto addome segnati
+  for (let i = 0; i < w * h; i++) if (at[i]) { const b = B[at[i] - 1], x = i % w, y = i / w | 0, k = kind[cell[i]]; if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; if (k === P) b[4]++; else if (k === A) b[5]++; if (forced && forced[i]) b[6]++; }
+  const cm = B.map(b => [(b[2] - b[0] + 1) / s / perCm, (b[3] - b[1] + 1) / s / perCm]), real = a && B.some((b, j) => b[5] > .3 * list[j].area && Math.max(...cm[j]) > 3.5), drop = new Uint8Array(n + 1), mid = p && a ? (a.x0 + a.x1) / 2 : a ? (a.x0 + a.x1) / 2 : 0;
+  B.forEach((b, j) => { const z = list[j], [W, H] = cm[j], big = Math.max(W, H), round = z.area > .45 * (b[2] - b[0] + 1) * (b[3] - b[1] + 1) && big < 2.2 * Math.min(W, H); if (b[6]) return; const x = (b[0] + b[2]) / 2 / s, y = (b[1] + b[3]) / 2 / s;
+    if (p && round && b[4] > .5 * z.area && big < 5) { const v = (y - p.y0) / (p.y1 - p.y0), u = Math.abs((x - p.x0) / (p.x1 - p.x0) - .5); if (v > .35 && u > .12) drop[j + 1] = 1; }
+    else if (a && b[5] > .5 * z.area && big < (round ? 3.5 : 2.5) && (round || !real) && Math.abs(x - mid) < (round ? .22 : .12) * (a.x1 - a.x0)) drop[j + 1] = 1; });
+  for (let i = 0; i < w * h; i++) if (at[i] && drop[at[i]]) out.push(i); return out;
+}
 export function readTattoos({ px, mask, prob, w, h, nrm, paint }, { gw, gh, vol, gm, perCm, rel = null, kind }) {
   const cell = new Int32Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) cell[y * w + x] = Math.min(gh - 1, y * gh / h | 0) * gw + Math.min(gw - 1, x * gw / w | 0);
   if (paint) prob = prob.map((v, i) => { const q = paint[cell[i]]; return q > 0 ? 1 : q < 0 ? 0 : v; }); const r = readInk({ px, mask, prob, w, h, nrm, sure: paint && Uint8Array.from(cell, c => paint[c] > 0 ? 1 : 0) }); if (!r) return null;
+  for (const i of anatomy(r.ink, cell, kind, gm, w, h, gw, gh, perCm, paint && Uint8Array.from(cell, c => paint[c] > 0 ? 1 : 0))) { r.ink[i] = 0; r.k[i] = 0; for (const t of r.T) t[i] = 1; }
   let g = toGrid(r, w, h, gw, gh, vol, gm, perCm, rel), m = measure(g, r, w, h, kind); let ids = 0; for (const v of m.at) if (v > ids) ids = v; const top = new Float32Array(ids + 1); for (let i = 0; i < w * h; i++) if (r.ink[i]) { const id = m.at[cell[i]]; if (prob[i] > top[id]) top[id] = prob[i]; }
   const list = m.list.map(z => ({ ...z, sure: top[z.id], cells: [...m.at.keys()].filter(i => m.at[i] === z.id && g.cov[i] > .1) })), maybe = list.filter(z => z.sure < SURE && z.sure >= MAYBE && z.ink >= .4).slice(0, 3), keep = new Set(list.filter(z => z.sure >= SURE).map(z => z.id));
   let cut = 0; for (let i = 0; i < w * h; i++) if (r.ink[i] && !keep.has(m.at[cell[i]])) { r.ink[i] = 0; r.k[i] = 0; for (const t of r.T) t[i] = 1; cut++; } if (cut) { g = toGrid(r, w, h, gw, gh, vol, gm, perCm, rel); m = measure(g, r, w, h, kind); }

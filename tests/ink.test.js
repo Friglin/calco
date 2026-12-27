@@ -35,3 +35,11 @@ test('la copertura guarda solo i tatuaggi scelti, e la difficolta\' cresce col n
 test('dove manca inchiostro ne chiede quanto basta: aggiunto quello, il vecchio non si vede piu\'', () => {
   const gm = new Uint8Array(n).fill(1), r = I.readInk(scene([.3, .3, .3])), g = I.toGrid(r, W, H, W, H, new Float32Array(n), gm, 10), N = [0, 1, 2].map(() => new Float32Array(n).fill(1)), miss = I.missing(g, N), i = 60 * W + 80; assert.ok(miss[i] > .3 && miss[60 * W + 20] === 0); const M = N.map(q => q.map((v, j) => v * (1 - .96 * miss[j]))); assert.ok(I.leftover(g, M).left < .08);
 });
+
+test('capezzoli e ombelico non sono tatuaggi; una scritta e una macchia segnata a mano si\'', async () => {
+  const { anatomy } = await import('../js/ink.js'), { KINDS } = await import('../js/geometry.js'), w = 200, h = 200, n = w * h, kind = new Uint8Array(n), gm = new Uint8Array(n).fill(1), ink = new Uint8Array(n), cell = Int32Array.from({ length: n }, (_, i) => i), P = KINDS.indexOf('petto'), A = KINDS.indexOf('addome');
+  for (let i = 0; i < n; i++) kind[i] = i < n / 2 ? P : A; const dot = (x, y, r) => { for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) if (a * a + b * b <= r * r) ink[(y + b) * w + x + a] = 1; }, box = (x0, y0, x1, y1) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) ink[y * w + x] = 1; };
+  dot(45, 70, 6); dot(155, 70, 6); dot(100, 160, 4); box(60, 20, 140, 32); const all = ink.reduce((a, v) => a + v, 0), out = new Set(anatomy(ink, cell, kind, gm, w, h, w, h, 5)); // 5 celle per cm: macchie da 2,6 e 1,8 cm
+  for (const [x, y] of [[45, 70], [155, 70], [100, 160]]) assert.ok(out.has(y * w + x)); assert.ok(!out.has(25 * w + 100)); assert.equal(all - out.size, 80 * 12);
+  const forced = new Uint8Array(n); forced[70 * w + 45] = 1; assert.ok(!anatomy(ink, cell, kind, gm, w, h, w, h, 5, forced).includes(70 * w + 45));
+});

@@ -11,6 +11,7 @@ export const skinOf = (ph, o) => G.fuse(ph.lab, ph.even, ph.w, ph.h, B.skinMaps(
 
 /** Dalla maschera alla griglia: pelle, pezzi separati, spessore, corpo coperto dai vestiti, volume dal contorno. ph.net: uscite della rete o niente. */
 export function cells(ph, w, h) {
+  const p = ph.pre; ph.pre = null; if (p && p.mask === ph.mask && p.net === ph.net && p.D === ph.D) return Object.assign(ph, p.cells); // gia' pronte dal worker
   ph.gm = G.resample(ph.mask, ph.w, ph.h, w, h).map(v => v > .5 ? 1 : 0); ph.parts = ph.D ? G.splitParts(ph.gm, ph.D, w, h) : Int32Array.from(ph.gm);
   if (ph.net && ph.D) { const f = B.headMap(ph.net, w, h), c = new Map(); ph.parts.forEach((l, i) => { if (!l) return; const v = c.get(l) || [0, 0]; v[0]++; if (f[i] > .5) v[1]++; c.set(l, v); }); // le orecchie restano attaccate al viso
     const L = [...c].filter(([, v]) => v[1] > .5 * v[0] || v[1] > 60).sort((a, b) => b[1][1] - a[1][1]); if (L.length > 1) { const join = new Set(L.slice(1).filter(([, v]) => v[1] > .5 * v[0]).map(([l]) => l)); ph.parts = ph.parts.map(l => join.has(l) ? L[0][0] : l); } }
