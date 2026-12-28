@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { areas, areaAt, nearest, seams, snap } from '../js/area.js';
-import { KINDS, tattooMap } from '../js/geometry.js';
+import { KINDS, sweep, tattooMap } from '../js/geometry.js';
 
 const w = 100, h = 100, K = k => KINDS.indexOf(k);
 function draw(boxes) { const kind = new Uint8Array(w * h), mask = new Uint8Array(w * h); for (const [k, x0, y0, x1, y1] of boxes) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { kind[y * w + x] = K(k); mask[y * w + x] = 1; } return { kind, mask }; }
@@ -58,4 +58,14 @@ test('il confine sbagliato si aggancia al bordo della foto, e dove non c\'e\' un
 test('spalla che copre tutto il braccio fino all\'avambraccio: e\' braccio, il busto non ci passa', () => {
   const d = draw([['petto', 25, 20, 75, 45], ['addome', 25, 45, 75, 80], ['braccio', 10, 20, 25, 50], ['avambraccio', 10, 50, 25, 80], ['spalla', 75, 18, 90, 55], ['avambraccio', 75, 55, 90, 85]]), A = areas(d.kind, d.mask, w, h, left), b = at(A, d, 50, 60);
   assert.deepEqual(names(A), ['Braccio destro', 'Braccio sinistro', 'Petto e addome']); assert.ok(!b.zones.has(A.at[30 * w + 82])); assert.equal(at(A, d, 82, 30).name, 'Braccio sinistro');
+});
+
+test('briciole di addome rimaste sulla coscia dopo una correzione: il disegno non ci si aggancia', () => {
+  const d = draw([['addome', 20, 10, 80, 50], ['coscia', 20, 54, 48, 98], ['coscia', 52, 54, 80, 98]]); d.kind[80 * w + 34] = K('addome'); // una cella sola, in mezzo alla coscia
+  const A = areas(d.kind, d.mask, w, h, left, () => true), b = at(A, d, 50, 30), leg = A.at[70 * w + 30]; assert.ok(!b.home.has(A.at[80 * w + 34]), 'non e\' un posto valido'); assert.ok(!b.zones.has(leg), 'e non fa da ponte verso la coscia');
+  const k = sweep(d.kind, d.mask, w, h); assert.equal(k[80 * w + 34], K('coscia')); assert.equal(k[30 * w + 50], K('addome')); assert.equal(sweep(k, d.mask, w, h), k, 'niente da fare: stesso elenco');
+});
+
+test('anca e coscia: il disegno continua da solo, ma non se i confini li ha corretti la persona', () => {
+  const d = draw([['addome', 20, 10, 80, 50], ['coscia', 20, 50, 48, 98]]), leg = A => A.at[70 * w + 30], z = s => { const A = areas(d.kind, d.mask, w, h, left, () => true, s); return at(A, d, 50, 30).zones.has(leg(A)); }; assert.equal(z(false), true); assert.equal(z(true), false);
 });

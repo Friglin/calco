@@ -486,6 +486,16 @@ export function zones(kind, mask, w, h) {
   return { at, list };
 }
 
+/**
+ * Correggendo le zone a mano restano briciole della parte di prima, anche di una cella sola: invisibili, ma il disegno ci si
+ * aggancerebbe. Ogni pezzetto prende il nome della zona che lo circonda. Ritorna kind stesso se non c'e' niente da fare.
+ */
+export function sweep(kind, mask, w, h, share = .0008) {
+  let out = kind; for (let t = 0; t < 3; t++) { const { at, list } = zones(out, mask, w, h), tot = list.reduce((a, z) => a + z.area, 0), lim = Math.max(6, tot * share), to = new Map();
+    for (const z of list) if (z.area < lim) { const o = [...z.near].filter(([q]) => list[q - 1].area > z.area).sort((a, b) => b[1] - a[1])[0]; if (o) to.set(z.id, list[o[0] - 1].k); }
+    if (!to.size) break; if (out === kind) out = kind.slice(); for (let i = 0; i < at.length; i++) if (to.has(at[i])) out[i] = to.get(at[i]); } return out;
+}
+
 export const backView = kind => kind.map(k => k === K.petto || k === K.addome ? K.schiena : k);
 
 /** Assegna un tipo alla pelle aggiunta dopo, partendo dalle celle gia' note piu' vicine. */

@@ -18,7 +18,7 @@ function title(fam, parts, side) {
  * kind: parte per cella, mask: pelle, left: > .5 = lato sinistro della persona (o null), smooth(a, b): vero se fra le zone a e b
  * la pelle continua senza un bordo. Ritorna { at, list }: list = { id, name, area, home e zones: Set di zone }, at = zona per cella.
  */
-export function areas(kind, mask, w, h, left = null, smooth = () => false) {
+export function areas(kind, mask, w, h, left = null, smooth = () => false, strict = false) {
   const { at, list } = zones(kind, mask, w, h), tot = list.reduce((a, z) => a + z.area, 0) || 1, lato = new Float64Array(list.length + 1), rim = new Float64Array(list.length + 1), up = list.map((_, i) => i), find = i => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
   for (let i = 0; i < at.length; i++) { const z = at[i]; if (!z) continue; if (left) lato[z] += left[i]; const x = i % w; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j < 0 || j >= at.length || at[j] !== z) rim[z]++; }
   // un viso sta sopra un collo: se non lo tocca e la pelle continua in un'altra parte e' una lettura sbagliata (di solito un ritratto tatuato)
@@ -35,14 +35,15 @@ export function areas(kind, mask, w, h, left = null, smooth = () => false) {
   // due pezzi separati dello stesso arto (una manica rimboccata, un bracciale) sono la stessa area
   A = A.filter(e => { const f = e.side && A.find(o => o.fam === e.fam && o.side === e.side); if (!f || f === e) return true; for (const z of e.zones) f.zones.add(z); for (const k in e.parts) f.parts[k] = (f.parts[k] || 0) + e.parts[k]; f.area += e.area; e.gone = 1; return false; });
   const get = f => A.filter(e => e.fam === f), touch = (e, z) => [...z.near.keys()].some(q => e.zones.has(q));
-  A.forEach(e => { e.core = e.area; e.home = new Set(e.zones); });
+  // un pezzetto staccato (pelle fra i trafori di un pizzo, un residuo di correzione) non e' un posto dove appoggiare il centro del disegno
+  const crumb = id => list[id - 1].area < .004 * tot; A.forEach(e => { e.core = e.area; e.home = new Set([...e.zones].filter(id => !crumb(id))); if (!e.home.size) e.home = new Set(e.zones); });
   // un disegno sul busto o sul braccio puo' continuare sulla spalla e viceversa; dal busto anche sul collo
   const trunk = get('busto')[0], head = get('testa')[0]; for (const sp of get('spalla')) for (const id of sp.home) { const z = list[id - 1]; for (const e of A) if (e === trunk || (e.fam === 'braccio' && [...z.near.keys()].some(q => e.home.has(q)))) { e.zones.add(id); for (const q of e.home) sp.zones.add(q); } }
   if (trunk && head) for (const id of [...head.zones]) if (KINDS[list[id - 1].k] === 'collo' && touch(trunk, list[id - 1])) { trunk.zones.add(id); for (const q of trunk.home) head.zones.add(q); }
-  // l'anca continua nella coscia: li' il disegno puo' passare, se la pelle non ha un bordo
-  if (trunk) for (const e of get('gamba')) for (const id of [...e.zones]) { const z = list[id - 1]; if (KINDS[z.k] === 'coscia') for (const q of z.near.keys()) if (FAM[KINDS[list[q - 1].k]] === 'busto' && smooth(id, q)) trunk.zones.add(id); }
+  // l'anca continua nella coscia: li' il disegno puo' passare, se la pelle non ha un bordo; strict: i confini li ha messi la persona e valgono i suoi
+  if (trunk && !strict) for (const e of get('gamba')) for (const id of [...e.zones]) { const z = list[id - 1]; if (KINDS[z.k] === 'coscia') for (const q of z.near.keys()) if (FAM[KINDS[list[q - 1].k]] === 'busto' && !crumb(q) && smooth(id, q)) trunk.zones.add(id); }
   // macchie lette male: un pezzo piccolo chiuso dentro un'area ne fa parte
-  for (const z of list) { if (z.area > .05 * tot) continue; for (const e of A) { if (e.zones.has(z.id)) continue; let c = 0; for (const [q, n] of z.near) if (e.zones.has(q)) c += n; if (c > .7 * rim[z.id]) { e.zones.add(z.id); if (![...A].some(o => o.home.has(z.id) && o.core >= .012 * tot)) e.home.add(z.id); } } }
+  for (const z of list) { if (z.area > .05 * tot) continue; for (const e of A) { if (e.zones.has(z.id)) continue; let c = 0; for (const [q, n] of z.near) if (e.zones.has(q)) c += n; if (c > .7 * rim[z.id]) { e.zones.add(z.id); if (!crumb(z.id) && ![...A].some(o => o.home.has(z.id) && o.core >= .012 * tot)) e.home.add(z.id); } } }
   const n = {}; A = A.filter(e => e.core >= .012 * tot || A.length === 1).sort((a, b) => b.core - a.core); for (const e of A) { const k = e.side ? e.fam + '-' + e.side : e.fam; n[k] = (n[k] || 0) + 1; e.id = k + (n[k] > 1 ? n[k] : ''); e.name = title(e.fam, e.parts, e.side); }
   const names = {}; for (const e of A) names[e.name] = (names[e.name] || 0) + 1; const seen = {}; for (const e of A) if (names[e.name] > 1) { seen[e.name] = (seen[e.name] || 0) + 1; e.name += ' ' + seen[e.name]; }
   return { at, list: A.map(({ id, name, home, zones, core, fam }) => ({ id, name, home, zones, area: core, fam })) };
