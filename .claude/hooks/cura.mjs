@@ -4,7 +4,7 @@ import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } fr
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 
-const PIENA = 200000; // token riletti a ogni passo; una chat nuova parte da circa 80000
+const PIENA = 300000; // token riletti a ogni passo: scelta dell'utente, chat piu' lunghe. Il massimo e' 400000 e verso 367000 la chat viene riassunta da sola
 const NOTE = ['Calco/Stato.md', 'Calco/Da fare.md', 'Calco/Decisioni.md'];
 
 /** Quanto contesto ha usato l'ultima risposta della chat principale. */

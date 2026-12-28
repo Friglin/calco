@@ -17,7 +17,7 @@ const risposta = (n, extra = {}) => ({ type: 'assistant', message: { usage: { in
 
 test('chat leggera: nessun avviso; chat piena: avviso con la misura', () => {
   assert.equal(lancia(chat('a', risposta(90000), { type: 'user' })), null);
-  assert.match(lancia(chat('b', risposta(90000), risposta(250000))).hookSpecificOutput.additionalContext, /250 mila/);
+  assert.match(lancia(chat('b', risposta(90000), risposta(320000))).hookSpecificOutput.additionalContext, /320 mila/);
 });
 test('conta la chat principale, non gli aiutanti, e solo l\'ultima risposta', () => {
   assert.equal(lancia(chat('c', risposta(90000), risposta(300000, { isSidechain: true }))), null);
