@@ -36,6 +36,6 @@ export function solid(ph, w, h, q, perCm) {
 }
 /** Analisi completa senza interfaccia (banco di prova). ph: { w, h, lab, even, W }; o: uscite della rete. */
 export function scan(ph, o, gw, gh) {
-  const m = skinOf(ph, o); ph.mask = m || G.segment(ph.lab, ph.w, ph.h, ...G.autoSeed(ph.lab, ph.w, ph.h)); ph.net = B.pack(o); ph.D = G.bilinear(o.dep.d, o.dep.w, o.dep.h, gw, gh); cells(ph, gw, gh); Object.assign(ph, B.kindsOf(ph.net, ph.gm, gw, gh));
+  const m = skinOf(ph, o); ph.mask = m || G.segment(ph.lab, ph.w, ph.h, ...G.autoSeed(ph.lab, ph.w, ph.h)); ph.net = B.pack(o); ph.D = G.bilinear(o.dep.d, o.dep.w, o.dep.h, gw, gh); cells(ph, gw, gh); ph.net.edge = B.creases(ph.lab, ph.w, ph.h, ph.gm, gw, gh); Object.assign(ph, B.kindsOf(ph.net, ph.gm, gw, gh));
   const by = new Map(); ph.kind.forEach((k, i) => { if (ph.gm[i]) by.set(k, (by.get(k) || 0) + 1); }); const part = G.KINDS[[...by].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 2], q = { part, depth: 1, rel: 1 }, perCm = scaleOf(ph, gw, gh, q, ph.W); solid(ph, gw, gh, q, perCm); return { ai: !!m, part, perCm };
 }

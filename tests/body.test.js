@@ -23,8 +23,14 @@ test('una coscia avvolta dalla pancia e\' pancia, ma non se sporge in avanti', (
   const in_ = (x, y) => Math.abs(x - 40) < 24 && Math.abs(y - 60) < 30, at = r => KINDS[r.kind[60 * w + 40]], part = (x, y) => in_(x, y) ? 'coscia' : 'addome';
   assert.equal(at(kindsOf(net(part), all, w, h)), 'addome'); assert.equal(at(kindsOf(net(part, (x, y) => [0, 0, 1, in_(x, y) ? .2 : 0]), all, w, h)), 'coscia');
 });
-test('un braccio non continua liscio nella pancia; nella spalla si\'', () => {
-  const f = k => KINDS[kindsOf(net(x => x < 50 ? 'braccio' : k), all, w, h).kind[60 * w + 20]]; assert.equal(f('addome'), 'addome'); assert.equal(f('spalla'), 'braccio');
+test('un braccio appoggiato al corpo resta braccio, anche se la pelle continua liscia', () => {
+  const f = k => KINDS[kindsOf(net(x => x < 50 ? 'braccio' : k), all, w, h).kind[60 * w + 20]]; assert.equal(f('addome'), 'braccio'); assert.equal(f('petto'), 'braccio'); assert.equal(f('spalla'), 'braccio');
+});
+test('la piega fra braccio e busto sposta il confine dove la rete e\' incerta', () => {
+  const o = net(x => x < 40 ? 'braccio' : x < 70 ? 'dubbio' : 'addome'), a = o.seg.w, m = a * o.seg.h, arm = 4, belly = 9; // fra 40 e 70 la rete dice poco piu' braccio che addome
+  for (let i = 0; i < m; i++) { const x = (i % a + .5) / a * w; if (x < 40 || x >= 70) continue; for (let c = 0; c < 16; c++) o.seg.d[c * m + i] = -9; o.seg.d[arm * m + i] = .3; o.seg.d[belly * m + i] = 0; }
+  const at = q => KINDS[q.kind[60 * w + 55]]; assert.equal(at(kindsOf(o, all, w, h)), 'braccio');
+  o.edge = { w, h, d: Uint8Array.from(all, (_, i) => Math.abs(i % w - 40) < 2 ? 255 : 32) }; const k = kindsOf(o, all, w, h); assert.equal(at(k), 'addome'); assert.equal(KINDS[k.kind[60 * w + 20]], 'braccio');
 });
 test('il salvataggio compatto da\' le stesse zone', () => { const o = net((x, y) => y < 50 ? 'collo' : 'petto'), k = kindsOf(o, all, w, h).kind, p = kindsOf(pack(o), all, w, h).kind; assert.deepEqual([...k], [...p]); });
 test('scala: celle per centimetro come le dice la rete', () => assert.ok(Math.abs(netScale(net(() => 'schiena', undefined, 4.2), all, w, h) - 4.2) < .01));
@@ -75,4 +81,13 @@ test('inchiostro da vicino: si aggiunge al posto giusto, non toglie e ignora que
   for (const [cw, ch] of [[40, 30], [9, 7]]) { const k = cw * ch, d = new Float32Array(5 * k); for (let i = 0; i < k; i++) { const u = (i % cw + .5) / cw, v = ((i / cw | 0) + .5) / ch; d[(v < .5 ? 3 : 0) * k + i] = 5; d[4 * k + i] = u > .5 ? 6 : -6; }
     const ink = { w: 64, h: 48, d: new Uint8Array(64 * 48) }; ink.d[0] = 200; ink.d[24 * 64 + 34] = 180; const o = graftInk(ink, { fin: { d, w: cw, h: ch } }, { x: .5, y: .5, w: .25, h: .25 }), at = (x, y) => o.d[y * 64 + x];
     assert.equal(at(0, 0), 200); assert.equal(at(34, 24), 180); assert.ok(at(45, 26) > 240, at(45, 26)); assert.ok(at(45, 34) < 10); assert.ok(at(33, 26) < 10); assert.equal(at(52, 26), 0); assert.equal(ink.d[26 * 64 + 45], 0); }
+});
+test('sguardo da vicino: persona lontana riquadri stretti, foto gia\' piena nessuno', async () => {
+  const { looks } = await import('../js/body.js'), make = f => { const w = 60, h = 80, d = new Float32Array(5 * w * h).fill(-5); for (let i = 0; i < w * h; i++) d[(f(i % w, i / w | 0) ? 3 : 0) * w * h + i] = 5; return { fin: { w, h, d } }; };
+  const far = looks(make((x, y) => x >= 25 && x < 35 && y >= 20 && y < 60), 600, 800); assert.ok(far.length >= 3); for (const q of far) assert.ok(q.x >= 0 && q.y >= 0 && q.x + q.w <= 1.0001 && q.y + q.h <= 1.0001); assert.ok(far[0].w < .35 && far[0].x < .42 && far[0].x + far[0].w > .58);
+  assert.equal(looks(make(() => true), 600, 800).length, 0); assert.equal(looks(make(() => false), 600, 800).length, 0);
+});
+test('sguardo da vicino: quello che si vede nel riquadro entra, fuori non cambia nulla', async () => {
+  const { graftSeg } = await import('../js/body.js'), map = (w, h, c) => { const d = new Float32Array(16 * w * h); for (let i = 0; i < w * h; i++) d[c * w * h + i] = 8; return { w, h, d }; }, top = (s, i) => { let k = 0; for (let c = 1; c < 16; c++) if (s.d[c * s.w * s.h + i] > s.d[k * s.w * s.h + i]) k = c; return k; };
+  const s = graftSeg(map(40, 40, 8), [{ q: { x: .25, y: .25, w: .5, h: .5 }, seg: map(30, 30, 6) }]); assert.equal(top(s, 20 * 40 + 20), 6); assert.equal(top(s, 2 * 40 + 2), 8); assert.equal(top(s, 20 * 40 + 2), 8);
 });

@@ -12,7 +12,7 @@ const ops = {
   photo({ px, w, h, gw, gh, mask, net, D }) { const lab = G.toLab(px, w * h), even = G.evenChroma(lab, w, h), m = mask || colorSkin(lab, w, h); return { lab, even, mask: m, soft: G.blur(m, w, h, 1, 2), cells: cellsOf(m, net, D, w, h, gw, gh) }; },
   skin({ lab, w, h }) { return colorSkin(lab, w, h); },
   /** Uscite della rete -> pelle, rilievo e celle. keep: pelle da non cambiare. */
-  scan({ lab, even, w, h, gw, gh, o, keep }) { const found = keep || A.skinOf({ lab, even, w, h }, o), net = B.pack(B.solidInk(o, lab, w, h)), D = G.bilinear(o.dep.d, o.dep.w, o.dep.h, gw, gh), mask = found || colorSkin(lab, w, h); return { found: !!found, mask, net: { ...net, geo: { ...net.geo, d: copy(net.geo.d) }, tok: { ...net.tok, d: copy(net.tok.d) } }, D, soft: G.blur(mask, w, h, 1, 2), cells: cellsOf(mask, net, D, w, h, gw, gh) }; },
+  scan({ lab, even, w, h, gw, gh, o, keep }) { const found = keep || A.skinOf({ lab, even, w, h }, o), net = B.pack(B.solidInk(o, lab, w, h)), D = G.bilinear(o.dep.d, o.dep.w, o.dep.h, gw, gh), mask = found || colorSkin(lab, w, h), cells = cellsOf(mask, net, D, w, h, gw, gh); return { found: !!found, mask, net: { ...net, edge: B.creases(lab, w, h, cells.gm, gw, gh), geo: { ...net.geo, d: copy(net.geo.d) }, tok: { ...net.tok, d: copy(net.tok.d) } }, D, soft: G.blur(mask, w, h, 1, 2), cells }; },
   cells({ mask, net, D, w, h, gw, gh }) { return { soft: G.blur(mask, w, h, 1, 2), cells: cellsOf(mask, net, D, w, h, gw, gh) }; },
   /** Tatuaggi gia' presenti. */
   ink({ px, mask, w, h, gw, gh, net, vol, gm, perCm, kind, paint }) {
