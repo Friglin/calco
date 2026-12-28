@@ -10,6 +10,9 @@ export const FX = {
 export const POS = [['out', 'Esterno'], ['mid', 'Centro'], ['in', 'Interno']];
 /** Legge effetti salvati, scartando quello che non torna. Ritorna null se non ne resta nessuno. */
 export function tidyFx(f) { const o = {}; for (const [k, [, d, L]] of Object.entries(FX)) { const q = f?.[k]; if (!q || typeof q !== 'object') continue; const n = { ...d, on: q.on !== false }; if (/^#[0-9a-f]{6}$/i.test(q.color)) n.color = q.color; for (const [c, , a, b] of L) if (Number.isFinite(q[c])) n[c] = clamp(q[c], a, b); if (d.pos && POS.some(p => p[0] === q.pos)) n.pos = q.pos; o[k] = n; } return Object.keys(o).length ? o : null; }
+/** Dove cade l'ombra, in pixel, e i valori per farla cadere li'. */
+export const fall = e => [-Math.cos(e.ang * Math.PI / 180) * e.dist, Math.sin(e.ang * Math.PI / 180) * e.dist];
+export const aimed = (dx, dy, was) => { const d = Math.min(300, Math.round(Math.hypot(dx, dy))); return { dist: d, ang: d ? Math.round(Math.atan2(dy, -dx) * 180 / Math.PI) : was }; };
 export const lit = f => !!f && Object.values(f).some(e => e.on && e.op > 0);
 /** Di quanto gli effetti escono dalla sagoma. */
 export const reach = f => { if (!lit(f)) return 0; const on = k => f[k]?.on && f[k]; return Math.ceil(Math.max(on('shadow') ? f.shadow.dist + f.shadow.size * 1.6 : 0, on('glow') ? f.glow.size * 1.6 : 0, on('stroke') ? f.stroke.size : 0)) + 2; };
