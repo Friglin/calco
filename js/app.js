@@ -3,7 +3,7 @@ import * as A from './scan.js';
 import * as B from './body.js';
 import * as Z from './area.js';
 import { Renderer } from './render.js';
-import { body, camera } from './view3d.js';
+import { body, rear, camera } from './view3d.js';
 import { sheets, layout, printerFix } from './print.js';
 import { stencil } from './stencil.js';
 import { pdf } from './report.js';
@@ -187,7 +187,7 @@ function paint() {
   { let more = false; for (const l of S.layers) if (l.born) { l.fade = Math.min(1, Math.max(0, (performance.now() - l.born) / 240)); if (l.dry) { const q = AGES[S.age][1], k = Math.min(1, Math.max(0, (performance.now() - l.dry) / 700)), e = k * k * (3 - 2 * k); l.look = { ...q, sten: 1 + ((q.sten || 0) - 1) * e }; if (k < 1) more = true; else { l.dry = 0; delete l.look; } } if (l.fade < 1) more = true; else if (!l.dry) l.born = 0; } if (more) draw(); } // un disegno appena messo appare in un quarto di secondo
   const t = S.before || S.tool === 'mask' || S.tool === 'ink' ? R.photo : R.compose(S.layers, g, AGES[S.age][1]).tex, bg = BG, l = sel();
   for (const l of S.layers) delete l.fade; const q = gridOn() ? gridLayer() : l; if (q && q !== l && (q.dirty || !q.uvT)) wrap(q);
-  if (S.v3) { if (!ph.mesh) { ph.mesh = true; R.setMesh(body(ph, ...g.grid), ...g.grid); } const more = cam.step(performance.now()); R.draw3d(S.clay && !S.layers.length ? R.photo : t, cam.c, q, g, { clay: S.clay, grid: gridNow(), hole: holeNow(l), box: l && act && act.t === 'move' }); if (more) draw(); }
+  if (S.v3) { if (!ph.mesh) { ph.mesh = true; R.setMesh(body(ph, ...g.grid), ...g.grid); R.setRear(rear(ph, ...g.grid), ...g.grid); } const more = cam.step(performance.now()); R.draw3d(S.clay && !S.layers.length ? R.photo : t, cam.c, q, g, { clay: S.clay, grid: gridNow(), hole: holeNow(l), box: l && act && act.t === 'move' }); if (more) draw(); }
   else R.draw(t, { x: S.view.x * D, y: S.view.y * D, s: S.view.s * D }, q, g, { bg, grid: S.before ? 0 : gridNow(), hole: holeNow(l), tint: S.tool === 'mask' || (S.side && S.tab === 'pelle' && now === 'edit' && !S.before) });
   { const on = S.split && !S.v3 && !S.tool && !S.zones && !S.before && S.layers.length; $('cmp').hidden = !on; if (on) { const X = S.split * stage.clientWidth; R.draw(R.photo, { x: S.view.x * D, y: S.view.y * D, s: S.view.s * D }, null, g, { cut: X * D }); $('cmp').style.transform = `translateX(${X}px)`; $('cmp').setAttribute('aria-valuenow', Math.round(S.split * 100)); } }
   placeArea(); placeHandle(); placeZones(); placeVeil(); if (S.tool === 'ruler' && S.line) drawRuler(...S.line); cover?.tick();

@@ -89,13 +89,13 @@ in vec4 p; in vec4 q; out vec2 v; out vec2 vt; out vec3 n0; out vec3 n1; out vec
 void main(){ v=(p.xy+.5)/uCells; vt=(p.xy+.5+q.zw)/uCells; float s=uBack>.5?-1.:1.; n0=normalize(vec3(q.xy*uPop,s*sqrt(max(.02,1.-dot(q.xy,q.xy))))); n1=uRot*n0;
   vec3 a=uRot*(vec3(p.x,-p.y,(uBack>.5?p.w:p.z)*uPop)-vec3(uC.xy,uC.z*uPop)); float w=uCam.z-a.z; eye=vec3(-a.xy,w); gl_Position=vec4(a.xy*uCam.xy*uCam.z+uPick*w,(a.z/uCam.z)*-.3*w,w); }`;
 const MESHF = `#version 300 es
-precision highp float; precision highp sampler2D; in vec2 v; in vec2 vt; in vec3 n0; in vec3 n1; in vec3 eye; out vec4 o; uniform sampler2D uImg,uMask; uniform float uBack,uClay,uGridOn,uHole,uBox;
+precision highp float; precision highp sampler2D; in vec2 v; in vec2 vt; in vec3 n0; in vec3 n1; in vec3 eye; out vec4 o; uniform sampler2D uImg,uMask,uRear; uniform float uBack,uClay,uGridOn,uHole,uBox;
 ${UVLIB}
 const vec3 L=vec3(-.32,.42,.85);
 void main(){
   float m=texture(uMask,v).r, a=clamp((m-.5)/max(fwidth(m),1e-4)+.5,0.,1.); if(a<.02) discard;
   vec3 N=normalize(n1), E=normalize(eye); bool inner=uBack<.5&&dot(N,E)<-.02;
-  if(uBack>.5||inner){ float d=max(0.,dot(inner?-N:N,normalize(L))); o=vec4(vec3(.19,.195,.27)*(.45+.8*d)*(inner?.6:1.),a); return; } // quello che la foto non fa vedere resta neutro
+  if(uBack>.5||inner){ float e=dot(N,normalize(L)), d=max(0.,e); vec3 k=uClay>.5?vec3(.80,.78,.86)*(.14+.86*pow(d*.5+.5,2.2)):texture(uRear,v).rgb*(.62+.42*(e*.5+.5)); o=vec4(k,a); return; } // quello che la foto non fa vedere e' un'ipotesi: pelle liscia
   float l=max(0.,dot(N,normalize(L))), l0=max(0.,dot(normalize(n0),normalize(L))); vec3 c;
   if(uClay>.5){ float f=pow(1.-max(0.,dot(N,E)),3.); vec3 h=normalize(normalize(L)+E); c=vec3(.80,.78,.86)*(.14+.86*pow(l*.5+.5,2.2))+vec3(.35,.28,.6)*f*.5+pow(max(0.,dot(N,h)),40.)*.12; }
   else c=texture(uImg,vt).rgb*clamp((.62+.38*l)/(.62+.38*l0),.66,1.05); // la luce della foto resta; girando il corpo cambia solo un poco
@@ -179,6 +179,8 @@ export class Renderer {
     gl.bindVertexArray(this.mv); [[this.mb, v], [this.ms, side]].forEach(([b, d], n) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(n); gl.vertexAttribPointer(n, 4, gl.FLOAT, false, 0, 0); });
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.mi); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, id.subarray(0, k), gl.DYNAMIC_DRAW); this.mn = k; this.mtop = top; this.mbox = k ? [(x0 + x1 + 1) / 2, (y0 + y1 + 1) / 2, Math.min(1.7, w / (x1 - x0 + 1), h / (y1 - y0 + 1))] : [w / 2, h / 2, 1]; gl.bindVertexArray(null);
   }
+  /** Colore del retro per cella (RGBA). */
+  setRear(d, w, h) { const gl = this.gl; this.del(this.rearT); this.rearT = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.rearT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, d); this.par(false); }
   bind(P, list) { const gl = this.gl; gl.useProgram(P.p); list.forEach(([n, t], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(P.u[n], i); }); gl.activeTexture(gl.TEXTURE0); }
   xf(P, l, g) {
     const gl = this.gl; gl.uniform2f(P.u.uGrid, ...(l ? l.grid : [1, 1]));
@@ -217,7 +219,7 @@ export class Renderer {
   sheets(P) { const gl = this.gl; gl.bindVertexArray(this.mv); for (const k of [0, 1]) { gl.uniform1f(P.u.uBack, k); gl.drawElements(gl.TRIANGLES, this.mn, gl.UNSIGNED_INT, 0); } gl.bindVertexArray(null); }
   draw3d(tex, c, sel, g, o) {
     const gl = this.gl, W = this.canvas.width, H = this.canvas.height; this.clear([.078, .078, .086]); gl.colorMask(true, true, true, false); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.quad); gl.useProgram(this.backP.p); gl.uniform4f(this.backP.u.uView, 2, -2, -1, 1); gl.uniform1f(this.backP.u.uK, W / H); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); const P = this.mesh; this.bind(P, [['uImg', tex], ['uMask', this.maskT], ['uUV', sel ? sel.uvT : this.empty]]); this.xf(P, sel, g); this.cam(P, c, g, W, H);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); const P = this.mesh; this.bind(P, [['uImg', tex], ['uMask', this.maskT], ['uRear', this.rearT], ['uUV', sel ? sel.uvT : this.empty]]); this.xf(P, sel, g); this.cam(P, c, g, W, H);
     gl.uniform1f(P.u.uClay, o.clay ? 1 : 0); gl.uniform1f(P.u.uGridOn, +o.grid || 0); gl.uniform1f(P.u.uHole, o.hole || 0); gl.uniform1f(P.u.uBox, o.box ? 1 : 0); this.sheets(P); gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.disable(gl.DEPTH_TEST); gl.colorMask(true, true, true, true);
   }
   /** Punto della foto (0..1) sotto un pixel della vista 3D, o null. */
