@@ -387,7 +387,7 @@ export function sampleUV(uv, w, h, x, y) {
  * li' attorno: sul fianco la superficie gira via e darebbe un orientamento instabile, facendo
  * ruotare e curvare tutto il disegno. Poi la mappa viene traslata sul centro vero.
  */
-export function tattooMap(H, mask, w, h, ax, ay, maxR, size) {
+export function tattooMap(H, mask, w, h, ax, ay, maxR, size, box = null) { // box: { w, h, rot } del disegno in celle, per togliere i pezzi staccati
   const s = Math.max(4, size), st = Math.max(1, Math.round(s / 16)), R = s * 2; let W = 0, X = 0, Y = 0;
   for (let y = Math.max(1, Math.ceil((ay - R) / st) * st); y < Math.min(h - 1, ay + R); y += st) for (let x = Math.max(1, Math.ceil((ax - R) / st) * st); x < Math.min(w - 1, ax + R); x += st) {
     const i = y * w + x; if (!mask[i] || !mask[i - 1] || !mask[i + 1] || !mask[i - w] || !mask[i + w]) continue;
@@ -395,9 +395,41 @@ export function tattooMap(H, mask, w, h, ax, ay, maxR, size) {
   }
   let qx = W ? X / W : ax, qy = W ? Y / W : ay; const on = (x, y) => { const X = Math.round(x), Y = Math.round(y); return X >= 0 && Y >= 0 && X < w && Y < h && mask[Y * w + X] > .5; };
   for (let t = 0; t < 40 && !on(qx, qy); t++) { qx += (ax - qx) * .1; qy += (ay - qy) * .1; } if (!on(qx, qy)) { qx = ax; qy = ay; }
-  let uv = extend(expMap(H, mask, w, h, qx, qy, maxR + 1.6 * Math.hypot(qx - ax, qy - ay)), w, h), o = sampleUV(uv, w, h, ax, ay);
-  if (!o) { uv = extend(expMap(H, mask, w, h, ax, ay, maxR), w, h); o = [0, 0]; } // centro non raggiungibile da li'
-  for (let i = 0; i < uv.length; i += 2) { uv[i] -= o[0]; uv[i + 1] -= o[1]; } return uv;
+  let uv = extend(mend(expMap(H, mask, w, h, qx, qy, maxR + 1.6 * Math.hypot(qx - ax, qy - ay)), mask, w, h), w, h), o = sampleUV(uv, w, h, ax, ay);
+  if (!o) { uv = extend(mend(expMap(H, mask, w, h, ax, ay, maxR), mask, w, h), w, h); o = [0, 0]; } // centro non raggiungibile da li'
+  for (let i = 0; i < uv.length; i += 2) { uv[i] -= o[0]; uv[i + 1] -= o[1]; } return box ? onePiece(uv, w, h, ax, ay, box) : uv;
+}
+
+/**
+ * Vicino al profilo la profondita' sale di colpo e la mappa puo' rovesciarsi o stirarsi in modo assurdo. Quelle celle si tolgono e,
+ * se sono pelle, si rifanno prolungando le vicine buone: il disegno arriva al bordo senza strappi.
+ */
+function mend(uv, mask, w, h) {
+  const n = w * h, bad = []; for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x, a = i * 2; if (uv[a] !== uv[a]) continue; const l = uv[a - 2] === uv[a - 2] ? i - 1 : i, r = uv[a + 2] === uv[a + 2] ? i + 1 : i, t = uv[a - w * 2] === uv[a - w * 2] ? i - w : i, b = uv[a + w * 2] === uv[a + w * 2] ? i + w : i; if (l === r || t === b) { bad.push(i); continue; }
+    const X = r - l, Y = (b - t) / w, p = (uv[r * 2] - uv[l * 2]) / X, q = (uv[r * 2 + 1] - uv[l * 2 + 1]) / X, u = (uv[b * 2] - uv[t * 2]) / Y, v = (uv[b * 2 + 1] - uv[t * 2 + 1]) / Y, d = p * v - q * u; if (d < .35 || p * p + q * q + u * u + v * v > 50) bad.push(i); }
+  if (!bad.length) return uv; for (const i of bad) uv[i * 2] = uv[i * 2 + 1] = NaN;
+  let todo = bad.filter(i => mask[i]); for (let t = 0; t < 24 && todo.length; t++) { const add = [], rest = []; for (const i of todo) { let c = 0, U = 0, V = 0; const x = i % w; for (let k = 0; k < 9; k++) { if (k === 4) continue; const dx = k % 3 - 1, dy = ((k / 3) | 0) - 1, X = x + 3 * dx, j = i + dy * w + dx, m = i + 3 * dy * w + 3 * dx; if (X < 0 || X >= w || m < 0 || m >= n) continue; const a = j * 2, b = m * 2; if (uv[a] !== uv[a] || uv[b] !== uv[b]) continue; c++; U += uv[a] + (uv[a] - uv[b]) / 2; V += uv[a + 1] + (uv[a + 1] - uv[b + 1]) / 2; } if (c) add.push(i, U / c, V / c); else rest.push(i); } if (!add.length) break; for (let k = 0; k < add.length; k += 3) { uv[add[k] * 2] = add[k + 1]; uv[add[k] * 2 + 1] = add[k + 2]; } todo = rest; }
+  return uv;
+}
+
+/**
+ * Dentro il riquadro del disegno resta il pezzo attaccato al centro. Un altro pezzo si tiene solo se sta dove deve (per esempio oltre
+ * una ciocca di capelli): sulla foto due punti non possono essere piu' lontani di quanto lo sono sulla pelle.
+ */
+function onePiece(uv, w, h, ax, ay, { w: bw, h: bh, rot }) {
+  const n = w * h, c = Math.cos(rot), s = Math.sin(rot), at = new Int32Array(n), m = 3; let k0 = -1, d0 = 1e9;
+  for (let i = 0; i < n; i++) { const u = uv[i * 2], v = uv[i * 2 + 1]; if (u !== u || Math.abs(c * u + s * v) > bw / 2 + m || Math.abs(c * v - s * u) > bh / 2 + m) continue; at[i] = -1; const d = (i % w - ax) ** 2 + (((i / w) | 0) - ay) ** 2; if (d < d0) { d0 = d; k0 = i; } }
+  if (k0 < 0) return uv; { // prima le celle che smentiscono la pelle ben visibile: troppo lontane sulla foto per quanto sono vicine nel disegno
+    const good = [], tol = Math.max(2, w * .012); for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x, a = i * 2; if (!at[i] || !at[i - 1] || !at[i + 1] || !at[i - w] || !at[i + w]) continue; const p = (uv[a + 2] - uv[a - 2]) / 2, q = (uv[a + 3] - uv[a - 1]) / 2, u = (uv[a + w * 2] - uv[a - w * 2]) / 2, v = (uv[a + w * 2 + 1] - uv[a - w * 2 + 1]) / 2, d = p * v - q * u; if (d > .6 && d < 2.4 && p * p + q * q + u * u + v * v < 7) good.push(i); }
+    const st = Math.max(1, good.length / 160), G = []; for (let k = 0; k < good.length; k += st) G.push(good[k | 0]); if (G.length > 30) { const gx = G.map(i => i % w), gy = G.map(i => (i / w) | 0), gu = G.map(i => uv[i * 2]), gv = G.map(i => uv[i * 2 + 1]), lim = G.length * .06;
+      for (let i = 0; i < n; i++) if (at[i]) { const x = i % w, y = (i / w) | 0, u = uv[i * 2], v = uv[i * 2 + 1]; let no = 0; for (let k = 0; k < G.length && no <= lim; k++) { const a = x - gx[k], b = y - gy[k], c = u - gu[k], d = v - gv[k], t = 1.12 * Math.sqrt(c * c + d * d) + tol; if (a * a + b * b > t * t) no++; } if (no > lim && i !== k0) { at[i] = 0; uv[i * 2] = uv[i * 2 + 1] = NaN; } } } }
+  const flood = (i, id) => { const st = [i], all = [i]; at[i] = id; while (st.length) { const q = st.pop(), x = q % w; for (const j of [x ? q - 1 : -1, x < w - 1 ? q + 1 : -1, q - w, q + w]) if (j >= 0 && j < n && at[j] === -1) { at[j] = id; st.push(j); all.push(j); } } return all; };
+  const main = flood(k0, 1), rim = main.filter(i => { const x = i % w; return !x || x === w - 1 || i < w || i >= n - w || at[i - 1] !== 1 || at[i + 1] !== 1 || at[i - w] !== 1 || at[i + w] !== 1; }); let id = 2;
+  for (let i = 0; i < n; i++) if (at[i] === -1) { const p = flood(i, id++), step = Math.max(1, (p.length / 24) | 0); let no = 0, all = 0; if (p.length > Math.max(12, main.length * .02)) for (let q = 0; q < p.length; q += step) { all++; const j = p[q]; if (rim.some(o => Math.hypot(j % w - o % w, ((j / w) | 0) - ((o / w) | 0)) > 1.25 * Math.hypot(uv[j * 2] - uv[o * 2], uv[j * 2 + 1] - uv[o * 2 + 1]) + 5)) no++; } if (!all || no > all * .12) for (const j of p) uv[j * 2] = uv[j * 2 + 1] = NaN; }
+  // due celle vicine ai lati opposti del disegno: disegnando fra l'una e l'altra comparirebbe un segno in mezzo alla pelle
+  const cut = []; for (let i = 0; i < n; i++) { if (uv[i * 2] !== uv[i * 2]) continue; for (const j of [i % w < w - 1 ? i + 1 : -1, i + w < n ? i + w : -1, i % w < w - 1 && i + w < n ? i + w + 1 : -1, i % w && i + w < n ? i + w - 1 : -1]) if (j >= 0 && uv[j * 2] === uv[j * 2] && Math.hypot(uv[i * 2] - uv[j * 2], uv[i * 2 + 1] - uv[j * 2 + 1]) > 9) { if (at[i] !== 1) cut.push(i); if (at[j] !== 1) cut.push(j); } } for (const i of cut) uv[i * 2] = uv[i * 2 + 1] = NaN;
+  return uv;
 }
 
 /**

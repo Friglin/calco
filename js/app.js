@@ -18,6 +18,7 @@ import { initStudio } from './studio.js';
 import { initChat } from './chat.js';
 import { initLibrary } from './library.js';
 import { areaEdge, labelEdges, toPath } from './edges.js';
+import { ring, paths } from './frame.js';
 import { initSky, tilt } from './sky.js';
 import { SPRING, toast, calm, moto, leave, fly, sheet as paperFx, thumbs, fill } from './motion.js';
 import { initSettings } from './settings.js';
@@ -161,8 +162,8 @@ function wrap(l) {
   // mentre si trascina basta mezza risoluzione; al rilascio si ricalcola fine
   const lo = fast && ph.lo, [w, h] = l.grid = lo ? lo.grid : g.grid, k = lo ? 2 : 1, need = Math.hypot(l.w, l.h) / 2 * g.perCm * 1.12 * (S.reach || 1) + 14;
   const P = lo ? lo.m : ph.parts, me = ph.parts[cellAt(l.x, l.y)], e = areaOf(l), M = e && (lo ? e.lo ||= lo.pick(areaMask(e)) : areaMask(e)); // il tatuaggio resta sulla parte del corpo toccata
-  l.uv = G.tattooMap(lo ? lo.v : ph.vol, P.map((v, i) => v === me && (!M || M[i]) ? 1 : 0), w, h, l.x * w - .5, l.y * h - .5, gridOn() ? 1e4 : need / k, Math.min(Math.hypot(l.w, l.h) * .3 * g.perCm, g.grid[0] / 3) / k); if (lo) for (let i = 0; i < l.uv.length; i++) l.uv[i] *= 2;
-  l.reach = gridOn() ? 1e4 : need; l.uvT = R.uvTexture(l.uv, w, h, l.uvT); l.dirty = false;
+  l.uv = G.tattooMap(lo ? lo.v : ph.vol, P.map((v, i) => v === me && (!M || M[i]) ? 1 : 0), w, h, l.x * w - .5, l.y * h - .5, gridOn() ? 1e4 : need / k, Math.min(Math.hypot(l.w, l.h) * .3 * g.perCm, g.grid[0] / 3) / k, { w: l.w * (S.reach || 1) * g.perCm / k, h: l.h * (S.reach || 1) * g.perCm / k, rot: l.rot }); if (lo) for (let i = 0; i < l.uv.length; i++) l.uv[i] *= 2;
+  l.reach = gridOn() ? 1e4 : need; l.off = P.map((v, i) => v !== me || M && !M[i] ? 1 : 0); l.uvT = R.uvTexture(l.uv, w, h, l.uvT, P.map((v, i) => v && l.off[i])); l.dirty = false;
 }
 
 /* ---------- tatuaggi ---------- */
@@ -187,7 +188,7 @@ function paint() {
   const t = S.before || S.tool === 'mask' || S.tool === 'ink' ? R.photo : R.compose(S.layers, g, AGES[S.age][1]).tex, bg = BG, l = sel();
   for (const l of S.layers) delete l.fade; const q = gridOn() ? gridLayer() : l; if (q && q !== l && (q.dirty || !q.uvT)) wrap(q);
   if (S.v3) { if (!ph.mesh) { ph.mesh = true; R.setMesh(body(ph, ...g.grid), ...g.grid); } const more = cam.step(performance.now()); R.draw3d(S.clay && !S.layers.length ? R.photo : t, cam.c, q, g, { clay: S.clay, grid: gridNow(), hole: holeNow(l), box: l && act && act.t === 'move' }); if (more) draw(); }
-  else R.draw(t, { x: S.view.x * D, y: S.view.y * D, s: S.view.s * D }, q, g, { bg, grid: S.before ? 0 : gridNow(), hole: holeNow(l), box: l && !S.rest && !S.before && !S.split && !S.tool && !S.zones, tint: S.tool === 'mask' || (S.side && S.tab === 'pelle' && now === 'edit' && !S.before) });
+  else R.draw(t, { x: S.view.x * D, y: S.view.y * D, s: S.view.s * D }, q, g, { bg, grid: S.before ? 0 : gridNow(), hole: holeNow(l), tint: S.tool === 'mask' || (S.side && S.tab === 'pelle' && now === 'edit' && !S.before) });
   { const on = S.split && !S.v3 && !S.tool && !S.zones && !S.before && S.layers.length; $('cmp').hidden = !on; if (on) { const X = S.split * stage.clientWidth; R.draw(R.photo, { x: S.view.x * D, y: S.view.y * D, s: S.view.s * D }, null, g, { cut: X * D }); $('cmp').style.transform = `translateX(${X}px)`; $('cmp').setAttribute('aria-valuenow', Math.round(S.split * 100)); } }
   placeArea(); placeHandle(); placeZones(); placeVeil(); if (S.tool === 'ruler' && S.line) drawRuler(...S.line); cover?.tick();
 }
@@ -222,19 +223,21 @@ const HS = [['tl', -1, -1], ['tr', 1, -1], ['br', 1, 1], ['bl', -1, 1], ['l', -1
 const HN = { l: 'Allunga a sinistra', r: 'Allunga a destra', t: 'Allunga in alto', b: 'Allunga in basso', rot: 'Ruota' };
 function placeHandle() {
   const l = sel(), off = !l || S.rest || S.zones || S.v3 || S.before || S.split || !!S.tool || !l.uv; $('handles').hidden = off; $('frame').toggleAttribute('hidden', !!off); if (off) return placeBar(null);
-  const C = toScreen(l.x, l.y), at = [], pt = {}, k = S.view.s * ph.W / g.grid[0] * g.perCm, c = Math.cos(l.rot), s = Math.sin(l.rot);
-  for (const [n, sx, sy] of HS) {
-    const e = $('h-' + n), up = n === 'rot' ? 34 / k : 0, X = sx * l.w / 2, Y = sy * l.h / 2 - up; let p, f = 1;
-    for (; f > .04; f -= .06) { p = locate(l, X * f, Y * f); if (p && p[2] < 1.6 * g.grid[0] / l.grid[0] / g.perCm) break; p = null; }
-    if (p && f < 1) for (let e = .03; e > .004; e /= 2) { const q = locate(l, X * (f + e), Y * (f + e)); if (q && q[2] < 1.6 * g.grid[0] / l.grid[0] / g.perCm) { p = q; f += e; } }
-    // la parte che esce dalla pelle prosegue in piano: la maniglia resta dove ci si aspetta
-    const r = p ? 1 - Math.max(0, f) : 1, fl = l.flip ? -1 : 1; let [x, y] = p ? toScreen(p[0], p[1]) : C; if (r > .001) { x += (c * X * fl - s * Y) * r * k; y += (s * X * fl + c * Y) * r * k; }
-    pt[n] = [x, y, r > .001]; x = Math.min(stage.clientWidth - 14, Math.max(14, x)); y = Math.min(stage.clientHeight - 14, Math.max(14, y));
+  const F = frameOf(l), C = toScreen(l.x, l.y), at = [], pts = F.map(([x, y, on]) => [...toScreen(x, y), on]), N = pts.length / 4, spot = { tl: 0, t: N / 2, tr: N, r: 1.5 * N, br: 2 * N, b: 2.5 * N, bl: 3 * N, l: 3.5 * N };
+  for (const [n] of HS) {
+    const e = $('h-' + n); let [x, y] = pts[spot[n === 'rot' ? 't' : n]]; if (n === 'rot') { const [bx, by] = pts[spot.b], d = Math.hypot(x - bx, y - by) || 1; x += (x - bx) / d * 34; y += (y - by) / d * 34; }
+    x = Math.min(stage.clientWidth - 14, Math.max(14, x)); y = Math.min(stage.clientHeight - 14, Math.max(14, y));
     // i lati si nascondono quando il tatuaggio e' troppo piccolo per distinguerli
     e.hidden = at.some(q => Math.hypot(q[0] - x, q[1] - y) < 20) && n !== 'rot'; if (!e.hidden) at.push([x, y]);
     e.style.transform = `translate(${x}px,${y}px)`; if (n !== 'rot') e.style.cursor = ['ew', 'nwse', 'ns', 'nesw'][((Math.round(Math.atan2(y - C[1], x - C[0]) / (Math.PI / 4)) % 4) + 4) % 4] + '-resize';
   }
-  const ring = ['tl', 't', 'tr', 'r', 'br', 'b', 'bl', 'l']; placeBar([C, ...at]); $('frame').firstElementChild.setAttribute('d', ring.map((a, i) => { const p = pt[a], q = pt[ring[(i + 1) % 8]]; return p[2] || q[2] ? `M${p[0]} ${p[1]}L${q[0]} ${q[1]}` : ''; }).join(''));
+  placeBar([C, ...at]); paths(pts).forEach((d, i) => $('frame').children[i].setAttribute('d', d));
+}
+/** Riquadro del disegno in coordinate della foto: si rifa' solo quando cambia la mappa o la misura. */
+function frameOf(l) {
+  const key = [l.w, l.h, l.rot, l.flip].join(); if (l.ringOf === l.uv && l.ringK === key) return l.ring; const [w, h] = l.grid, off = l.off, k = g.perCm * w / g.grid[0], c = Math.cos(l.rot), s = Math.sin(l.rot), f = l.flip ? -1 : 1;
+  const r = ring(i => l.uv[i * 2] !== l.uv[i * 2] || off[i] ? null : tatCoord(l, l.uv[i * 2], l.uv[i * 2 + 1]), w, h, l.w, l.h, [l.x * w - .5, l.y * h - .5]) || [[-1, -1, 1, 0], [1, -1, 0, 1], [1, 1, -1, 0], [-1, 1, 0, -1]].flatMap(([a, b, p, q]) => Array.from({ length: 24 }, (_, i) => { const X = (a + p * i / 12) * l.w / 2 * f, Y = (b + q * i / 12) * l.h / 2; return [l.x * w - .5 + (c * X - s * Y) * k, l.y * h - .5 + (s * X + c * Y) * k, 1]; }));
+  l.ringOf = l.uv; l.ringK = key; return (l.ring = r.map(([x, y, on]) => [(x + .5) / w, (y + .5) / h, on]));
 }
 /** Il contorno della pelle come curva, calcolato una volta per ogni maschera. */
 const skinPath = () => { if (ph.skinOf !== ph.mask) { ph.skinOf = ph.mask; ph.skinP = toPath(areaEdge(ph.mask, ph.w, ph.h, 2), ph.w, ph.h, ph.W, ph.H); } return ph.skinP; };
