@@ -46,7 +46,7 @@ Sulle 28 da studio, le zone che si muovono di più: coscia 37 → 66, fianco 29 
 3. Prima di vendere: pagina dei crediti delle foto di addestramento, consenso scritto di chi compare nelle foto dello studio, verifica del volume e dei cover-up su casi reali.
 
 ## Addestrare di nuovo la rete
-Reti, script, segni a mano ed etichette non sono qui (il repo è pubblico): l'utente ha i file `calco-ai.zip` e `calco-foto-*.zip`, con un `LEGGIMI.md` dentro. Vanno allegati alla chat prima di un nuovo addestramento.
+Reti, script, segni a mano ed etichette non sono qui (il repo è pubblico): l'utente ha i file `calco-ai.zip` (con `LEGGIMI.md`), `calco-etichette.zip` e `calco-foto-1…5.zip`. Vanno allegati alla chat prima di un nuovo addestramento.
 - Solo strumenti con licenza Apache 2.0 o simile e foto CC BY, CC0, di pubblico dominio o dello studio con consenso; solo persone chiaramente adulte. Niente Kaggle, niente etichette fatte da Gemini.
 - `tools/esame/foto.json`: le foto `prova` servono a scegliere e non vanno mai usate per addestrare; quelle `esame` sono bruciate (vedi sopra). Prima di ogni misura si controlla che le foto non siano fra quelle di addestramento. Una rete nuova si pubblica solo se migliora l'esame senza peggiorare pelle e tatuaggi.
 - I numeri di riferimento vanno rifatti con lo stesso codice dell'app, non con conti a parte.
