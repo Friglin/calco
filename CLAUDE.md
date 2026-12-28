@@ -10,9 +10,9 @@ seguendo volume e centimetri reali, cover-up, studio stencil, stampa a misura. C
   `body-model.wasm` e i tre file `ort*`).
 - **Sito** su GitHub Pages: https://friglin.github.io/tatoo/ (ramo `gh-pages`, si aggiorna con `sh tools/pubblica.sh`). È quello con Gemini
   collegato direttamente. Artefatto e sito hanno archivi separati. Niente zip.
-- Il progetto è nato dentro il repo `trade`, nella cartella `tattoo-studio/`: qui c'è la stessa cronologia.
 
 ## Regole
+- Questo repo è solo di Calco: niente altri progetti, neanche in rami separati.
 - Nome e design: Calco, prima il computer e poi il telefono. L'identificativo interno `prova-tatuaggio` (archivio, backup, manifest) resta com'è: cambiarlo farebbe perdere i progetti salvati.
 - Una funzione non si toglie per semplificare: si sposta dove si trova meglio.
 - `vendor/` non è nel repo: si ricrea con `pip install onnx && sh tools/fetch_ai.sh`. Il modulo del corpo addestrato è `models/body-head.onnx`.
