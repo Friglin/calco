@@ -21,10 +21,12 @@ export function body(ph, w, h) {
       for (const j of [i - 1, i + 1, i - w, i + w]) if (parts[j] !== l && !(pad && pad[j]) && !(parts[j] && D && D[j] > D[i])) { k[i] = 1; s++; break; } }
     const E = c > 40 && s > 12 ? fill(H.map((v, i) => k[i] ? rim(i, l) : 0), k, w, h) : null, flat = low - .12 * Math.sqrt(c); for (let i = 0; i < n; i++) if (on[i] === l) { const e = E ? E[i] : flat; back[i] = Math.min(H[i], e - .9 * (H[i] - e)); }
   }
+  const gap = i => .01 + .29 * Math.min(1, Math.max(0, (inn[i] - .6) / .2)); // distacco minimo fra i due lati, quasi nullo sul contorno
   // il retro e' un'ipotesi: liscio, e rientra tondo verso il profilo invece di cadere in una cella
-  { const o = Float32Array.from(on, v => v ? 1 : 0), b = G.blur(back.map((v, i) => v * o[i]), w, h, 3, 2), q = G.blur(o, w, h, 3, 2); for (let i = 0; i < n; i++) if (on[i]) { const t = Math.min(1, Math.max(0, (inn[i] - .42) / .5)), k = Math.sqrt(1 - (1 - t) ** 2); back[i] = H[i] - .3 - Math.max(0, H[i] - b[i] / q[i]) * k; } }
+  { const o = Float32Array.from(on, v => v ? 1 : 0), b = G.blur(back.map((v, i) => v * o[i]), w, h, 3, 2), q = G.blur(o, w, h, 3, 2); for (let i = 0; i < n; i++) if (on[i]) { const t = Math.min(1, Math.max(0, (inn[i] - .6) / .38)), k = t * (2 - t); // sul contorno i due lati si toccano, e la salita e' dolce: altrimenti si apre uno strappo a denti
+      back[i] = H[i] - gap(i) - Math.max(0, H[i] - b[i] / q[i]) * k; } }
   // un braccio e' tondo: dietro non puo' essere piu' profondo di quanto e' largo
-  if (thick) { const o = Float32Array.from(on, v => v ? 1 : 0), t = G.blur(thick, w, h, 2, 2), q = G.blur(o, w, h, 2, 2); for (let i = 0; i < n; i++) if (on[i]) back[i] = Math.min(H[i] - .3, Math.max(back[i], H[i] - 2 * t[i] / Math.max(.2, q[i]))); }
+  if (thick) { const o = Float32Array.from(on, v => v ? 1 : 0), t = G.blur(thick, w, h, 2, 2), q = G.blur(o, w, h, 2, 2); for (let i = 0; i < n; i++) if (on[i]) back[i] = Math.min(H[i] - gap(i), Math.max(back[i], H[i] - 2 * t[i] / Math.max(.2, q[i]))); }
   // normali lisce; vicino al profilo la foto e' gia' sfondo: il colore si prende un paio di celle piu' dentro
   const S = G.blur(H.map((v, i) => v * (on[i] ? 1 : 0)), w, h, 1, 2), W = G.blur(Float32Array.from(on, v => v ? 1 : 0), w, h, 1, 2), Z = i => W[i] > 1e-3 ? S[i] / W[i] : 0;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (!on[i]) continue; const l = x && on[i - 1] ? i - 1 : i, r = x < w - 1 && on[i + 1] ? i + 1 : i, u = y && on[i - w] ? i - w : i, d = y < h - 1 && on[i + w] ? i + w : i, dx = r > l ? (Z(r) - Z(l)) / (r - l) : 0, dy = d > u ? (Z(d) - Z(u)) / ((d - u) / w) : 0, q = Math.hypot(dx, dy, 1); side[i * 4] = -dx / q; side[i * 4 + 1] = dy / q;
