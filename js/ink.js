@@ -102,6 +102,8 @@ export const aim = (g, at, ids) => ({ ...g, cov: Float32Array.from(g.cov, (v, i)
 
 /** Quanto dev'essere sicura la rete, nel punto migliore, perche' una macchia conti come tatuaggio (SURE) o venga proposta come dubbio (MAYBE). Misurate su foto vere e sintetiche. */
 export const SURE = .93, MAYBE = .78;
+/** Ombre, peli e sporco hanno un punto molto sicuro ma nel complesso convincono poco. Se in tutta la foto nessuna macchia arriva a questa media (e a questa quota di punti oltre .9), si chiede invece di affermare. */
+export const FIRM = .8, DENSE = .45;
 /**
  * Tatuaggi gia' presenti. o: come readInk, piu' paint (correzioni per cella: 1 e' tatuaggio, -1 no); d: { gw, gh, vol, gm, perCm, rel, kind }.
  * Ritorna null, o { r, g, m, maybe }: m contiene solo i tatuaggi sicuri; maybe quelli da chiedere, che non entrano nelle misure finche' non si confermano.
@@ -124,8 +126,8 @@ export function readTattoos({ px, mask, prob, w, h, nrm, paint }, { gw, gh, vol,
   const cell = new Int32Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) cell[y * w + x] = Math.min(gh - 1, y * gh / h | 0) * gw + Math.min(gw - 1, x * gw / w | 0);
   if (paint) prob = prob.map((v, i) => { const q = paint[cell[i]]; return q > 0 ? 1 : q < 0 ? 0 : v; }); const r = readInk({ px, mask, prob, w, h, nrm, sure: paint && Uint8Array.from(cell, c => paint[c] > 0 ? 1 : 0) }); if (!r) return null;
   for (const i of anatomy(r.ink, cell, kind, gm, w, h, gw, gh, perCm, paint && Uint8Array.from(cell, c => paint[c] > 0 ? 1 : 0))) { r.ink[i] = 0; r.k[i] = 0; for (const t of r.T) t[i] = 1; }
-  let g = toGrid(r, w, h, gw, gh, vol, gm, perCm, rel), m = measure(g, r, w, h, kind); let ids = 0; for (const v of m.at) if (v > ids) ids = v; const top = new Float32Array(ids + 1); for (let i = 0; i < w * h; i++) if (r.ink[i]) { const id = m.at[cell[i]]; if (prob[i] > top[id]) top[id] = prob[i]; }
-  const list = m.list.map(z => ({ ...z, sure: top[z.id], cells: [...m.at.keys()].filter(i => m.at[i] === z.id && g.cov[i] > .1) })), maybe = list.filter(z => z.sure < SURE && z.sure >= MAYBE && z.ink >= .4).slice(0, 3), keep = new Set(list.filter(z => z.sure >= SURE).map(z => z.id));
+  let g = toGrid(r, w, h, gw, gh, vol, gm, perCm, rel), m = measure(g, r, w, h, kind); let ids = 0; for (const v of m.at) if (v > ids) ids = v; const top = new Float32Array(ids + 1), sum = new Float64Array(ids + 1), hot = new Uint32Array(ids + 1), num = new Uint32Array(ids + 1); for (let i = 0; i < w * h; i++) if (r.ink[i]) { const id = m.at[cell[i]]; num[id]++; sum[id] += prob[i]; if (prob[i] > .9) hot[id]++; if (prob[i] > top[id]) top[id] = prob[i]; }
+  const list = m.list.map(z => ({ ...z, sure: top[z.id], cells: [...m.at.keys()].filter(i => m.at[i] === z.id && g.cov[i] > .1) })), firm = list.some(z => z.sure >= SURE && sum[z.id] >= FIRM * num[z.id] && hot[z.id] >= DENSE * num[z.id]), maybe = list.filter(z => (z.sure < SURE || !firm) && z.sure >= MAYBE && z.ink >= .4).slice(0, 3), keep = new Set(list.filter(z => firm && z.sure >= SURE).map(z => z.id));
   let cut = 0; for (let i = 0; i < w * h; i++) if (r.ink[i] && !keep.has(m.at[cell[i]])) { r.ink[i] = 0; r.k[i] = 0; for (const t of r.T) t[i] = 1; cut++; } if (cut) { g = toGrid(r, w, h, gw, gh, vol, gm, perCm, rel); m = measure(g, r, w, h, kind); }
   return { r, g, m, maybe };
 }

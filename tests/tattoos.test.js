@@ -19,3 +19,11 @@ test('la risposta alla domanda vale: si\' aggiunge, no toglie', () => {
 });
 test('pelle senza tatuaggi: niente elenco e niente domande', () => { const q = readTattoos(...scene([[120, 90, 20, .6, .4]])); assert.equal(q.m.list.length + q.maybe.length, 0); assert.equal(q.m.ink, 0); });
 test('le ombre lontane dal punto sicuro non contano', () => { const w = 200, h = 100, p = new Float32Array(w * h).fill(.3); p[50 * w + 20] = .99; const t = trust(p, w, h); assert.ok(t[50 * w + 22] > 0); assert.equal(t[50 * w + 150], 0); });
+
+/** Come un'ombra: un punto molto sicuro in una macchia che nel complesso convince poco. */
+const ombra = (o, x, y) => { for (let i = 0; i < o.prob.length; i++) if (Math.hypot(i % o.w - x, (i / o.w | 0) - y) < 3) o.prob[i] = .97; return o; };
+test('una macchia sola e poco convincente si chiede, non si afferma', () => {
+  const [o, d] = scene([[60, 60, 18, .3, .7]]); ombra(o, 60, 60); const q = readTattoos(o, d); assert.equal(q.m.list.length, 0); assert.equal(q.maybe.length, 1); assert.equal(q.m.ink, 0);
+  const paint = new Int8Array(d.gw * d.gh); for (const i of q.maybe[0].cells) paint[i] = 1; const si = readTattoos({ ...o, paint }, d); assert.equal(si.m.list.length, 1); assert.equal(si.maybe.length, 0);
+});
+test('accanto a un tatuaggio certo i pezzi piu\' deboli restano suoi, senza domande', () => { const [o, d] = scene([[60, 60, 18, .3, .7], [170, 60, 16, .25, .99]]); ombra(o, 60, 60); const q = readTattoos(o, d); assert.equal(q.m.list.length, 2); assert.equal(q.maybe.length, 0); });
