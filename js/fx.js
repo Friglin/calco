@@ -9,15 +9,15 @@ export const FX = {
 };
 export const POS = [['out', 'Esterno'], ['mid', 'Centro'], ['in', 'Interno']];
 /** Legge effetti salvati, scartando quello che non torna. Ritorna null se non ne resta nessuno. */
-export function tidyFx(f) { const o = {}; for (const [k, [, d, L]] of Object.entries(FX)) { const q = f?.[k]; if (!q || typeof q !== 'object') continue; const n = { ...d, on: q.on !== false }; if (/^#[0-9a-f]{6}$/i.test(q.color)) n.color = q.color; for (const [c, , a, b] of L) if (Number.isFinite(q[c])) n[c] = clamp(q[c], a, b); if (d.pos && POS.some(p => p[0] === q.pos)) n.pos = q.pos; o[k] = n; } return Object.keys(o).length ? o : null; }
+export function tidyFx(f) { const o = {}; for (const [k, [, d, L]] of Object.entries(FX)) { const q = f?.[k]; if (!q || typeof q !== 'object') continue; const n = { ...d, on: q.on !== false }; if (/^#[0-9a-f]{6}$/i.test(q.color)) n.color = q.color; for (const [c, , a, b] of L) if (Number.isFinite(q[c])) n[c] = clamp(q[c], a, b); if (d.pos && POS.some(p => p[0] === q.pos)) n.pos = q.pos; o[k] = n; } if (!Object.keys(o).length) return null; if (f.hid) o.hid = true; return o; }
 /** Dove cade l'ombra, in pixel, e i valori per farla cadere li'. */
 export const fall = e => [-Math.cos(e.ang * Math.PI / 180) * e.dist, Math.sin(e.ang * Math.PI / 180) * e.dist];
 export const aimed = (dx, dy, was) => { const d = Math.min(300, Math.round(Math.hypot(dx, dy))); return { dist: d, ang: d ? Math.round(Math.atan2(dy, -dx) * 180 / Math.PI) : was }; };
-export const lit = f => !!f && Object.values(f).some(e => e.on && e.op > 0);
+export const lit = f => !!f && !f.hid && Object.values(f).some(e => e.on && e.op > 0);
 /** Di quanto gli effetti escono dalla sagoma. */
 export const reach = f => { if (!lit(f)) return 0; const on = k => f[k]?.on && f[k]; return Math.ceil(Math.max(on('shadow') ? f.shadow.dist + f.shadow.size * 1.6 : 0, on('glow') ? f.glow.size * 1.6 : 0, on('stroke') ? f.stroke.size : 0)) + 2; };
 /** Se il foglio si ingrandisce, gli effetti crescono con lui. */
-export const scaleFx = (f, s) => f && Object.fromEntries(Object.entries(f).map(([k, e]) => [k, { ...e, ...(e.size ? { size: e.size * s } : {}), ...(e.dist ? { dist: e.dist * s } : {}) }]));
+export const scaleFx = (f, s) => f && Object.fromEntries(Object.entries(f).map(([k, e]) => [k, k === 'hid' ? e : { ...e, ...(e.size ? { size: e.size * s } : {}), ...(e.dist ? { dist: e.dist * s } : {}) }]));
 const FAR = 20000, fresh = (x, b) => { x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.beginPath(); x.rect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); x.clip(); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; x.clearRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); }, all = (x, c, b, col) => { x.globalCompositeOperation = c; x.fillStyle = col; x.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); };
 const put = (x, c, b, dx = 0, dy = 0) => x.drawImage(c, b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0, b.x0 + dx, b.y0 + dy, b.x1 - b.x0, b.y1 - b.y0);
 /** Allarga una sagoma di r pixel: tante copie in cerchio, su anelli vicini perche' non restino buchi. */
