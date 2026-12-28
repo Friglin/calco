@@ -35,6 +35,10 @@ export function drag(W, i, dx, dy, free) {
   else { const U = k === 'u', line = (a, b, x, y) => { for (let s = -1; s < 2; s++) U ? mv(a, b + s, x, y) : mv(a + s, b, x, y); }, m = (U ? c : r) % 3 === 1 ? -1 : 1, A = U ? [c + m, r] : [c, r + m], O = U ? [c + 2 * m, r] : [c, r + 2 * m]; line(c, r, dx, dy); if (!free && O[0] >= 0 && O[1] >= 0 && O[0] < C && O[1] < R) { const K = U ? W.u : W.v, a = (U ? A[0] : A[1]) / 3, k = m < 0 ? (K[a] - K[a - 1]) / (K[a + 1] - K[a]) : (K[a + 1] - K[a]) / (K[a] - K[a - 1]); line(...O, -dx * k, -dy * k); } }
   return { u: W.u, v: W.v, p };
 }
+/** Sposta piu' ancoraggi insieme. */
+export const dragAll = (W, L, dx, dy) => L.reduce((n, i) => drag(n, i, dx, dy), W);
+/** Toglie le linee interne che passano da un ancoraggio, o null se sta solo sul bordo. */
+export function without(W, i) { const C = cols(W), c = i % C / 3, r = (i / C | 0) / 3, U = W.u.filter((_, k) => k !== c || !k || k === W.u.length - 1), V = W.v.filter((_, k) => k !== r || !k || k === W.v.length - 1); return U.length === W.u.length && V.length === W.v.length ? null : regrid(W, U, V); }
 /** Trascina la superficie: il punto u, v finisce esattamente a dx, dy da dov'era. */
 export function pull(W, u, v, dx, dy) {
   const C = cols(W), p = W.p.slice(), i = cell(W.u, u), j = cell(W.v, v), a = B3((u - W.u[i]) / (W.u[i + 1] - W.u[i])), b = B3((v - W.v[j]) / (W.v[j + 1] - W.v[j])), one = W.p.length === 16, L = [];
