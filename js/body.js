@@ -42,15 +42,30 @@ export const headMap = (o, w, h) => G.bilinear(map(probs(o.seg), 3, o.seg.w, o.s
 /** Quanto la rete e' sicura che una cella sia sfondo. */
 export const backMap = (o, w, h) => G.bilinear(map(probs(o.seg), 0, o.seg.w, o.seg.h), o.seg.w, o.seg.h, w, h);
 
-const TRUNK = new Set(['schiena', 'petto', 'addome', 'fianco', 'spalla'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)))), LIMB = new Set(['braccio', 'avambraccio', 'mano', 'coscia', 'polpaccio', 'piede'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)))), ARM = ORDER.indexOf(G.KINDS.indexOf('braccio')), BELLY = ORDER.indexOf(G.KINDS.indexOf('addome')), SHIN = new Set(['polpaccio', 'piede'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)))), ENDS = new Set(['mano', 'piede'].map(k => ORDER.indexOf(G.KINDS.indexOf(k))));
-/** Per ogni pezzo d'arto, quota del contorno che continua liscia nel busto. H: rilievo sulla griglia; kind in ordine della rete. */
+const TRUNK = new Set(['schiena', 'petto', 'addome', 'fianco', 'spalla'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)))), LEG = new Set(['coscia', 'polpaccio', 'piede'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)))), BELLY = ORDER.indexOf(G.KINDS.indexOf('addome')), SHIN = new Set(['polpaccio', 'piede'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)))), FOOT = ORDER.indexOf(G.KINDS.indexOf('piede'));
+/** Per ogni pezzo di gamba, quota del contorno che continua liscia nel busto. H: rilievo sulla griglia; kind in ordine della rete. */
 export function wrapped(kind, mask, H, w, h, D = 3) {
-  const { at, list } = G.zones(kind, mask, w, h), S = Math.sqrt(w * h) / (2 * D + 1), out = new Map(), c = (t, m) => Math.min(m - 1, Math.max(0, t)); for (const z of list) if (LIMB.has(z.k)) out.set(z.id, { id: z.id, k: z.k, at, per: 0, on: 0, low: 0, near: new Set(), by: new Map() });
+  const { at, list } = G.zones(kind, mask, w, h), S = Math.sqrt(w * h) / (2 * D + 1), out = new Map(), c = (t, m) => Math.min(m - 1, Math.max(0, t)); for (const z of list) if (LEG.has(z.k)) out.set(z.id, { id: z.id, k: z.k, at, per: 0, on: 0, near: new Set(), by: new Map() });
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, e = out.get(at[i]); if (!e) continue; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + dx, Y = y + dy, inn = X >= 0 && Y >= 0 && X < w && Y < h, j = Y * w + X; if (inn && at[j] === at[i]) continue; e.per++; if (!inn || !at[j] || !TRUNK.has(kind[j])) continue;
-    e.near.add(at[j]); e.by.set(kind[j], (e.by.get(kind[j]) || 0) + 1); if (Math.abs(H[c(y - dy * D, h) * w + c(x - dx * D, w)] - H[c(Y + dy * D, h) * w + c(X + dx * D, w)]) * S < 1) { e.on++; if (kind[j] === BELLY) e.low++; } } }
-  return [...out.values()].map(e => ({ ...e, big: [...e.near].some(id => TRUNK.has(list[id - 1].k) && list[id - 1].area > list[e.id - 1].area), quota: e.on / Math.max(1, e.per), low: e.low / Math.max(1, e.per) }));
+    e.near.add(at[j]); e.by.set(kind[j], (e.by.get(kind[j]) || 0) + 1); if (Math.abs(H[c(y - dy * D, h) * w + c(x - dx * D, w)] - H[c(Y + dy * D, h) * w + c(X + dx * D, w)]) * S < 1) { e.on++; } } }
+  return [...out.values()].map(e => ({ ...e, big: [...e.near].some(id => TRUNK.has(list[id - 1].k) && list[id - 1].area > list[e.id - 1].area), quota: e.on / Math.max(1, e.per) }));
 }
 
+/** Quanto e' netto il segno (piega, ombra, contorno) in ogni cella: 0-255, confrontato con la grana della pelle di quella foto. lab: colori w x h; gm: pelle sulla griglia gw x gh. */
+export function creases(lab, w, h, gm, gw, gh) {
+  const r = Math.max(1, Math.round(Math.max(w, h) / 700)), [L, A, B] = [lab.L, lab.A, lab.B].map(v => G.blur(v, w, h, r, 2)), s = 2 * r, top = new Float32Array(gw * gh), at = (v, x, y) => v[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let e = 0; for (const [v, k] of [[L, 1], [A, 1.5], [B, 1]]) e += k * k * ((at(v, x + s, y) - at(v, x - s, y)) ** 2 + (at(v, x, y + s) - at(v, x, y - s)) ** 2); const j = Math.min(gh - 1, y * gh / h | 0) * gw + Math.min(gw - 1, x * gw / w | 0); if (e > top[j]) top[j] = e; }
+  const V = []; for (let i = 0; i < top.length; i++) { top[i] = Math.sqrt(top[i]); if (gm[i]) V.push(top[i]); } V.sort((a, b) => a - b); const mid = Math.max(.8, V[V.length >> 1] || 1); return { w: gw, h: gh, d: Uint8Array.from(top, v => Math.min(255, 32 * v / mid)) }; // 32 = la grana normale
+}
+/** Braccio o busto: dove la rete e' incerta decide la foto. Dai punti sicuri le due famiglie si allargano sulla pelle liscia e si fermano alle pieghe. Cambia Q (probabilita' per zona) senza toccare i rapporti dentro ogni famiglia. */
+const HAND = ORDER.indexOf(G.KINDS.indexOf('mano')), SIDE = ORDER.indexOf(G.KINDS.indexOf('fianco')), ARMS = ['braccio', 'avambraccio'].map(k => ORDER.indexOf(G.KINDS.indexOf(k))), BODY = ['schiena', 'petto', 'addome', 'fianco'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)));
+function follow(Q, edge, mask, w, h, pull = 12) {
+  const n = w * h, E = edge.w === w && edge.h === h ? edge.d : G.bilinear(Float32Array.from(edge.d), edge.w, edge.h, w, h), on = new Uint8Array(n), p = new Float32Array(n), c = new Float32Array(n), ease = new Float32Array(n);
+  for (let i = 0; i < n; i++) { if (!mask[i]) continue; let a = 0, b = 0, t = 1e-6; for (let k = 0; k < 13; k++) t += Q[k][i]; for (const k of ARMS) a += Q[k][i]; for (const k of BODY) b += Q[k][i]; if ((a + b) / t < .3 || Q[HAND][i] / t > .25) continue; // una mano appoggiata sul busto resta mano
+    on[i] = 1; p[i] = a / (a + b); c[i] = .004 + Math.abs(2 * p[i] - 1) ** 6; const e = E[i] / 32; ease[i] = Math.exp(-Math.max(0, e - 1) * .9); }
+  const u = Float32Array.from(p); for (let t = 0; t < 160; t++) for (let o = 0; o < 2; o++) for (let y = 0; y < h; y++) for (let x = (y + o) & 1; x < w; x += 2) { const i = y * w + x; if (!on[i]) continue; let s = c[i] * p[i], k = c[i]; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i < n - w ? i + w : -1]) if (j >= 0 && on[j]) { const g = pull * Math.min(ease[i], ease[j]); s += g * u[j]; k += g; } u[i] += 1.7 * (s / k - u[i]); }
+  for (let i = 0; i < n; i++) if (on[i]) { const v = Math.min(1, Math.max(0, u[i])), a = v / Math.max(p[i], .02), b = (1 - v) / Math.max(1 - p[i], .02); for (const k of ARMS) Q[k][i] *= a; for (const k of BODY) Q[k][i] *= b; }
+}
 const FAMS = { braccio: ['braccio', 'avambraccio', 'mano'], gamba: ['coscia', 'polpaccio', 'piede'] }, CF = Object.fromEntries(Object.entries(FAMS).map(([k, v]) => [k, v.map(q => ORDER.indexOf(G.KINDS.indexOf(q)))]));
 /** Oltre questa quota di pelle contesa fra braccio e gamba conviene avvisare che i nomi vanno controllati: su 272 foto vere prende 11 errori su 12 e disturba una volta su cento nelle foto normali. */
 export const ASK = .12;
@@ -75,6 +90,8 @@ export function kindsOf(o, mask, w, h, fam = null, face = null) {
   const turn = facing(o, P, mask, w, h, face);
   // solo fra celle di pelle: lo sfondo non deve pesare sul bordo
   const den = G.blur(mask, w, h, r, 2), Q = P.map(p => { const f = G.blur(p.map((v, i) => mask[i] ? v + 1e-4 : 0), w, h, r, 2); return f; });
+  if (o.edge) follow(Q, o.edge, mask, w, h);
+  for (let i = 0; i < n; i++) if (mask[i]) { const a = Q[BACK][i], b = Q[CHEST][i] + Q[BELLY][i], m = Math.min(a, b); if (m < .25 * (a + b)) continue; Q[SIDE][i] += 2 * m; Q[BACK][i] -= m; Q[CHEST][i] *= 1 - m / b; Q[BELLY][i] *= 1 - m / b; } // davanti e dietro si contendono lo stesso punto: si sta guardando il fianco
   for (let i = 0; i < n; i++) { let k = 0, t = 0; for (let c = 0; c < 13; c++) { const v = Q[c][i]; t += v; if (v > Q[k][i]) k = c; } kind[i] = k; if (mask[i]) { all++; good += Q[k][i] / Math.max(t, 1e-6); } }
   // pezzetti isolati: passano alla zona che li circonda, scelta con le probabilita' di tutto il pezzo
   for (let t = 0; t < 60; t++) { const { at, list } = G.zones(kind, mask, w, h); let moved = 0; const big = {}; for (const z of list) big[z.k] = Math.max(big[z.k] || 0, z.area);
@@ -82,9 +99,9 @@ export function kindsOf(o, mask, w, h, fam = null, face = null) {
     if (!moved) break; }
   function open(z, at) { for (let i = 0; i < n; i++) if (at[i] === z.id) { const x = i % w; if (!x || x === w - 1 || i < w || i >= n - w || !mask[i - 1] || !mask[i + 1] || !mask[i - w] || !mask[i + w]) return true; } return false; } // arriva al profilo: una mano vera, non una macchia in mezzo
   function conf(z, at) { let s = 0, m = 0; for (let i = 0; i < n; i++) if (at[i] === z.id) { m++; s += Q[z.k][i] / Math.max(den[i], 1e-3); } return s / m; }
-  // un arto si stacca dal busto o ne esce: se la pelle del busto lo avvolge senza salti di profondita' (o un braccio continua liscio nella pancia, o un polpaccio nella schiena), e' busto
+  // una gamba si stacca dal busto o ne esce: se la pelle del busto la avvolge senza salti di profondita' (o un polpaccio continua liscio nella schiena), e' busto. Per braccia e mani non vale: appoggiate al corpo sono lisce lo stesso
   const g = o.geo && o.geo.w * o.geo.h, H = g && G.bilinear(o.geo.d.subarray(3 * g, 4 * g), o.geo.w, o.geo.h, w, h);
-  for (let t = 0; H && t < 20; t++) { const e = wrapped(kind, mask, H, w, h).filter(e => e.k === ARM ? e.quota > .52 || e.low > .08 : SHIN.has(e.k) && e.quota > .1 && e.big ? true : e.quota > .36 && !(ENDS.has(e.k) && conf(e, e.at) > .8)).sort((x, y) => y.quota - x.quota)[0]; if (!e) break;
+  for (let t = 0; H && t < 20; t++) { const e = wrapped(kind, mask, H, w, h).filter(e => SHIN.has(e.k) && e.quota > .1 && e.big ? true : e.quota > .36 && !(e.k === FOOT && conf(e, e.at) > .8)).sort((x, y) => y.quota - x.quota)[0]; if (!e) break;
     const s = [...e.by.keys()].map(k => { let v = 0; for (let i = 0; i < n; i++) if (e.at[i] === e.id) v += Q[k][i]; return [v + 1e-3 * e.by.get(k), k]; }).sort((x, y) => y[0] - x[0])[0][1]; for (let i = 0; i < n; i++) if (e.at[i] === e.id) kind[i] = s; }
   if (fam !== 'gamba') openArms(); // un braccio aperto preso per busto: striscia molto piu' sottile del busto e lunga, attaccata da un capo solo, dove la rete stessa vede anche un arto
   function openArms() {
@@ -130,6 +147,28 @@ export function graftInk(ink, o, q) {
   for (let i = 0; i < out.length; i++) if (N[i]) out[i] = Math.max(out[i], Math.round(255 * S[i] / N[i])); return { ...ink, d: out };
 }
 
+/**
+ * Dove riguardare da vicino: la rete legge una foto rimpicciolita, e su una persona a figura intera mani sul petto, avambracci, spalle e collo si perdono.
+ * Prima il riquadro di tutta la pelle, poi, se e' lungo, due o tre finestre sovrapposte. [{ x, y, w, h }] in frazioni della foto; W, H: misure della foto.
+ */
+export function looks(o, W, H) {
+  const { w, h, d } = o.fin, p = soft(d, 4, w * h).subarray(3 * w * h, 4 * w * h), X = [], Y = []; for (let i = 0; i < w * h; i++) if (p[i] > .5) { X.push(i % w); Y.push(i / w | 0); } if (X.length < .0015 * w * h) return [];
+  const at = (v, t) => v[Math.round((v.length - 1) * t)], num = (a, b) => a - b; X.sort(num); Y.sort(num); let l = at(X, .003) / w * W, r = (at(X, .997) + 1) / w * W, t = at(Y, .003) / h * H, b = (at(Y, .997) + 1) / h * H; const m = .06 * Math.max(r - l, b - t);
+  l = Math.max(0, l - m); r = Math.min(W, r + m); t = Math.max(0, t - m); b = Math.min(H, b + m); const a = r - l, c = b - t, out = [], add = (x, y, u, v) => { if (Math.min(u, v) > 40) out.push({ x: x / W, y: y / H, w: u / W, h: v / H }); };
+  if (a * c < .8 * W * H) add(l, t, a, c); const lo = Math.min(a, c), L = Math.max(a, c); if (a * c > .45 * W * H || L < 1.35 * lo) return out; // le finestre servono solo alle persone lontane: da vicino tolgono contesto e basta
+  const q = Math.max(1.1 * lo, L / 2.2), n = Math.min(3, Math.max(2, Math.ceil((L - .2 * q) / (.8 * q)))); for (let i = 0; i < n; i++) { const e = (L - q) * i / (n - 1); if (c >= a) add(l, t + e, a, q); else add(l + e, t, q, c); } return out;
+}
+/** Unisce alle zone della foto intera quelle lette nei riquadri: near = [{ q, seg }], keep = quanto contano i riquadri. Verso i bordi di un riquadro, dove manca il contesto, conta di meno. Ritorna la nuova mappa. */
+export function graftSeg(seg, near, keep = .6) {
+  const { w, h } = seg, n = w * h, P = soft(seg.d, 16, n), A = new Float32Array(n), C = new Float32Array(16 * n);
+  for (const { q, seg: s } of near) { const N = s.w * s.h, S = soft(s.d, 16, N), x1 = Math.min(w, Math.ceil((q.x + q.w) * w)), y1 = Math.min(h, Math.ceil((q.y + q.h) * h));
+    for (let y = Math.max(0, Math.floor(q.y * h)); y < y1; y++) for (let x = Math.max(0, Math.floor(q.x * w)); x < x1; x++) {
+      const u = ((x + .5) / w - q.x) / q.w, v = ((y + .5) / h - q.y) / q.h; if (u <= 0 || v <= 0 || u >= 1 || v >= 1) continue;
+      const edge = Math.min(q.x > .005 ? u : 1, q.x + q.w < .995 ? 1 - u : 1, q.y > .005 ? v : 1, q.y + q.h < .995 ? 1 - v : 1), t = Math.min(1, edge / .12) + 1e-3, X = Math.min(s.w - 1.001, Math.max(0, u * s.w - .5)), Y = Math.min(s.h - 1.001, Math.max(0, v * s.h - .5)), a = X | 0, b = Y | 0, f = X - a, g = Y - b, i = y * w + x; A[i] += t;
+      for (let c = 0; c < 16; c++) { const j = c * N + b * s.w + a; C[c * n + i] += t * ((S[j] * (1 - f) + S[j + 1] * f) * (1 - g) + (S[j + s.w] * (1 - f) + S[j + s.w + 1] * f) * g); } } }
+  const d = new Float32Array(16 * n); for (let i = 0; i < n; i++) { const a = A[i] ? keep * Math.min(1, A[i]) : 0; for (let c = 0; c < 16; c++) d[c * n + i] = Math.log(Math.max(1e-6, (1 - a) * P[c * n + i] + (a ? a * C[c * n + i] / A[i] : 0))); } // di nuovo in forma grezza, come esce dalla rete
+  return { w, h, d };
+}
 /** Celle per centimetro stimate dalla rete, media sulla pelle scelta (where: 0/1 per cella). */
 export function netScale(o, where, w, h) {
   const m = G.bilinear(map(o.tok.d, 0, o.tok.w, o.tok.h), o.tok.w, o.tok.h, w, h), v = []; for (let i = 0; i < w * h; i++) if (where[i]) v.push(m[i]); if (!v.length) return 0; v.sort((a, b) => a - b); return Math.exp(v[v.length >> 1]) * Math.sqrt(w * h);

@@ -7,7 +7,7 @@ import { body, camera } from './view3d.js';
 import { sheets, layout, printerFix } from './print.js';
 import { stencil } from './stencil.js';
 import { pdf } from './report.js';
-import { aiBody, warm } from './body-ai.js';
+import { aiBody, aiLook, warm } from './body-ai.js';
 import { calc } from './calc.js';
 import { figure, short, ORDER } from './figure.js';
 import { SAMPLES, clean, canvas } from './designs.js';
@@ -49,7 +49,7 @@ async function setPhoto(im, ai, saved) {
   const full = fit(im, Math.min(R.max, 4096)), work = Math.max(full.width, full.height) <= WORK ? full : fit(full, WORK), sg = fit(work, SEG), w = sg.width, h = sg.height;
   if (!ph) still(work);
   const px = sg.getContext('2d').getImageData(0, 0, w, h).data, k = Math.min(1, Math.sqrt(GRID * GRID * .75 / (w * h))), grid = [Math.round(w * k), Math.round(h * k)]; // stessa quantita' di celle per foto quadrate e panoramiche
-  const old = saved && saved.scan, ok = old && old.w === w && old.h === h && old.kind.length === grid[0] * grid[1] && old.mask.length === Math.ceil(w * h / 8), net = ok && old.v === 15 && old.net || undefined, D = ok && old.D && old.D.length === old.kind.length ? old.D : undefined;
+  const old = saved && saved.scan, ok = old && old.w === w && old.h === h && old.kind.length === grid[0] * grid[1] && old.mask.length === Math.ceil(w * h / 8), net = ok && old.v === 16 && old.net || undefined, D = ok && old.D && old.D.length === old.kind.length ? old.D : undefined;
   const q = await calc('photo', { px, w, h, gw: grid[0], gh: grid[1], net, D, mask: ok ? Uint8Array.from({ length: w * h }, (_, i) => old.mask[i >> 3] >> (i & 7) & 1) : null }); if (turn !== turnPhoto) return { done: Promise.resolve(), gone: true };
   R.setPhoto(full, work); ph = { W: work.width, H: work.height, w, h, lab: q.lab, px, sg, work, even: q.even, mask: q.mask }; if (net) ph.net = net; if (D) ph.D = D; ph.pre = { ...q, net: ph.net, D: ph.D };
   g.grid = grid; S.cm = null; $('ruler').setAttribute('hidden', ''); $('cal').hidden = true;
@@ -75,7 +75,7 @@ const colorScan = () => G.segment(ph.lab, ph.w, ph.h, ...G.autoSeed(ph.lab, ph.w
 async function aiScan(keepSkin) {
   const me = ph; hint('Leggo la foto…', true); me.scan = 'Riconosco le parti del corpo…'; ui();
   try {
-    const o = await aiBody(me.sg, p => { if (ph === me && p < 1) hint(`Preparo l'AI, solo la prima volta: ${Math.round(p * 100)}%`, true); }); if (ph !== me) return;
+    const o = await aiLook(me.sg, me.work, p => { if (ph === me && p < 1) hint(`Preparo l'AI, solo la prima volta: ${Math.round(p * 100)}%`, true); }, (i, n) => { if (ph === me) hint(`Guardo il corpo da vicino, ${i} di ${n}…`, true); }, () => ph === me); if (ph !== me) return;
     hint('Leggo la foto…', true); const was = me.mask, q = await calc('scan', { lab: me.lab, even: me.even, w: me.w, h: me.h, gw: g.grid[0], gh: g.grid[1], o, keep: keepSkin || S.tool === 'mask' ? was : null }, [...new Set(Object.values(o).map(v => v && v.d && v.d.buffer).filter(Boolean))]); if (ph !== me) return;
     me.net = q.net; me.D = q.D; me.scan = ''; const f = q.found && me.mask === was; if (me.mask === was) { me.mask = q.mask; me.pre = q; }
     if (f || me.mask !== q.mask) { me.how = 'Pelle riconosciuta con l\'AI, sul dispositivo.'; } else me.how = 'L\'AI non ha trovato pelle: uso il colore.';
@@ -622,7 +622,7 @@ const api = {
   work: () => ({ layers: layersOut(), age: S.age, sel: S.sel, params: { part: S.part, depth: S.depth, rel: S.rel, cm: S.cm } }),
   arts: () => [...arts].map(([id, a]) => ({ id, cut: a.cut, name: a.name || '', blob: a.blob, ...(a.sample === undefined ? {} : { sample: a.sample }) })),
   photo: async () => ph ? ph.blob ||= await (await fetch('samples/braccio.jpg')).blob() : null,
-  scan: () => { if (!ph || ph.busy) return null; const b = new Uint8Array(Math.ceil(ph.mask.length / 8)); ph.mask.forEach((v, i) => { if (v) b[i >> 3] |= 1 << (i & 7); }); return { w: ph.w, h: ph.h, mask: b, kind: ph.kind, D: ph.D || null, net: ph.net || null, v: 15, fixed: !!ph.fixed, hand: !!ph.hand, sure: ph.sure, how: ph.how, want: S.want, paint: ph.paint || null, fam: ph.fam || null, face: ph.face || null }; },
+  scan: () => { if (!ph || ph.busy) return null; const b = new Uint8Array(Math.ceil(ph.mask.length / 8)); ph.mask.forEach((v, i) => { if (v) b[i >> 3] |= 1 << (i & 7); }); return { w: ph.w, h: ph.h, mask: b, kind: ph.kind, D: ph.D || null, net: ph.net || null, v: 16, fixed: !!ph.fixed, hand: !!ph.hand, sure: ph.sure, how: ph.how, want: S.want, paint: ph.paint || null, fam: ph.fam || null, face: ph.face || null }; },
   found: () => ph && ph.zones ? ph.zones.slice(0, 1).map(z => PARTS[z.part][0]).join() : '',
   thumb: async (m = 480) => { if (!ph) return null; for (const l of S.layers) { layerTex(l); if (l.dirty || !l.uvT) wrap(l); } const c = R.export(S.layers, g, AGES[S.age][1], false), k = Math.min(1, m / Math.max(c.width, c.height)), t = canvas(c.width * k, c.height * k), x = t.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, t.width, t.height); draw(); return new Promise(r => t.toBlob(r, 'image/jpeg', .82)); },
   apply: w => { mark(); restore(JSON.stringify({ sel: Math.min(w.sel, w.layers.length - 1), age: w.age, l: w.layers })); },
