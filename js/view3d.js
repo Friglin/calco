@@ -7,7 +7,7 @@ import { fill } from './ink.js';
  * Dietro la foto non si vede nulla: il corpo si chiude per simmetria attorno al suo profilo, cosi' di lato resta un volume e non un foglio.
  */
 export function body(ph, w, h) {
-  const n = w * h, { gm, parts, vol, pad, D } = ph, m = Float32Array.from(gm), N = r => [G.blur(vol, w, h, r, 3), G.blur(m, w, h, r, 3)], [a, wa] = N(1), [b, wb] = N(3);
+  const n = w * h, { gm, parts, vol, pad, D, thick } = ph, m = Float32Array.from(gm), N = r => [G.blur(vol, w, h, r, 3), G.blur(m, w, h, r, 3)], [a, wa] = N(1), [b, wb] = N(3);
   const inn = G.blur(m.map((v, i) => v || (pad && pad[i]) ? 1 : 0), w, h, 3, 3);
   // sul profilo la superficie e' ripidissima e le celle farebbero i denti: li' vale la media larga
   const H = a.map((v, i) => { const c = wa[i] > 1e-3 ? v / wa[i] : 0, d = wb[i] > 1e-4 ? b[i] / wb[i] : 0, t = Math.min(1, Math.max(0, (inn[i] - .55) / .4)); return wa[i] > .4 ? d + (c - d) * t * t * (3 - 2 * t) : d; }), on = Int32Array.from(parts), back = new Float32Array(n), side = new Float32Array(n * 4);
@@ -23,11 +23,21 @@ export function body(ph, w, h) {
   }
   // il retro e' un'ipotesi: liscio, e rientra tondo verso il profilo invece di cadere in una cella
   { const o = Float32Array.from(on, v => v ? 1 : 0), b = G.blur(back.map((v, i) => v * o[i]), w, h, 3, 2), q = G.blur(o, w, h, 3, 2); for (let i = 0; i < n; i++) if (on[i]) { const t = Math.min(1, Math.max(0, (inn[i] - .42) / .5)), k = Math.sqrt(1 - (1 - t) ** 2); back[i] = H[i] - .3 - Math.max(0, H[i] - b[i] / q[i]) * k; } }
+  // un braccio e' tondo: dietro non puo' essere piu' profondo di quanto e' largo
+  if (thick) { const o = Float32Array.from(on, v => v ? 1 : 0), t = G.blur(thick, w, h, 2, 2), q = G.blur(o, w, h, 2, 2); for (let i = 0; i < n; i++) if (on[i]) back[i] = Math.min(H[i] - .3, Math.max(back[i], H[i] - 2 * t[i] / Math.max(.2, q[i]))); }
   // normali lisce; vicino al profilo la foto e' gia' sfondo: il colore si prende un paio di celle piu' dentro
   const S = G.blur(H.map((v, i) => v * (on[i] ? 1 : 0)), w, h, 1, 2), W = G.blur(Float32Array.from(on, v => v ? 1 : 0), w, h, 1, 2), Z = i => W[i] > 1e-3 ? S[i] / W[i] : 0;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (!on[i]) continue; const l = x && on[i - 1] ? i - 1 : i, r = x < w - 1 && on[i + 1] ? i + 1 : i, u = y && on[i - w] ? i - w : i, d = y < h - 1 && on[i + w] ? i + w : i, dx = r > l ? (Z(r) - Z(l)) / (r - l) : 0, dy = d > u ? (Z(d) - Z(u)) / ((d - u) / w) : 0, q = Math.hypot(dx, dy, 1); side[i * 4] = -dx / q; side[i * 4 + 1] = dy / q;
     if (inn[i] < .8) { const gx = inn[Math.min(w - 1, x + 1) + y * w] - inn[Math.max(0, x - 1) + y * w], gy = inn[Math.min(h - 1, y + 1) * w + x] - inn[Math.max(0, y - 1) * w + x], g = Math.hypot(gx, gy); if (g > 1e-4) { const t = Math.min(3.2, (.8 - inn[i]) * 2 / g); side[i * 4 + 2] = gx / g * t; side[i * 4 + 3] = gy / g * t; } } }
   return { H, back, side, on };
+}
+
+/** Colore del retro, che nella foto non c'e': la pelle vera li' davanti, molto sfumata, senza tatuaggi e senza ombre forti. ph: { px, w, h, gm, net }. Ritorna RGBA per cella. */
+export function rear(ph, w, h) {
+  const n = w * h, { px, gm, net } = ph, ink = net && net.ink ? G.bilinear(Float32Array.from(net.ink.d), net.ink.w, net.ink.h, w, h) : null, deep = G.blur(gm, w, h, 2, 2), C = [0, 1, 2].map(() => new Float32Array(n)), W = new Float32Array(n), all = [0, 0, 0], out = new Uint8Array(n * 4); let t = 0;
+  for (let i = 0; i < n; i++) { if (deep[i] < .97 || (ink && ink[i] > 76)) continue; const x = Math.min(ph.w - 1, ((i % w) + .5) * ph.w / w | 0), y = Math.min(ph.h - 1, ((i / w | 0) + .5) * ph.h / h | 0), k = (y * ph.w + x) * 4; W[i] = 1; t++; for (let c = 0; c < 3; c++) { C[c][i] = px[k + c]; all[c] += px[k + c]; } }
+  if (!t) return out.fill(150); const mean = all.map(v => v / t), lum = (r, g, b) => .3 * r + .59 * g + .11 * b, L = lum(...mean), r = Math.max(2, Math.round(Math.max(w, h) / 16)), S = C.map(m => G.blur(m, w, h, r, 3)), q = G.blur(W, w, h, r, 3);
+  for (let i = 0; i < n; i++) { const e = q[i] + .02, v = S.map((m, c) => (m[i] + .02 * mean[c]) / e), k = .35 + .65 * L / Math.max(20, lum(...v)); for (let c = 0; c < 3; c++) out[i * 4 + c] = Math.min(255, v[c] * k); out[i * 4 + 3] = 255; } return out;
 }
 
 const REST = { rx: -.1, ry: .42, z: 1, x: 0, y: 0 }, MAXY = 1.45, MAXX = 1.05;
