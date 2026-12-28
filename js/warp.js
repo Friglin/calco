@@ -1,7 +1,8 @@
 // Alterazione (Warp): una griglia di superfici di Bezier che si puo' dividere senza perdere la forma, e la stesura dell'immagine punto per punto.
 // Una griglia: { u: tagli da 0 a 1, v: tagli, p: punti di controllo riga per riga, 3 per ogni casella piu' uno }.
 import { canvas } from './designs.js';
-import { project } from './bezier.js';
+import { apply, project } from './bezier.js';
+import { carry, depth } from './puppet.js';
 const add = (a, b, k) => [a[0] + b[0] * k, a[1] + b[1] * k];
 export const cols = W => 3 * (W.u.length - 1) + 1;
 const B3 = t => { const s = 1 - t; return [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t]; }, D3 = t => { const s = 1 - t; return [-3 * s * s, 3 * s * s - 6 * s * t, 6 * s * t - 3 * t * t, 3 * t * t]; };
@@ -48,7 +49,7 @@ export function locate(W, x, y) {
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * (n + 1) + i, u = i / n, v = j / n, e = 1 / n; tri(P[k], P[k + 1], P[k + n + 2], [u, v], [u + e, v], [u + e, v + e]); tri(P[k], P[k + n + 2], P[k + n + 1], [u, v], [u + e, v + e], [u, v + e]); } return hit;
 }
 /** Il riquadro che contiene la forma f(u, v). */
-export function boxOf(f, n = 32) { let b = [1e9, 1e9, -1e9, -1e9]; for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const p = f(i / n, j / n); b = [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])]; } return { x0: b[0], y0: b[1], x1: b[2], y1: b[3] }; }
+export function boxOf(f, n = 32) { let b = [1e9, 1e9, -1e9, -1e9]; if (f.mesh) { const p = f.mesh.p; for (let i = 0; i < p.length; i += 2) b = [Math.min(b[0], p[i]), Math.min(b[1], p[i + 1]), Math.max(b[2], p[i]), Math.max(b[3], p[i + 1])]; return { x0: b[0], y0: b[1], x1: b[2], y1: b[3] }; } for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const p = f(i / n, j / n); b = [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])]; } return { x0: b[0], y0: b[1], x1: b[2], y1: b[3] }; }
 /** Da quadrilatero a 0..1. */
 export function unproject(q) { const f = project(q), P = (u, v) => f(u, v), o = P(0, 0), a = P(1, 0), b = P(1, 1), c = P(0, 1), M = homo([o, a, b, c]), I = inv3(M); return (x, y) => { const z = I[6] * x + I[7] * y + I[8]; return [(I[0] * x + I[1] * y + I[2]) / z, (I[3] * x + I[4] * y + I[5]) / z]; }; }
 const homo = ([[x0, y0], [x1, y1], [x2, y2], [x3, y3]]) => { const sx = x0 - x1 + x2 - x3, sy = y0 - y1 + y2 - y3, d1 = x1 - x2, d2 = x3 - x2, e1 = y1 - y2, e2 = y3 - y2, D = d1 * e2 - d2 * e1 || 1e-9, g = (sx * e2 - d2 * sy) / D, h = (d1 * sy - sx * e1) / D; return [x1 - x0 + g * x1, x3 - x0 + h * x3, x0, y1 - y0 + g * y1, y3 - y0 + h * y3, y0, g, h, 1]; };
@@ -70,16 +71,21 @@ export function styled(k, b, q) { const w = Math.hypot(q[1][0] - q[0][0], q[1][1
 /* ---------- stesura ---------- */
 /** Stende src (pixel) secondo f(u, v) su una tela w x h che parte da x0, y0, con k punti per pixel del foglio. Ogni punto prende il colore una volta sola: niente cuciture. */
 export function raster(src, f, { x0, y0, w, h, k = 1 }) {
-  const { data: d, width: sw, height: sh } = src, out = new Uint8ClampedArray(w * h * 4), N = Math.max(16, Math.min(110, Math.ceil(w / 9))), M = Math.max(16, Math.min(110, Math.ceil(h / 9))), eu = 1 / sw, ev = 1 / sh, V = new Float64Array((N + 1) * (M + 1) * 4);
+  if (f.mesh) return meshed(src, f.mesh, { x0, y0, w, h, k }); const { width: sw, height: sh } = src, out = new Uint8ClampedArray(w * h * 4), N = Math.max(16, Math.min(110, Math.ceil(w / 9))), M = Math.max(16, Math.min(110, Math.ceil(h / 9))), eu = 1 / sw, ev = 1 / sh, V = new Float64Array((N + 1) * (M + 1) * 4);
   for (let j = 0, n = 0; j <= M; j++) for (let i = 0; i <= N; i++) { const u = -eu + (1 + 2 * eu) * i / N, v = -ev + (1 + 2 * ev) * j / M, p = f(u, v); V[n++] = (p[0] - x0) * k - .5; V[n++] = (p[1] - y0) * k - .5; V[n++] = u * sw - .5; V[n++] = v * sh - .5; }
-  const tri = (a, b, c) => {
+  const tri = filler(src, V, out, w, h); for (let j = 0; j < M; j++) for (let i = 0; i < N; i++) { const a = (j * (N + 1) + i) * 4, b = a + 4, c = a + (N + 1) * 4, e = c + 4; tri(a, b, e); tri(a, e, c); } return out;
+}
+/** Una rete di triangoli, da chi sta davanti a chi sta dietro. mesh: { v: a riposo, p: dove va, t, W, H: misure dell'origine }. */
+function meshed(src, { v, p, t, W, H }, { x0, y0, w, h, k }) { const out = new Uint8ClampedArray(w * h * 4), V = new Float64Array(v.length * 2), a = src.width / W, b = src.height / H, tri = filler(src, V, out, w, h, new Float32Array(w * h * 2)); for (let i = 0; i < v.length; i += 2) { V[2 * i] = (p[i] - x0) * k - .5; V[2 * i + 1] = (p[i + 1] - y0) * k - .5; V[2 * i + 2] = v[i] * a - .5; V[2 * i + 3] = v[i + 1] * b - .5; } for (let i = 0; i < t.length; i += 3) tri(t[i] * 4, t[i + 1] * 4, t[i + 2] * 4); return out; }
+/** Riempie un triangolo. seen: da che punto dell'origine viene ogni pixel, cosi' una parte che passa dietro resta sotto e fra triangoli vicini non si vedono cuciture. */
+function filler(src, V, out, w, h, seen) {
+  const { data: d, width: sw, height: sh } = src; return (a, b, c) => {
     const ax = V[a], ay = V[a + 1], bx = V[b], by = V[b + 1], cx = V[c], cy = V[c + 1], D = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay); if (!(Math.abs(D) > 1e-9)) return; const y1 = Math.min(h - 1, Math.floor(Math.max(ay, by, cy) + 1e-6)), g = (n) => { const p = V[b + n] - V[a + n], q = V[c + n] - V[a + n]; return [(p * (cy - ay) - q * (by - ay)) / D, (q * (bx - ax) - p * (cx - ax)) / D]; }, [ux, uy] = g(2), [vx, vy] = g(3);
     for (let y = Math.max(0, Math.ceil(Math.min(ay, by, cy) - 1e-6)); y <= y1; y++) { let lo = 1e9, hi = -1e9; const e = (px, py, qx, qy) => { if (py === qy) { if (Math.abs(py - y) < 1e-6) { lo = Math.min(lo, px, qx); hi = Math.max(hi, px, qx); } return; } const t = (y - py) / (qy - py); if (t < -1e-6 || t > 1 + 1e-6) return; const x = px + (qx - px) * t; if (x < lo) lo = x; if (x > hi) hi = x; }; e(ax, ay, bx, by); e(bx, by, cx, cy); e(cx, cy, ax, ay);
       const xa = Math.max(0, Math.ceil(lo - 1e-6)), xb = Math.min(w - 1, Math.floor(hi + 1e-6)); let s = V[a + 2] + ux * (xa - ax) + uy * (y - ay), t = V[a + 3] + vx * (xa - ax) + vy * (y - ay); for (let x = xa; x <= xb; x++, s += ux, t += vx) {
         const X = Math.floor(s), Y = Math.floor(t); if (X < -1 || Y < -1 || X >= sw || Y >= sh) continue; const p = s - X, q = t - Y; let A = 0, r = 0, gg = 0, bb = 0; for (let m = 0; m < 4; m++) { const i = X + (m & 1), j = Y + (m >> 1); if (i < 0 || j < 0 || i >= sw || j >= sh) continue; const o = (j * sw + i) * 4, z = d[o + 3] * (m & 1 ? p : 1 - p) * (m >> 1 ? q : 1 - q); if (!z) continue; A += z; r += d[o] * z; gg += d[o + 1] * z; bb += d[o + 2] * z; }
-        const o = (y * w + x) * 4; if (A < .5 || A <= out[o + 3]) continue; out[o] = r / A; out[o + 1] = gg / A; out[o + 2] = bb / A; out[o + 3] = A; } }
+        const o = (y * w + x) * 4; if (A < .5) continue; if (seen) { const n = o / 2, old = out[o + 3]; if (old && Math.abs(seen[n] - s) + Math.abs(seen[n + 1] - t) > 4) { if (old < 255) { const u = A * (1 - old / 255), z = old + u; for (const [m, v] of [[0, r], [1, gg], [2, bb]]) out[o + m] = (out[o + m] * old + v / A * u) / z; out[o + 3] = z; } continue; } seen[n] = s; seen[n + 1] = t; } if (A <= out[o + 3]) continue; out[o] = r / A; out[o + 1] = gg / A; out[o + 2] = bb / A; out[o + 3] = A; } }
   };
-  for (let j = 0; j < M; j++) for (let i = 0; i < N; i++) { const a = (j * (N + 1) + i) * 4, b = a + 4, c = a + (N + 1) * 4, e = c + 4; tri(a, b, e); tri(a, e, c); } return out;
 }
 const pix = new WeakMap(); /** I pixel di una tela, dimezzata lv volte; si tengono pronti finche' la tela vive. */
 function level(c, lv) { let L = pix.get(c); if (!L) pix.set(c, L = []); if (L[lv]) return L[lv]; let s = c; for (let i = 0; i < lv; i++) { const n = canvas(Math.max(1, Math.round(s.width / 2)), Math.max(1, Math.round(s.height / 2))), x = n.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(s, 0, 0, n.width, n.height); s = n; } return L[lv] = s.getContext('2d').getImageData(0, 0, s.width, s.height); }
@@ -90,6 +96,10 @@ export function stretch(c, f, k = 1) {
 }
 
 /* ---------- forma conservata nel livello: { b: riquadro dell'origine, q: angoli } o { b, net: griglia }, nelle misure dell'origine ---------- */
-export const shapeFn = s => { if (s.net) return (u, v) => at(s.net, u, v); return project(s.q); };
+export const shapeFn = s => { if (s.pup) return puppet(s.pup, s.b); if (s.net) return (u, v) => at(s.net, u, v); return project(s.q); };
+/** La Marionetta come funzione: porta con se' la rete, gia' nell'ordine giusto. b: riquadro dell'origine. */
+export function puppet({ v, p, t, pins }, b) { const W = b.x1 - b.x0, H = b.y1 - b.y0, m = { v, t }, f = (x, y) => carry(m, p, b.x0 + x * W, b.y0 + y * H); f.mesh = { v: v.map((c, i) => c - (i % 2 ? b.y0 : b.x0)), p, t: depth(m, pins), W, H }; return f; }
+/** La stessa forma dopo una matrice. */
+export function moved(f, M) { const g = (u, v) => apply(M, ...f(u, v)); if (f.mesh) { const p = f.mesh.p, q = new Array(p.length); for (let i = 0; i < p.length; i += 2) [q[i], q[i + 1]] = apply(M, p[i], p[i + 1]); g.mesh = { ...f.mesh, p: q }; } return g; }
 /** La forma si adatta a un'origine cambiata di misura (un testo riscritto). */
-export function reframe(s, b) { const o = s.b, kx = (b.x1 - b.x0) / (o.x1 - o.x0), ky = (b.y1 - b.y0) / (o.y1 - o.y0), f = (x, y) => [b.x0 + (x - o.x0) * kx, b.y0 + (y - o.y0) * ky]; return { b, ...(s.net ? { net: map(s.net, f) } : { q: s.q.map(p => f(...p)) }) }; }
+export function reframe(s, b) { const o = s.b, kx = (b.x1 - b.x0) / (o.x1 - o.x0), ky = (b.y1 - b.y0) / (o.y1 - o.y0), f = (x, y) => [b.x0 + (x - o.x0) * kx, b.y0 + (y - o.y0) * ky]; if (s.pup) { const L = a => { const o = []; for (let i = 0; i < a.length; i += 2) o.push(...f(a[i], a[i + 1])); return o; }; return { b, pup: { ...s.pup, v: L(s.pup.v), p: L(s.pup.p), pins: s.pup.pins.map(q => ({ ...q, r: f(...q.r), p: f(...q.p) })) } }; } return { b, ...(s.net ? { net: map(s.net, f) } : { q: s.q.map(p => f(...p)) }) }; }

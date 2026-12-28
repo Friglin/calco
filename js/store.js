@@ -2,6 +2,7 @@
 // blobs: "<id>/photo" foto originale, "<id>/scan" pelle, zone e profondita', "<id>/art/<n>" stencil caricati.
 import { tidyFx } from './fx.js';
 import { tidyBif } from './blend.js';
+import { tidyPup } from './puppet.js';
 let db = null, mem = null; const wait = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 /** Ritorna true se i dati restano salvati, false se il browser li tiene solo finche' la pagina e' aperta. */
 export async function openStore(name = 'prova-tatuaggio') {
@@ -72,7 +73,7 @@ const MODE = /^[a-z-]{3,20}$/, nums = (v, n) => Array.isArray(v) && v.length ===
 /** Deformazione di un livello letta da file: quattro angoli oppure una griglia completa. */
 export function tidyWarp(w) {
   const b = w?.b, ok = v => Number.isFinite(v) && Math.abs(v) < 1e5, P = (l, n) => Array.isArray(l) && l.length === n && l.every(p => Array.isArray(p) && p.length === 2 && p.every(ok)); if (!b || !['x0', 'y0', 'x1', 'y1'].every(k => ok(b[k])) || !(b.x1 > b.x0 && b.y1 > b.y0)) return null; const B = { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 };
-  if (P(w.q, 4)) return { b: B, q: w.q.map(p => [...p]) }; const K = a => Array.isArray(a) && a.length > 1 && a.length < 33 && a.every((v, i) => ok(v) && (!i || v > a[i - 1])), n = w.net; return n && K(n.u) && K(n.v) && P(n.p, (3 * n.u.length - 2) * (3 * n.v.length - 2)) ? { b: B, net: { u: [...n.u], v: [...n.v], p: n.p.map(p => [...p]) } } : null;
+  if (w.pup) { const p = tidyPup(w.pup); return p && { b: B, pup: p }; } if (P(w.q, 4)) return { b: B, q: w.q.map(p => [...p]) }; const K = a => Array.isArray(a) && a.length > 1 && a.length < 33 && a.every((v, i) => ok(v) && (!i || v > a[i - 1])), n = w.net; return n && K(n.u) && K(n.v) && P(n.p, (3 * n.u.length - 2) * (3 * n.v.length - 2)) ? { b: B, net: { u: [...n.u], v: [...n.v], p: n.p.map(p => [...p]) } } : null;
 }
 /** Documento a livelli dell'editor letto da file; null se non e' usabile. */
 export function tidyDoc(d) {
