@@ -109,8 +109,12 @@ export class Doc {
   /** Il pezzo da calcolare per un livello con effetti: solo attorno al suo disegno. null se non c'e' niente. */
   near(l, b) { const r = reach(l.fx); if (!r) return b; b = this.wide(b, r); if (this.liv(l)) return b; const a = this.area(l); if (!a) return null; const o = cut(b, this.wide(a, r)); return o.x1 > o.x0 && o.y1 > o.y0 ? o : null; }
   wide(b, r) { return r ? { x0: Math.max(0, b.x0 - r), y0: Math.max(0, b.y0 - r), x1: Math.min(this.w, b.x1 + r), y1: Math.min(this.h, b.y1 + r) } : b; }
+  /** La maschera che si sta guardando da sola: solo finche' resta scelta. */
+  get peeking() { const l = this.cur; return this.peek && this.onMask && l?.mk && l.id === this.peek ? l : null; }
+  /** La maschera in bianco e nero: bianco si vede, nero e' nascosto. */
+  bare(x, l, b) { const V = this.liv(l), k = l.mk; x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.beginPath(); x.rect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); x.clip(); x.fillStyle = '#fff'; x.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); if (V?.maskDo) V.maskDo(x, b); else { const c = this.buf('mask'), y = c.x; y.save(); y.beginPath(); y.rect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); y.clip(); y.clearRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); part(y, k.s.cv, k.x, k.y, b); if (V?.mask) V.draw(y, b); y.restore(); part(x, c, 0, 0, b); if (k.out) rim(x, b, k.x, k.y, k.s.w, k.s.h); } x.restore(); }
   /** Aggiorna comp dove serve; ritorna il riquadro cambiato. */
-  refresh() { let b = this.wet; this.wet = null; if (b) b = this.wide(b, Math.max(0, ...this.layers.map(l => reach(l.fx)))); if (!b || b.x1 <= b.x0 || b.y1 <= b.y0) return null; this.paint(this.comp.x, b); return b; }
+  refresh() { let b = this.wet; this.wet = null; if (b) b = this.wide(b, Math.max(0, ...this.layers.map(l => reach(l.fx)))); if (!b || b.x1 <= b.x0 || b.y1 <= b.y0) return null; const p = this.peeking; if (p) this.bare(this.comp.x, p, b); else this.paint(this.comp.x, b); return b; }
   /** Tutto il disegno su una tela nuova. white: sulla carta; altrimenti il bianco della carta diventa trasparente. */
   flat({ white = false, only = null } = {}) { const c = cpu(this.w, this.h), b = FULL(this); if (white) { this.paint(c.x, b, { paper: true, guides: false, only }); return c; } this.paint(c.x, b, { paper: this.paper, guides: false, only }); if (this.white) { const im = c.x.getImageData(0, 0, this.w, this.h); P.unwhite(im.data); c.x.putImageData(im, 0, 0); } return c; }
   get empty() { return !this.layers.some(l => !l.guide && !l.adj && !l.ground && l.s && l.s.box()); }
