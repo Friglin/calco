@@ -8,7 +8,7 @@ Gira tutto nel browser: nessun server, la foto non lascia il dispositivo.
     npm test      # precisione della geometria
 
 ## Metterlo online
-    sh tools/pubblica.sh   # ricostruisce il sito e lo carica sul ramo gh-pages: https://friglin.github.io/tatoo/
+    sh tools/pubblica.sh   # ricostruisce il sito e lo carica sul ramo gh-pages: https://friglin.github.io/calco/
 
 Sito statico, senza server, installabile come programma su Windows, Mac, iPad e telefoni. `tools/site/` contiene icone, manifest, `sw.js` (copia locale dei file dell'app per l'uso senza internet; i 45 MB della rete si riscaricano solo se cambiano) e `_headers`, che limita i collegamenti a questo sito e a Google Gemini (GitHub Pages lo ignora: la stessa regola finisce anche in un `meta` della pagina). `js/install.js` gestisce installazione e aggiornamenti: una versione nuova entra quando l'utente preme Aggiorna o riapre l'app. Il font Inter è in `fonts/` (licenza OFL). Ogni sito ha il proprio archivio: i progetti si spostano con backup e importazione.
 
