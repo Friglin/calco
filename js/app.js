@@ -100,7 +100,7 @@ function readParts() { // voto della rete + forma -> tipo di parte per cella
   Object.assign(ph, B.kindsOf(ph.net, ph.gm, ...g.grid, ph.fam, ph.face)); if (S.want) { ph.kind = limit(ph.kind); ph.sure = 1; } listZones();
 }
 function listZones() { // elenco per il pannello: zone in ordine di grandezza, con il lato del cliente
-  const [w, h] = g.grid, { at, list } = G.zones(ph.kind, ph.gm, w, h), tot = list.reduce((a, z) => a + z.area, 0), lato = new Float64Array(list.length + 1); ph.at = at; if (ph.left) for (let i = 0; i < at.length; i++) lato[at[i]] += ph.left[i];
+  const [w, h] = g.grid; ph.kind = G.sweep(ph.kind, ph.gm, w, h); const { at, list } = G.zones(ph.kind, ph.gm, w, h), tot = list.reduce((a, z) => a + z.area, 0), lato = new Float64Array(list.length + 1); ph.at = at; if (ph.left) for (let i = 0; i < at.length; i++) lato[at[i]] += ph.left[i];
   ph.zones = list.filter(z => z.area > tot * .004).map(z => { const part = G.KINDS[z.k]; let side = ''; if (ph.left && /spalla|braccio|mano|coscia|polpaccio|piede/.test(part)) { const v = lato[z.id] / z.area; side = v > .7 ? 's' : v < .3 ? 'd' : ''; } return { ...z, part, side, share: z.area / tot }; }).sort((a, b) => b.area - a.area);
 }
 const zoneName = z => PARTS[z.part][0] + (z.side ? (/o$/.test(PARTS[z.part][0]) && z.part !== 'mano' ? { s: ' sinistro', d: ' destro' } : { s: ' sinistra', d: ' destra' })[z.side] : '');
@@ -132,7 +132,7 @@ const onSkin = (x, y) => { const [w, h] = g.grid, X = Math.floor(x * w), Y = Mat
 function center() { const [w, h] = g.grid; let b = -1, k = 0; for (let i = 0; i < ph.base.length; i++) { const x = i % w / w - .5, y = ((i / w) | 0) / h - .5, v = ph.thick[i] / ph.r * .5 + ph.base[i] / ph.r * .5 - 1.6 * (x * x + y * y); if (ph.gm[i] && v > b) { b = v; k = i; } } return [(k % w + .5) / w, (((k / w) | 0) + .5) / h]; }
 /* Area del corpo di un disegno: da li' non esce. l.area = nome dell'area, oppure Z.ALL per tutto il corpo. */
 const cellAt = (x, y) => Math.floor(y * g.grid[1]) * g.grid[0] + Math.floor(x * g.grid[0]);
-function areasOf() { if (ph.aKey?.[0] !== ph.kind || ph.aKey[1] !== ph.gm || ph.aKey[2] !== ph.parts) { const [w, h] = g.grid, { at } = G.zones(ph.kind, ph.gm, w, h); ph.areas = Z.areas(ph.kind, ph.gm, w, h, ph.left, Z.seams(at, ph.parts, ph.even, w, h, ph.w, ph.h)); ph.aKey = [ph.kind, ph.gm, ph.parts]; } return ph.areas; }
+function areasOf() { if (ph.aKey?.[0] !== ph.kind || ph.aKey[1] !== ph.gm || ph.aKey[2] !== ph.parts || ph.aKey[3] !== !!ph.fixed) { const [w, h] = g.grid, { at } = G.zones(ph.kind, ph.gm, w, h); ph.areas = Z.areas(ph.kind, ph.gm, w, h, ph.left, Z.seams(at, ph.parts, ph.even, w, h, ph.w, ph.h), !!ph.fixed); ph.aKey = [ph.kind, ph.gm, ph.parts, !!ph.fixed]; } return ph.areas; }
 const areaAt = (x, y) => { const i = cellAt(x, y), A = areasOf(); return A.at[i] ? Z.areaAt(A, A.at[i], ph.kind[i]) : null; };
 /* Se il riconoscimento e' incerto (primi piani difficili) si parte da tutto il corpo: meglio non tagliare il disegno su un confine sbagliato. */
 function areaOf(l) { if (l.area === Z.ALL) return null; const A = areasOf(); let e = A.list.find(e => e.id === l.area); if (!e && onSkin(l.x, l.y)) { e = ph.net && !ph.fixed && ph.sure < .6 ? null : areaAt(l.x, l.y); l.area = e ? e.id : Z.ALL; } return e || null; }
