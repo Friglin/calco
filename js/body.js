@@ -1,5 +1,6 @@
 // Modulo del corpo: uscite della rete (vedi tools/bench) -> pelle, zone, lato, scala, volume. Funzioni pure.
 import * as G from './geometry.js';
+import { frameOf, skeleton } from './pose.js';
 
 // classi della rete: 0 sfondo, 1 vestito, 2 capelli, 3.. parti nell'ordine qui sotto, tradotto negli indici di KINDS
 const ORDER = ['testa', 'braccio', 'avambraccio', 'mano', 'schiena', 'petto', 'addome', 'coscia', 'polpaccio', 'piede', 'collo', 'spalla', 'fianco'].map(k => G.KINDS.indexOf(k));
@@ -35,7 +36,7 @@ export function skinMaps(o, w, h) {
 }
 
 /** Quello che serve per rifare zone, volume e scala senza ripassare la rete: poco piu' di mezzo MB, si salva nel progetto. */
-export const pack = o => ({ seg: { ...o.seg, d: Uint8Array.from(soft(o.seg.d, 16, o.seg.w * o.seg.h), v => Math.round(v * 255)) }, geo: o.geo, tok: o.tok, ...(o.fin && o.fin.d.length >= 5 * o.fin.w * o.fin.h ? { ink: { w: o.fin.w, h: o.fin.h, d: Uint8Array.from(map(o.fin.d, 4, o.fin.w, o.fin.h), v => Math.round(255 / (1 + Math.exp(-v)))) } } : {}) });
+export const pack = o => ({ seg: { ...o.seg, d: Uint8Array.from(soft(o.seg.d, 16, o.seg.w * o.seg.h), v => Math.round(v * 255)) }, geo: o.geo, tok: o.tok, ...(o.pose ? { pose: o.pose } : {}), ...(o.fin && o.fin.d.length >= 5 * o.fin.w * o.fin.h ? { ink: { w: o.fin.w, h: o.fin.h, d: Uint8Array.from(map(o.fin.d, 4, o.fin.w, o.fin.h), v => Math.round(255 / (1 + Math.exp(-v)))) } } : {}) });
 const probs = seg => seg.d instanceof Uint8Array ? Float32Array.from(seg.d, v => v / 255) : soft(seg.d, 16, seg.w * seg.h);
 export const headMap = (o, w, h) => G.bilinear(map(probs(o.seg), 3, o.seg.w, o.seg.h), o.seg.w, o.seg.h, w, h);
 
@@ -90,6 +91,7 @@ export function kindsOf(o, mask, w, h, fam = null, face = null) {
   const turn = facing(o, P, mask, w, h, face);
   // solo fra celle di pelle: lo sfondo non deve pesare sul bordo
   const den = G.blur(mask, w, h, r, 2), Q = P.map(p => { const f = G.blur(p.map((v, i) => mask[i] ? v + 1e-4 : 0), w, h, r, 2); return f; });
+  const g = o.geo && o.geo.w * o.geo.h, H = g && G.bilinear(o.geo.d.subarray(3 * g, 4 * g), o.geo.w, o.geo.h, w, h), F = o.pose && frameOf(o.pose, w, h, mask); if (F) skeleton(Q, F, mask, H, w, h); // braccia davanti al corpo, gomito e collo: li decide lo scheletro, dove e' sicuro
   if (o.edge) follow(Q, o.edge, mask, w, h);
   for (let i = 0; i < n; i++) if (mask[i]) { const a = Q[BACK][i], b = Q[CHEST][i] + Q[BELLY][i], m = Math.min(a, b); if (m < .25 * (a + b)) continue; Q[SIDE][i] += 2 * m; Q[BACK][i] -= m; Q[CHEST][i] *= 1 - m / b; Q[BELLY][i] *= 1 - m / b; } // davanti e dietro si contendono lo stesso punto: si sta guardando il fianco
   for (let i = 0; i < n; i++) { let k = 0, t = 0; for (let c = 0; c < 13; c++) { const v = Q[c][i]; t += v; if (v > Q[k][i]) k = c; } kind[i] = k; if (mask[i]) { all++; good += Q[k][i] / Math.max(t, 1e-6); } }
@@ -100,7 +102,6 @@ export function kindsOf(o, mask, w, h, fam = null, face = null) {
   function open(z, at) { for (let i = 0; i < n; i++) if (at[i] === z.id) { const x = i % w; if (!x || x === w - 1 || i < w || i >= n - w || !mask[i - 1] || !mask[i + 1] || !mask[i - w] || !mask[i + w]) return true; } return false; } // arriva al profilo: una mano vera, non una macchia in mezzo
   function conf(z, at) { let s = 0, m = 0; for (let i = 0; i < n; i++) if (at[i] === z.id) { m++; s += Q[z.k][i] / Math.max(den[i], 1e-3); } return s / m; }
   // una gamba si stacca dal busto o ne esce: se la pelle del busto la avvolge senza salti di profondita' (o un polpaccio continua liscio nella schiena), e' busto. Per braccia e mani non vale: appoggiate al corpo sono lisce lo stesso
-  const g = o.geo && o.geo.w * o.geo.h, H = g && G.bilinear(o.geo.d.subarray(3 * g, 4 * g), o.geo.w, o.geo.h, w, h);
   for (let t = 0; H && t < 20; t++) { const e = wrapped(kind, mask, H, w, h).filter(e => SHIN.has(e.k) && e.quota > .1 && e.big ? true : e.quota > .36 && !(e.k === FOOT && conf(e, e.at) > .8)).sort((x, y) => y.quota - x.quota)[0]; if (!e) break;
     const s = [...e.by.keys()].map(k => { let v = 0; for (let i = 0; i < n; i++) if (e.at[i] === e.id) v += Q[k][i]; return [v + 1e-3 * e.by.get(k), k]; }).sort((x, y) => y[0] - x[0])[0][1]; for (let i = 0; i < n; i++) if (e.at[i] === e.id) kind[i] = s; }
   if (fam !== 'gamba') openArms(); // un braccio aperto preso per busto: striscia molto piu' sottile del busto e lunga, attaccata da un capo solo, dove la rete stessa vede anche un arto

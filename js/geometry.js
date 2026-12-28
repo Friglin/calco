@@ -321,7 +321,8 @@ export function fuse(lab, even, w, h, ai) {
   const grow = free => { for (let i = 0; i < n; i++) if (m[i]) st.push(i); while (st.length) { const i = st.pop(), x = i % w; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) { if (j < 0 || j >= n || m[j] || ai.bg[j] > .5 || ai.hair[j] > .4 || (!free && cloth[j] > .5) || !like(j)) continue; m[j] = 1; st.push(j); } } };
   grow(false); const base = Uint8Array.from(m); grow(true); seamless(m, base, even, w, h);
   const not = ai.bg.map((v, i) => ai.ink && ai.ink[i] > .3 ? 0 : 1 - ai.skin[i]);
-  return cleanMask(trimEdge(cleanMask(m, w, h, not), even, mu, w, h, ai.ink), w, h, not);
+  const sure = ai.skin.map((v, i) => v > .7 ? 1 : ai.ink ? ai.ink[i] : 0); // dove la rete e' convinta che sia pelle il lato in ombra resta, anche se e' grigio
+  return cleanMask(trimEdge(cleanMask(m, w, h, not), even, mu, w, h, sure), w, h, not);
 }
 
 /**
