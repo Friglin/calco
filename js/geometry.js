@@ -81,8 +81,11 @@ export function segment(lab, w, h, sx, sy, tol = 1) {
   return cleanMask(mask, w, h);
 }
 
-/** Chiude i buchi (nei, peli, riflessi) e liscia il contorno. */
-export function cleanMask(mask, w, h) {
+/**
+ * Chiude i buchi (nei, peli, riflessi) e liscia il contorno. not: quanto la rete e' sicura che un punto NON sia pelle:
+ * un buco grande in cui ne e' sicura e' un vuoto vero (fra braccio e busto, fra le gambe) e resta aperto.
+ */
+export function cleanMask(mask, w, h, not = null) {
   const n = w * h, out = new Uint8Array(n), stack = new Int32Array(n);
   let m = blur(mask, w, h, 2, 2).map(v => v > .5 ? 1 : 0), top = 0;
   const push = i => { if (!m[i] && !out[i]) { out[i] = 1; stack[top++] = i; } };
@@ -91,6 +94,8 @@ export function cleanMask(mask, w, h) {
   while (top) { const i = stack[--top], x = i % w; if (x) push(i - 1); if (x < w - 1) push(i + 1); if (i >= w) push(i - w); if (i < n - w) push(i + w); }
   const r = new Uint8Array(n);
   for (let i = 0; i < n; i++) r[i] = out[i] ? 0 : 1;
+  if (not) { const { at, list } = zones(new Uint8Array(n), r.map((v, i) => v && !m[i] ? 1 : 0), w, h), sum = new Float32Array(list.length + 1); for (let i = 0; i < n; i++) if (at[i]) sum[at[i]] += not[i];
+    const open = new Uint8Array(list.length + 1); for (const z of list) if (z.area > .0008 * n && sum[z.id] > .8 * z.area) open[z.id] = 1; for (let i = 0; i < n; i++) if (open[at[i]]) r[i] = 0; }
   return r;
 }
 
@@ -315,7 +320,8 @@ export function fuse(lab, even, w, h, ai) {
   const like = j => ((L[j] - mu[0]) / sd[0]) ** 2 * .5 + ((A[j] - mu[1]) / sd[1]) ** 2 + ((B[j] - mu[2]) / sd[2]) ** 2 < 5, st = [], cloth = ai.cloth || new Float32Array(n);
   const grow = free => { for (let i = 0; i < n; i++) if (m[i]) st.push(i); while (st.length) { const i = st.pop(), x = i % w; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) { if (j < 0 || j >= n || m[j] || ai.bg[j] > .5 || ai.hair[j] > .4 || (!free && cloth[j] > .5) || !like(j)) continue; m[j] = 1; st.push(j); } } };
   grow(false); const base = Uint8Array.from(m); grow(true); seamless(m, base, even, w, h);
-  return cleanMask(trimEdge(cleanMask(m, w, h), even, mu, w, h, ai.ink), w, h);
+  const not = ai.bg.map((v, i) => ai.ink && ai.ink[i] > .3 ? 0 : 1 - ai.skin[i]);
+  return cleanMask(trimEdge(cleanMask(m, w, h, not), even, mu, w, h, ai.ink), w, h, not);
 }
 
 /**
