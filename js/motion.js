@@ -5,6 +5,8 @@ export const look = { moto: '', foglio: true, vetro: true, grande: false };
 try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); if (['full', 'less', 'off'].includes(s.moto)) look.moto = s.moto; for (const k of ['foglio', 'vetro', 'grande']) if (typeof s[k] === 'boolean') look[k] = s[k]; } catch { /* facoltativo */ }
 /** Senza una scelta dell'utente vale quella del dispositivo. */
 export const moto = () => look.moto || (sys.matches ? 'less' : 'full');
+/** Il dispositivo chiede meno movimento e l'utente non ha ancora scelto. */
+export const asks = () => !look.moto && sys.matches;
 export const calm = { get matches() { return moto() !== 'full'; } };
 export function apply() { if (!page) return; root.dataset.motion = moto(); root.classList.toggle('solid', !look.vetro || clear.matches); root.classList.toggle('big', look.grande); dispatchEvent(new Event('calco-look')); }
 export function set(k, v) { look[k] = v; try { localStorage.setItem(KEY, JSON.stringify(look)); } catch { /* facoltativo */ } apply(); }
