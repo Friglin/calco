@@ -1,0 +1,26 @@
+// Fluidifica: si spingono i pixel come un liquido denso. Una griglia di spostamenti dice, per ogni punto, da dove prendere il colore; i pennelli cambiano la griglia, mai l'immagine.
+/** Griglia per un'immagine w x h. s: pixel fra un nodo e l'altro. f: spostamenti x, y; ice: quanto ogni nodo e' bloccato, da 0 a 1. */
+export function field(w, h, s = Math.max(2, Math.ceil(Math.sqrt(w * h) / 700))) { const W = Math.ceil(w / s) + 2, H = Math.ceil(h / s) + 2; return { w, h, s, W, H, f: new Float32Array(W * H * 2), ice: new Float32Array(W * H) }; }
+export const copy = F => ({ ...F, f: F.f.slice(), ice: F.ice.slice() }), moved = F => F.f.some(v => Math.abs(v) > .02);
+const box = (F, x, y, r) => ({ i0: Math.max(0, Math.floor((x - r) / F.s)), j0: Math.max(0, Math.floor((y - r) / F.s)), i1: Math.min(F.W - 1, Math.ceil((x + r) / F.s)), j1: Math.min(F.H - 1, Math.ceil((y + r) / F.s)) });
+/** Un colpo di pennello con centro x, y e raggio r. k: push (con dx, dy), back, smooth, bloat, pucker, twirl, freeze, thaw. p: forza da 0 a 1; flip: al contrario. Ritorna il rettangolo cambiato, in pixel. */
+export function dab(F, k, x, y, r, p, { dx = 0, dy = 0, flip = false } = {}) {
+  const { s, W, f, ice } = F, b = box(F, x, y, r); if (b.i1 < b.i0 || b.j1 < b.j0) return null; const m = k === 'push' ? Math.ceil(Math.hypot(dx, dy) / s) + 2 : k === 'smooth' ? 2 : Math.ceil(r * .2 / s) + 2, o = { i0: Math.max(0, b.i0 - m), j0: Math.max(0, b.j0 - m), i1: Math.min(W - 1, b.i1 + m), j1: Math.min(F.H - 1, b.j1 + m) }, w = o.i1 - o.i0 + 1, h = o.j1 - o.j0 + 1, was = new Float32Array(w * h * 2); for (let j = 0; j < h; j++) was.set(f.subarray(((j + o.j0) * W + o.i0) * 2, ((j + o.j0) * W + o.i1 + 1) * 2), j * w * 2);
+  const at = (X, Y, c) => { X = Math.min(w - 1.001, Math.max(0, X / s - o.i0)); Y = Math.min(h - 1.001, Math.max(0, Y / s - o.j0)); const i = X | 0, j = Y | 0, u = X - i, v = Y - j, n = (j * w + i) * 2 + c, d = w * 2; return (was[n] * (1 - u) + was[n + 2] * u) * (1 - v) + (was[n + d] * (1 - u) + was[n + d + 2] * u) * v; }, sg = flip ? -1 : 1;
+  for (let j = b.j0; j <= b.j1; j++) for (let i = b.i0; i <= b.i1; i++) {
+    const X = i * s, Y = j * s, ux = X - x, uy = Y - y, q = (ux * ux + uy * uy) / (r * r); if (q >= 1) continue; const n = j * W + i; if (k === 'freeze' || k === 'thaw') { const v = Math.min(1, 2.5 * (1 - q)) * p; ice[n] = k === 'freeze' ? Math.max(ice[n], v) : Math.min(ice[n], 1 - v); continue; } const e = (1 - q) ** 2 * p * (1 - ice[n]); if (!e) continue;
+    let gx = 0, gy = 0; if (k === 'back') { f[2 * n] *= 1 - e; f[2 * n + 1] *= 1 - e; continue; } if (k === 'smooth') { for (const c of [0, 1]) { const v = (at(X - s, Y, c) + at(X + s, Y, c) + at(X, Y - s, c) + at(X, Y + s, c)) / 4; f[2 * n + c] += (v - f[2 * n + c]) * e; } continue; }
+    if (k === 'push') { gx = -dx * e; gy = -dy * e; } else if (k === 'twirl') { const a = -.12 * e * sg, C = Math.cos(a), S = Math.sin(a); gx = C * ux - S * uy - ux; gy = S * ux + C * uy - uy; } else { const g = (k === 'bloat' ? -.1 : .1) * e * sg; gx = ux * g; gy = uy * g; }
+    f[2 * n] = at(X + gx, Y + gy, 0) + gx; f[2 * n + 1] = at(X + gx, Y + gy, 1) + gy;
+  }
+  return { x0: Math.max(0, (b.i0 - 1) * s), y0: Math.max(0, (b.j0 - 1) * s), x1: Math.min(F.w, (b.i1 + 1) * s + 1), y1: Math.min(F.h, (b.j1 + 1) * s + 1) };
+}
+/** Un tratto da a a b: tanti colpi vicini, cosi' la spinta resta liscia. */
+export function pull(F, a, b, r, p) { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / Math.max(1, r * .12))), dx = (b[0] - a[0]) / n, dy = (b[1] - a[1]) / n; let R = null; for (let i = 0; i < n; i++) { const q = dab(F, 'push', a[0] + dx * (i + .5), a[1] + dy * (i + .5), r, p, { dx, dy }); if (q) R = R ? { x0: Math.min(R.x0, q.x0), y0: Math.min(R.y0, q.y0), x1: Math.max(R.x1, q.x1), y1: Math.max(R.y1, q.y1) } : q; } return R; }
+/** Stende d (pixel, w x h) secondo la griglia nel rettangolo b: ritorna i pixel del rettangolo. Dove la griglia e' ferma i pixel restano identici. */
+export function paint(F, d, b) {
+  const { w, h, s, W, f } = F, bw = b.x1 - b.x0, bh = b.y1 - b.y0, out = new Uint8ClampedArray(bw * bh * 4), a = new Uint32Array(d.buffer, d.byteOffset, w * h), z = new Uint32Array(out.buffer);
+  for (let y = 0; y < bh; y++) { const Y = y + b.y0, j = Math.floor(Y / s), v = Y / s - j; for (let x = 0; x < bw; x++) { const X = x + b.x0, i = Math.floor(X / s), u = X / s - i, n = (j * W + i) * 2, q = n + W * 2, A = (1 - u) * (1 - v), B = u * (1 - v), C = (1 - u) * v, D = u * v, sx = f[n] * A + f[n + 2] * B + f[q] * C + f[q + 2] * D, sy = f[n + 1] * A + f[n + 3] * B + f[q + 1] * C + f[q + 3] * D, o = y * bw + x; if (Math.abs(sx) < .004 && Math.abs(sy) < .004) { z[o] = a[Y * w + X]; continue; }
+    const px = X + sx, py = Y + sy, I = Math.floor(px), J = Math.floor(py), P = px - I, Q = py - J; let al = 0, r = 0, g = 0, l = 0; for (let m = 0; m < 4; m++) { const c = I + (m & 1), e = J + (m >> 1); if (c < 0 || e < 0 || c >= w || e >= h) continue; const k = (e * w + c) * 4, t = d[k + 3] * (m & 1 ? P : 1 - P) * (m >> 1 ? Q : 1 - Q); if (!t) continue; al += t; r += d[k] * t; g += d[k + 1] * t; l += d[k + 2] * t; } if (al < .5) continue; const k = o * 4; out[k] = r / al; out[k + 1] = g / al; out[k + 2] = l / al; out[k + 3] = al; } }
+  return out;
+}
