@@ -1,8 +1,9 @@
+import { chain, inside } from './layers.js';
 // Gesti da tastiera e mouse che non toccano il foglio: numeri per l'opacita', livello da solo, punta trascinata. Solo calcoli.
 /** Una cifra vale le decine (0 = 100), due cifre vicine il valore esatto. last: quello che ha dato la cifra prima, o null; key: a cosa si riferisce. */
 export function digits(last, d, key, t) { return last?.d !== undefined && last.key === key && t - last.t < 1000 ? { v: last.d * 10 + d, key, t } : { v: d ? d * 10 : 100, d, key, t }; }
 /** Quali livelli restano accesi quando se ne guarda uno solo. what: { l: id } un livello, { g: numero } un gruppo, {} la carta. */
-export function alone(D, what) { const G = what.g || D.layers.find(l => l.id === what.l)?.gid; return { on: new Map(D.layers.map(l => [l.id, what.g ? l.on && l.gid === what.g : l.id === what.l])), groups: G && D.groups[G] ? { ...D.groups, [G]: { ...D.groups[G], on: true } } : D.groups, paper: !what.l && !what.g }; }
+export function alone(D, what) { const C = chain(D.groups, what.g || D.layers.find(l => l.id === what.l)?.gid), M = what.g ? inside(D.layers, D.groups, what.g) : []; return { on: new Map(D.layers.map(l => [l.id, what.g ? l.on && M.includes(l) : l.id === what.l])), groups: C.length ? Object.fromEntries(Object.entries(D.groups).map(([g, v]) => [g, C.includes(+g) ? { ...v, on: true } : v])) : D.groups, paper: !what.l && !what.g }; }
 /** Cosa si vede adesso: due stampe uguali vogliono dire stessi occhi accesi. */
 export const eyes = D => ({ on: new Map(D.layers.map(l => [l.id, l.on])), groups: D.groups, paper: D.paper });
 export const sameEyes = (D, s) => D.paper === s.paper && D.layers.every(l => l.on === s.on.get(l.id)) && Object.keys(D.groups).every(g => D.groups[g].on === s.groups[g]?.on);
