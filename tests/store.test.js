@@ -29,3 +29,9 @@ test('il backup porta anche le chat, senza doppioni', async () => {
   await puts({ 'chat/cprova': c, 'chats/cprova': { id: 'cprova', title: 'Rosa', at: 5, find: 'una rosa' } }); const f = await exportFile([], true); assert.equal((await importFile(f, PARTS)).chats, 0);
   await puts({ 'chat/cprova': null, 'chats/cprova': null }); assert.equal((await importFile(f, PARTS)).chats, 1); const d = await blob('chat/cprova'); assert.equal(d.msgs.length, 2); assert.equal(d.cur, 'b'); assert.equal(new Uint8Array(await d.msgs[1].img.arrayBuffer())[0], 3); assert.equal((await blob('chats/cprova')).find, 'una rosa');
 });
+test('il backup di uno stencil tiene gruppi, effetti, maschere, «Fondi se» e deformazioni', async () => {
+  const { tidyDoc, tidyWarp } = await import('../js/store.js'), W = { b: { x0: 0, y0: 0, x1: 10, y1: 10 }, q: [[0, 0], [10, 0], [10, 12], [0, 10]] };
+  const o = tidyDoc({ v: 2, w: 100, h: 100, groups: { 1: { name: 'Fuori', op: .5, mode: 'multiply' }, 2: { name: 'Dentro', up: 1, open: false }, x: { name: 'no' } }, layers: [{ veil: true, gid: 1, mask: img(1), mdens: .4, msoft: 12, mfree: true }, { name: 'a', gid: 2, blob: img(2), src: img(2), m: [1, 0, 0, 1, 0, 0], fx: { stroke: { size: 7 }, hid: true }, bif: { b: [0, 0, 90, 120] }, warp: W }, { veil: true, gid: 1 }] });
+  assert.deepEqual(Object.keys(o.groups), ['1', '2']); assert.deepEqual([o.groups[1].mode, o.groups[1].op, o.groups[2].up, o.groups[2].open], ['multiply', .5, 1, false]); assert.equal(o.layers.length, 2); const [v, a] = o.layers; assert.deepEqual([v.veil, v.gid, v.mdens, v.msoft, v.mfree], [true, 1, .4, 12, true]); assert.deepEqual([a.gid, a.fx.stroke.size, a.fx.hid, a.bif.b, a.warp], [2, 7, true, [0, 0, 90, 120], W]);
+  assert.equal(tidyWarp({ b: W.b, q: [[0, 0]] }), null); assert.equal(tidyWarp({ b: W.b, net: { u: [0, 1], v: [0, 1], p: [[0, 0]] } }), null); assert.ok(tidyWarp({ b: W.b, net: { u: [0, 1], v: [0, 1], p: Array(16).fill([1, 2]) } }));
+});
