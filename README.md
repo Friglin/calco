@@ -3,18 +3,19 @@
 Il software per studi di tatuaggi: mostra un tatuaggio sulla foto di un cliente seguendo volume e centimetri reali della pelle.
 Gira tutto nel browser: nessun server, la foto non lascia il dispositivo.
 
-    pip install onnx && sh tools/fetch_ai.sh   # una volta: prepara la rete in vendor/ (circa 42 MB, non nel repo)
+    pip install onnx && sh tools/fetch_ai.sh   # una volta: prepara la rete in vendor/ (circa 57 MB, non nel repo)
     npm start     # poi apri http://localhost:8080
     npm test      # precisione della geometria
 
 ## Metterlo online
     sh tools/pubblica.sh   # ricostruisce il sito e lo carica sul ramo gh-pages: https://friglin.github.io/calco/
 
-Sito statico, senza server, installabile come programma su Windows, Mac, iPad e telefoni. `tools/site/` contiene icone, manifest, `sw.js` (copia locale dei file dell'app per l'uso senza internet; i 45 MB della rete si riscaricano solo se cambiano) e `_headers`, che limita i collegamenti a questo sito e a Google Gemini (GitHub Pages lo ignora: la stessa regola finisce anche in un `meta` della pagina). `js/install.js` gestisce installazione e aggiornamenti: una versione nuova entra quando l'utente preme Aggiorna o riapre l'app. Il font Inter è in `fonts/` (licenza OFL). Ogni sito ha il proprio archivio: i progetti si spostano con backup e importazione.
+Sito statico, senza server, installabile come programma su Windows, Mac, iPad e telefoni. `tools/site/` contiene icone, manifest, `sw.js` (copia locale dei file dell'app per l'uso senza internet; i 57 MB della rete si riscaricano solo se cambiano) e `_headers`, che limita i collegamenti a questo sito e a Google Gemini (GitHub Pages lo ignora: la stessa regola finisce anche in un `meta` della pagina). `js/install.js` gestisce installazione e aggiornamenti: una versione nuova entra quando l'utente preme Aggiorna o riapre l'app. Il font Inter è in `fonts/` (licenza OFL). Ogni sito ha il proprio archivio: i progetti si spostano con backup e importazione.
 
 ## Come funziona
 1. **Una rete sola** (`js/body-ai.js`, in un worker con ONNX Runtime): Depth Anything V2 Small legge la foto e il nostro modulo del corpo (`models/`) traduce quello che vede in pelle, zone, lato destro/sinistro, inclinazione della superficie, altezza e centimetri. Addestrato su corpi 3D adulti sintetici.
    Dopo la foto intera la rete riguarda il corpo da vicino (`looks`, `graftSeg` in `js/body.js`): una passata in piu', fino a quattro se la persona e' lontana. Da lontano mani davanti al petto, avambracci, spalle e collo si perdono.
+   Una seconda rete piccola trova lo scheletro (MoveNet Thunder, Apache 2.0; `js/pose.js`): dove spalle, gomiti e polsi sono sicuri decide lei braccio, avambraccio, mano e collo, anche davanti al petto. Se manca o non e' sicura, resta la lettura delle zone.
 2. **Analisi** (`js/scan.js`, `js/body.js`, senza interfaccia): `fuse` aggancia la pelle ai bordi veri e al colore del cliente; `kindsOf` decide le zone e toglie le macchie; `volumeOf` cerca la superficie che rispetta le inclinazioni; `splitParts` separa le parti sovrapposte. Senza `vendor/` restano il colore e il volume dal contorno.
 3. **Avvolgimento**: mappa esponenziale discreta, misura le distanze camminando sulla superficie. I test verificano un errore < 2% su un cilindro.
 4. **Inchiostro** (`js/render.js`, WebGL2): il pigmento sta sotto l'epidermide, quindi luci, pori e riflessi della foto restano sopra. Fresco, guarito, 5 e 15 anni sono resi a occhio, non calibrati su casi reali.
