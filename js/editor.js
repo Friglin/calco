@@ -8,6 +8,7 @@ import { Stroke, lay, bake, selCanvas, redraw } from './brush.js';
 import { flood, dotwork } from './line.js';
 import { panels } from './panels.js';
 import * as W from './warp.js';
+import { FX, lit } from './fx.js';
 import { freshId, gather, put, spread, step, whole } from './layers.js';
 import { targets, snapBox, snapPoint } from './snap.js';
 const { stretch } = W;
@@ -343,6 +344,10 @@ export function initEditor(app, root) {
   /** Un gruppo con i livelli scelti, o lo scioglie. */
   E.group = () => { const D = E.D, L = D.chosen.filter(l => !l.guide); if (!L.length) return say('Scegli prima i livelli da raggruppare.'); const g = freshId(D.groups), top = L.at(-1), rest = D.layers.filter(l => !L.includes(l)), over = D.layers.slice(D.layers.indexOf(top) + 1).find(l => !L.includes(l)), out = top.gid && over?.gid === top.gid ? D.layers.slice(D.layers.indexOf(over)).find(l => l.gid !== top.gid) : over; for (const l of L) l.gid = g; rest.splice(out ? rest.indexOf(out) : rest.length, 0, ...L); D.groups = { ...D.groups, [g]: { name: 'Gruppo ' + g, on: true, op: 1, open: true } }; D.layers = gather(rest, D.groups); D.choose(L, top, g); D.soak(); E.commit('Gruppo da livelli'); };
   E.ungroup = () => { const D = E.D, S = new Set(D.chosen.map(l => l.gid).filter(Boolean)); if (!S.size) return say('I livelli scelti non sono in un gruppo.'); const L = D.layers.filter(l => S.has(l.gid)), at = D.cur; for (const l of L) l.gid = 0; D.choose(L, at); D.soak(); E.commit('Separa livelli'); };
+  /** Effetti dei livelli scelti. o: valori da cambiare, null per togliere tutto. */
+  E.fx = (k, o, end = true) => { const D = E.D, L = D.chosen.filter(l => !l.guide && !l.adj); if (!L.length) return say('Scegli un livello con un disegno.'); for (const l of L) { if (!k) l.fx = o && structuredClone(o); else l.fx = { ...l.fx, [k]: { ...FX[k][1], on: true, ...l.fx?.[k], ...o } }; } D.soak(); if (end) E.tweak('Effetti', 'fx' + k + L.map(l => l.id)); else E.redraw(); };
+  /** Gli effetti diventano pixel del livello. */
+  E.bakeFx = () => { const D = E.D, L = D.chosen.filter(l => lit(l.fx) && l.s); if (!L.length) return say('Il livello non ha effetti.'); for (const l of L) { const c = cpu(D.w, D.h), on = l.on, gid = l.gid; D.paint(c.x, FULL(D), { paper: false, only: [Object.assign(Object.create(null), l, { on: true, gid: 0, op: 1, clip: false, mode: 'source-over' })] }); D.raster(l); l.on = on; l.gid = gid; l.s = new Surface(D.w, D.h, c); l.x = l.y = 0; l.fx = l.mk = null; } D.onMask = false; D.soak(); E.commit('Rasterizza effetti'); };
   E.setGroup = (g, o, name) => { const D = E.D; D.groups = { ...D.groups, [g]: { ...D.groups[g], ...o } }; D.soak(); if (name) E.commit(name); };
   /** Sposta nella lista i livelli L accanto a ref. */
   E.relay = (L, ref, above, into = 0) => { const D = E.D, was = D.layers.map(l => [l, l.gid]), at = D.cur, m = D.more; if (into && !whole(D.layers, L)) { for (const l of L) l.gid = into; const R = D.layers.filter(l => !L.includes(l)); R.splice(R.findLastIndex(l => l.gid === into) + 1, 0, ...L); D.layers = R; } else D.layers = put(D.layers, L, ref, above, D.groups); D.act = D.layers.indexOf(at); D.more = m; D.soak(); if (was.some(([l, g], i) => D.layers[i] !== l || l.gid !== g)) E.commit('Ordina livelli'); else ui.refresh(); };
