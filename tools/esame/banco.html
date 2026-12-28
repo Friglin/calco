@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>Banco di prova</title>
+<script type="module">
+// Legge una foto con gli stessi moduli e le stesse misure dell'app (setPhoto e rescan in js/app.js) e dice cosa c'e' in ogni punto.
+import { aiBody } from '../../js/body-ai.js';
+import { run } from '../../js/calc-ops.js';
+import * as B from '../../js/body.js';
+import * as G from '../../js/geometry.js';
+const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) });
+const fit = (im, m) => { const k = Math.min(1, m / Math.max(im.width, im.height)), c = canvas(im.width * k, im.height * k), x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, c.width, c.height); return c; };
+window.leggi = async (src, punti, { WORK, SEG, GRID }) => {
+  const im = new Image(); im.src = src; await im.decode(); const sg = fit(fit(im, WORK), SEG), w = sg.width, h = sg.height, px = sg.getContext('2d').getImageData(0, 0, w, h).data;
+  const k = Math.min(1, Math.sqrt(GRID * GRID * .75 / (w * h))), gw = Math.round(w * k), gh = Math.round(h * k), lab = G.toLab(px, w * h), even = G.evenChroma(lab, w, h);
+  const q = run('scan', { lab, even, w, h, gw, gh, o: await aiBody(sg), keep: null }), r = B.kindsOf(q.net, q.cells.gm, gw, gh);
+  return { ai: q.found, punti: punti.map(([x, y]) => q.mask[Math.min(h - 1, y * h | 0) * w + Math.min(w - 1, x * w | 0)] > .5 ? G.KINDS[r.kind[Math.min(gh - 1, y * gh | 0) * gw + Math.min(gw - 1, x * gw | 0)]] : '.') };
+};
+window.pronto = true;
+</script>
