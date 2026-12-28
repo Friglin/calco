@@ -75,7 +75,7 @@ const colorScan = () => G.segment(ph.lab, ph.w, ph.h, ...G.autoSeed(ph.lab, ph.w
 async function aiScan(keepSkin) {
   const me = ph; hint('Leggo la foto…', true); me.scan = 'Riconosco le parti del corpo…'; ui();
   try {
-    const o = await aiLook(me.sg, me.work, p => { if (ph === me && p < 1) hint(`Preparo l'AI, solo la prima volta: ${Math.round(p * 100)}%`, true); }, (i, n) => { if (ph === me) hint(`Guardo il corpo da vicino, ${i} di ${n}…`, true); }, () => ph === me); if (ph !== me) return;
+    const o = await aiLook(me.sg, me.work, p => { if (ph === me && p < 1) hint(`Preparo l'AI, solo la prima volta: ${Math.round(p * 100)}%`, true); }, (i, n) => { if (ph === me) hint(`Riconosco le parti del corpo, passaggio ${i} di ${n}…`, true); }, () => ph === me); if (ph !== me) return;
     hint('Leggo la foto…', true); const was = me.mask, q = await calc('scan', { lab: me.lab, even: me.even, w: me.w, h: me.h, gw: g.grid[0], gh: g.grid[1], o, keep: keepSkin || S.tool === 'mask' ? was : null }, [...new Set(Object.values(o).map(v => v && v.d && v.d.buffer).filter(Boolean))]); if (ph !== me) return;
     me.net = q.net; me.D = q.D; me.scan = ''; const f = q.found && me.mask === was; if (me.mask === was) { me.mask = q.mask; me.pre = q; }
     if (f || me.mask !== q.mask) { me.how = 'Pelle riconosciuta con l\'AI, sul dispositivo.'; } else me.how = 'L\'AI non ha trovato pelle: uso il colore.';
