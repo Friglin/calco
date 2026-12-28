@@ -4,7 +4,7 @@ import { canvas } from './designs.js';
 import { stencil } from './stencil.js';
 import * as P from './pixels.js';
 import * as B from './bezier.js';
-import { shapeFn, stretch } from './warp.js';
+import { moved, shapeFn, stretch } from './warp.js';
 import { dress, lit, reach, scaleFx, tidyFx } from './fx.js';
 import { gather, prune, chain, inside, under } from './layers.js';
 import { PASS, tidyBif, sieve, sift, soften, spill, gridded } from './blend.js';
@@ -64,7 +64,7 @@ export class Doc {
   add(o = {}, src = null, at = this.act < 0 ? this.layers.length : this.cur?.veil ? this.layers.indexOf(this.inside(this.cur.gid).at(-1)) + 1 : this.act + 1) { const l = this.make({ gid: this.cur && (this.cur.veil || this.layers[at - 1] === this.cur) ? this.cur.gid : 0, ...o }); if (src && !l.m) l.m = [1, 0, 0, 1, 0, 0]; if (src) { l.src = src; this.render(l); } else if (!l.adj && !l.text && !l.shape) l.s = new Surface(this.w, this.h); this.layers.splice(at, 0, l); this.act = this.layers.indexOf(l); this.onMask = false; this.soak(); return l; }
   /** Ridisegna un livello che conserva la sua origine (immagine, testo, forma) nella posizione attuale: cosi' si trasforma tante volte senza rovinarsi. */
   render(l) {
-    if (!l.src || !l.m) return; if (l.warp) { const { b } = l.warp, f = shapeFn(l.warp), r = stretch(B.crop(l.src, b, cpu), (u, v) => B.apply(l.m, ...f(u, v))); l.s = new Surface(r.cv.width, r.cv.height, r.cv); l.x = r.x; l.y = r.y; return; } const w = l.src.width, h = l.src.height, q = [[0, 0], [w, 0], [w, h], [0, h]].map(p => B.apply(l.m, ...p)), x0 = Math.floor(Math.min(...q.map(p => p[0]))) - 1, y0 = Math.floor(Math.min(...q.map(p => p[1]))) - 1, x1 = Math.ceil(Math.max(...q.map(p => p[0]))) + 1, y1 = Math.ceil(Math.max(...q.map(p => p[1]))) + 1, W = Math.min(6000, Math.max(1, x1 - x0)), H = Math.min(6000, Math.max(1, y1 - y0));
+    if (!l.src || !l.m) return; if (l.warp) { const { b } = l.warp, r = stretch(B.crop(l.src, b, cpu), moved(shapeFn(l.warp), l.m)); l.s = new Surface(r.cv.width, r.cv.height, r.cv); l.x = r.x; l.y = r.y; return; } const w = l.src.width, h = l.src.height, q = [[0, 0], [w, 0], [w, h], [0, h]].map(p => B.apply(l.m, ...p)), x0 = Math.floor(Math.min(...q.map(p => p[0]))) - 1, y0 = Math.floor(Math.min(...q.map(p => p[1]))) - 1, x1 = Math.ceil(Math.max(...q.map(p => p[0]))) + 1, y1 = Math.ceil(Math.max(...q.map(p => p[1]))) + 1, W = Math.min(6000, Math.max(1, x1 - x0)), H = Math.min(6000, Math.max(1, y1 - y0));
     l.s = new Surface(W, H); l.x = x0; l.y = y0; const k = Math.sqrt(Math.abs(l.m[0] * l.m[3] - l.m[1] * l.m[2])); let src = l.src, m = B.mul([1, 0, 0, 1, -x0, -y0], l.m); if (k < .5) { let c = src, z = 1; while (k * z < .5 && c.width > 2 && c.height > 2) { const o = cpu(c.width / 2, c.height / 2); o.x.drawImage(c, 0, 0, o.width, o.height); c = o; z *= 2; } m = B.mul(m, [src.width / c.width, 0, 0, src.height / c.height, 0, 0]); src = c; } l.s.x.setTransform(...m); l.s.x.drawImage(src, 0, 0); l.s.x.setTransform(1, 0, 0, 1, 0, 0);
   }
   /** Da qui in poi il livello e' fatto di pixel. */
