@@ -54,3 +54,11 @@ export async function draw(text, pics, o, signal) {
     const b = atob(p.data), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return { blob: new Blob([u], { type: p.type }), text: p.text };
   } catch (x) { if (x.gone && now + 1 < MODELS.length) now++; else if (x.retry && again) { again = false; await pause(2500, signal); } else throw x; }
 }
+
+/** Modelli solo testo, piccoli ed economici: servono per i titoli delle chat. */
+export const TEXT = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+/** Una risposta breve a parole. pic: { type, data } facoltativa. */
+export async function words(text, pic, signal) {
+  const body = JSON.stringify({ contents: [{ role: 'user', parts: [...(pic ? [{ inlineData: { mimeType: pic.type, data: pic.data } }] : []), { text }] }] });
+  for (const m of TEXT) try { return reply(await call(m + ':generateContent', { method: 'POST', body, signal, headers: { 'content-type': 'application/json' } })).text || ''; } catch (x) { if (!x.gone) throw x; } throw explain(404);
+}
