@@ -4,7 +4,7 @@ import * as P from './pixels.js';
 import { dress, lit, tidyFx, scaleFx } from './fx.js';
 import { tidyBif, PASS } from './blend.js';
 import { chain } from './layers.js';
-import { ADJOK, readPsd, writePsd } from './psd.js';
+import { ADJNEAR, readPsd, writePsd } from './psd.js';
 const MAX = 3000, wait = () => new Promise(r => setTimeout(r));
 const paint = (d, w, h) => { const c = cpu(w, h); c.x.putImageData(new ImageData(d, w, h), 0, 0); return c; };
 /** Un'immagine nel posto x, y del file, portata alla scala k. */
@@ -33,16 +33,16 @@ export async function openPsd(bytes, name, tell = () => {}) {
   if (!D.layers.length) { const image = await one(); if (!image) throw Object.assign(new Error('Il file non ha livelli da leggere.'), { psd: true }); return { image, px: cm, notes: [...notes] }; }
   D.act = D.layers.findLastIndex(l => !l.veil); for (const [t, L] of lost) notes.add(`${t}: ${L.slice(0, 3).map(n => `«${n}»`).join(', ')}${L.length > 3 ? ` e altri ${L.length - 3}` : ''}`); return { doc: D, notes: [...notes], lost: lost.size };
 }
-/** Il documento come PSD: { bytes, notes }. Testi e forme diventano disegno, filtri ed effetti sono gia' applicati. */
-export async function savePsd(D, tell = () => {}) {
+/** Il documento come PSD: { bytes, notes }. Testi e forme diventano disegno, filtri ed effetti sono gia' applicati; live: gli effetti restano modificabili, ma li vede solo Photoshop. */
+export async function savePsd(D, tell = () => {}, live = false) {
   const b = FULL(D), out = [], lost = [], stack = [], masks = new Map(), full = c => c.x.getImageData(0, 0, D.w, D.h).data, veil = l => { const h = full(D.hide(l, b, 'mask')), d = new Uint8Array(D.w * D.h), q = l.mk.dens ?? 1; for (let i = 0; i < d.length; i++) d[i] = 255 - Math.round(h[i * 4 + 3] * q); return { x: 0, y: 0, w: D.w, h: D.h, def: l.mk.out ? Math.round(255 * (1 - q)) : 255, on: l.mk.on, data: d }; };
-  const shut = () => { const g = stack.pop(), q = D.groups[g]; if (lit(q.fx)) lost.push(`Effetti del gruppo «${q.name}»`); out.push({ kind: 'open', name: q.name, on: q.on, op: q.op, open: q.open, mode: q.mode || PASS[0], mask: masks.get(g) }); };
+  const shut = () => { const g = stack.pop(), q = D.groups[g]; if (q.fx && live) ; else if (lit(q.fx)) lost.push(`Effetti del gruppo «${q.name}»`); out.push({ kind: 'open', name: q.name, on: q.on, op: q.op, open: q.open, mode: q.mode || PASS[0], mask: masks.get(g), ...(live && q.fx ? { fx: q.fx } : {}) }); };
   if (D.paper) out.push({ kind: 'layer', name: 'Carta', op: 1, x: 0, y: 0, w: D.w, h: D.h, rgba: new Uint8ClampedArray(D.w * D.h * 4).fill(255) }); let n = 0;
   for (const l of D.layers) {
     if (l.guide) continue; if (++n % 3 === 1) { tell(`Preparo i livelli, ${n} di ${D.layers.length}…`); await wait(); } const C = chain(D.groups, l.gid).reverse(); while (stack.length && stack.some((g, i) => C[i] !== g)) shut(); for (const g of C.slice(stack.length)) { stack.push(g); out.push({ kind: 'close', name: '</Layer group>' }); }
     if (l.veil) { if (l.mk) masks.set(l.gid, veil(l)); continue; } const L = { kind: 'layer', name: l.name, on: l.on, op: l.op, mode: l.mode, clip: l.clip, lock: l.lock, bif: l.bif };
-    if (l.adj) { if (!ADJOK.has(l.adj.k)) { lost.push(`Regolazione «${P.ADJ[l.adj.k].name}»`); continue; } L.adj = l.adj; if (l.adj.k === 'lev') L.adj = { k: 'lev', p: { ch: Object.fromEntries(['rgb', 'r', 'g', 'b'].map(c => [c, { b: 0, g: 1, w: 255, ob: 0, ow: 255, ...l.adj.p.ch[c] }])) } }; if (l.mk) L.mask = veil(l); out.push(L); continue; }
-    let c, x, y; if (lit(l.fx)) { const F = D.near(l, b); if (F) { const o = dress(D.solo(l, F, 'a'), l.fx, F, k => D.buf(k)); c = cpu(F.x1 - F.x0, F.y1 - F.y0); c.x.drawImage(o, -F.x0, -F.y0); x = F.x0; y = F.y0; } if (D.layers[D.layers.indexOf(l) + 1]?.clip) lost.push(`Effetti di «${l.name}» sotto a un ritaglio`); } else if (l.s) { const q = D.shown(l); c = q.cv; x = Math.round(q.x); y = Math.round(q.y); if (l.mk) L.mask = veil(l); }
+    if (l.adj) { L.adj = l.adj; if (ADJNEAR.has(l.adj.k) || l.adj.k === 'cur' && Object.values(l.adj.p.ch).some(q => q.length > 19)) lost.push(`Regolazione «${P.ADJ[l.adj.k].name}»: stessi valori, aspetto un po' diverso`); if (l.adj.k === 'lev') L.adj = { k: 'lev', p: { ch: Object.fromEntries(['rgb', 'r', 'g', 'b'].map(c => [c, { b: 0, g: 1, w: 255, ob: 0, ow: 255, ...l.adj.p.ch[c] }])) } }; if (l.mk) L.mask = veil(l); out.push(L); continue; }
+    let c, x, y; if (live && l.fx) L.fx = l.fx; if (lit(l.fx) && !live) { const F = D.near(l, b); if (F) { const o = dress(D.solo(l, F, 'a'), l.fx, F, k => D.buf(k)); c = cpu(F.x1 - F.x0, F.y1 - F.y0); c.x.drawImage(o, -F.x0, -F.y0); x = F.x0; y = F.y0; } if (D.layers[D.layers.indexOf(l) + 1]?.clip) lost.push(`Effetti di «${l.name}» sotto a un ritaglio`); } else if (l.s) { const q = D.shown(l); c = q.cv; x = Math.round(q.x); y = Math.round(q.y); if (l.mk) L.mask = veil(l); }
     const k = c && new Surface(c.width, c.height, c).box(true); if (k) { const w = k.x1 - k.x0, h = k.y1 - k.y0; Object.assign(L, { x: x + k.x0, y: y + k.y0, w, h, rgba: c.getContext('2d').getImageData(k.x0, k.y0, w, h).data }); } out.push(L);
   }
   while (stack.length) shut(); tell('Scrivo il file…'); await wait(); const c = cpu(D.w, D.h); D.paint(c.x, b, { paper: D.paper, guides: false }); const m = full(c); if (lost.length) out.push({ kind: 'layer', name: 'Come in Calco', on: false, op: 1, x: 0, y: 0, w: D.w, h: D.h, rgba: m.slice() });
