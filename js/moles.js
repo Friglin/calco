@@ -8,8 +8,8 @@ const dark = (px, n) => { const d = new Float32Array(n); for (let i = 0; i < n; 
 const red = (px, n) => Float32Array.from({ length: n }, (_, i) => LN[px[i * 4]]);
 
 /** Toglie dalla zona la luce e l'ombra del corpo: superficie di secondo grado sulla pelle, senza farsi tirare dalle macchie. Ritorna { r: quanto e' piu' scuro della pelle attorno, noise }. */
-export function flat(v, w, h, ok = null) {
-  const n = w * h, step = Math.max(1, Math.round(Math.sqrt(n / 3000))), P = []; for (let y = step >> 1; y < h; y += step) for (let x = step >> 1; x < w; x += step) { const i = y * w + x; if (!ok || ok[i]) P.push([x / w * 2 - 1, y / h * 2 - 1, v[i]]); }
+export function flat(v, w, h, ok = null, most = 3000) {
+  const n = w * h, step = Math.max(1, Math.round(Math.sqrt(n / most))), P = []; for (let y = step >> 1; y < h; y += step) for (let x = step >> 1; x < w; x += step) { const i = y * w + x; if (!ok || ok[i]) P.push([x / w * 2 - 1, y / h * 2 - 1, v[i]]); }
   if (P.length < 24) return null; const row = (x, y) => [1, x, y, x * x, x * y, y * y]; let c = null, use = P, noise = 0;
   for (let t = 0; t < 6; t++) {
     const A = Array.from({ length: 6 }, () => new Float64Array(7)); for (const [x, y, q] of use) { const f = row(x, y); for (let a = 0; a < 6; a++) { for (let b = 0; b < 6; b++) A[a][b] += f[a] * f[b]; A[a][6] += f[a] * q; } }
@@ -17,7 +17,7 @@ export function flat(v, w, h, ok = null) {
     for (let a = 0; a < 6; a++) { let p = a; for (let b = a + 1; b < 6; b++) if (Math.abs(A[b][a]) > Math.abs(A[p][a])) p = b; [A[a], A[p]] = [A[p], A[a]]; for (let b = 0; b < 6; b++) if (b !== a) { const k = A[b][a] / A[a][a]; for (let j = a; j < 7; j++) A[b][j] -= k * A[a][j]; } }
     c = A.map((q, a) => q[6] / q[a]); const e = P.map(([x, y, q]) => q - row(x, y).reduce((s, f, i) => s + f * c[i], 0)), m = e.map(Math.abs).sort((a, b) => a - b); noise = Math.max(.004, 1.48 * m[Math.floor(m.length * .5)]); const next = P.filter((_, i) => e[i] < 1.6 * noise && e[i] > -3 * noise); if (next.length < 18) break; use = next;
   }
-  const r = new Float32Array(n); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const f = row(x / w * 2 - 1, y / h * 2 - 1); r[y * w + x] = v[y * w + x] - (c[0] + c[1] * f[1] + c[2] * f[2] + c[3] * f[3] + c[4] * f[4] + c[5] * f[5]); } return { r, noise };
+  const r = new Float32Array(n), [c0, c1, c2, c3, c4, c5] = c; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const X = x / w * 2 - 1, Y = y / h * 2 - 1; r[y * w + x] = v[y * w + x] - (c0 + c1 * X + c2 * Y + c3 * X * X + c4 * X * Y + c5 * Y * Y); } return { r, noise };
 }
 /** La macchia che contiene il pixel k: scende dal suo punto piu' scuro fino a meta' salto. allow: dove puo' arrivare. */
 function spot(r, w, h, k, low, allow, seen) {
@@ -29,17 +29,49 @@ function spot(r, w, h, k, low, allow, seen) {
   return { soft: s, m, area: c, x: X + .5, y: Y + .5, long: 4 * Math.sqrt(l1), thin: 4 * Math.sqrt(l2), fill: c / (4 * Math.PI * Math.sqrt(l1 * l2)), mean: sum / c, peak: r[k], open: edge / (3.6 * Math.sqrt(q.length)) };
 }
 const loopOf = (s, w, h) => contour(s.soft.map(v => v - .5), w, h).sort((a, b) => b.length - a.length)[0];
+/** La pelle attorno alla macchia, a otto spicchi, rispetto a lei: un neo e' piu' scuro di tutti i suoi vicini, un pelo o una piega no. Ritorna { max, min } o null se si vede troppo poco. */
+function around(s, r, w, h, ok = null) {
+  const S = Array.from({ length: 8 }, () => [0, 0]), rad = s.long / 2; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const dx = x + .5 - s.x, dy = y + .5 - s.y, d = Math.hypot(dx, dy); if (d < rad * 1.25 + 1 || d > rad * 1.9 + 2 || (ok && !ok[y * w + x])) continue; const q = S[Math.floor((Math.atan2(dy, dx) / Math.PI + 1) * 4) & 7]; q[0] += r[y * w + x]; q[1]++; }
+  const A = S.map(([a, c]) => c > 2 ? a / c : NaN).filter(q => q === q); return A.length > 5 ? { max: Math.max(...A) / s.mean, min: Math.min(...A) / s.mean } : null;
+}
 /**
  * Dentro una zona segnata a grandi linee (region: 1 dove si e' passati) trova il neo e il suo bordo.
+ * Ogni macchia si confronta con la pelle vicina a lei, non con tutto il ritaglio: cosi' il risultato non cambia se il segno e' largo o stretto, col pennello o col lazo.
  * px: ritaglio della foto RGBA, con un po' di pelle attorno alla zona. ok: dove c'e' pelle, facoltativo.
- * Ritorna i nei dal piu' evidente: { x, y, long, thin, area, mean, noise, loop } in pixel del ritaglio. Vuoto se non si distingue niente.
+ * Ritorna i nei dal piu' evidente: { x, y, long, thin, area, mean, noise, loop } in pixel del ritaglio. Se ce n'e' solo uno debole, ma nel mezzo del segno, ritorna quello con weak: true. Vuoto se non si distingue niente: allora vale la zona disegnata, vedi outline.
  */
 export function define({ px, w, h, region, ok = null }) {
   const n = w * h, v0 = dark(px, n); let size = 0; for (let i = 0; i < n; i++) size += region[i]; if (!size) return []; size = Math.sqrt(size);
-  const v = blur(v0, w, h, size > 90 ? 2 : 1, 1), F = flat(v, w, h, ok) || flat(v, w, h); if (!F) return []; const { r, noise } = F, low = Math.max(.06, 3 * noise), pad = Math.max(2, Math.round(size * .22)), allow = blur(region, w, h, pad, 1).map(q => q > .02 ? 1 : 0), seen = new Uint8Array(n), out = [];
-  for (let t = 0; t < 40; t++) { let k = -1, b = low; for (let i = 0; i < n; i++) if (region[i] && !seen[i] && r[i] > b) { b = r[i]; k = i; } if (k < 0) break; const s = spot(r, w, h, k, low * .7, allow, seen); if (!s || s.long > 3 * s.thin || s.fill < .6 || s.open > .3) continue; out.push({ ...s, noise, score: s.mean * Math.sqrt(s.area) * s.fill }); }
-  out.sort((a, b) => b.score - a.score); return out.filter((s, i) => s.score > .55 * out[0].score && s.mean > .09 && s.mean > 3.5 * noise && !out.slice(0, i).some(b => Math.hypot(b.x - s.x, b.y - s.y) < .85 * b.long + s.long / 2)) // attaccato a uno piu' evidente: e' la sua sfumatura
-    .slice(0, 12).map(s => ({ x: s.x, y: s.y, long: s.long, thin: s.thin, area: s.area, mean: s.mean, noise, loop: loopOf(s, w, h) })).filter(s => s.loop);
+  const pad = Math.max(2, Math.round(size * .22)), allow = blur(region, w, h, pad, 1).map(q => q > .02 ? 1 : 0), D = edgeDistance(region, w, h), deep = D.reduce((a, b) => Math.max(a, b), 1), found = [];
+  for (let s = size * 1.1; s >= 4; s /= 1.5) {
+    const b = blur(v0, w, h, Math.max(2, Math.round(s * .8)), 2), a = blur(v0, w, h, Math.max(1, Math.round(s * .2)), 1).map((v, i) => v - b[i]), q = Math.max(1, Math.round(s * .4)), tops = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, d = a[i]; if (!region[i] || d < .015 || (x && a[i - 1] > d) || (x < w - 1 && a[i + 1] > d) || (y && a[i - w] > d) || (y < h - 1 && a[i + w] > d)) continue; let top = true; for (let Y = Math.max(0, y - q); Y <= Math.min(h - 1, y + q) && top; Y++) for (let X = Math.max(0, x - q); X <= Math.min(w - 1, x + q); X++) if (a[Y * w + X] > d) { top = false; break; } if (top) tops.push({ x, y, d }); }
+    tops.sort((a, b) => b.d - a.d);
+    for (const t of tops.slice(0, 14)) {
+      const m = Math.ceil(s * 1.7) + 4, x0 = Math.max(0, t.x - m), y0 = Math.max(0, t.y - m), W = Math.min(w, t.x + m + 1) - x0, H = Math.min(h, t.y + m + 1) - y0, N = W * H, u = new Float32Array(N), good = new Uint8Array(N), can = new Uint8Array(N); let k = -1, skin = 0;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y + y0) * w + x + x0, j = y * W + x; u[j] = v0[i]; good[j] = ok ? ok[i] : 1; skin += good[j]; can[j] = allow[i] && (x + x0 - t.x) ** 2 + (y + y0 - t.y) ** 2 <= (s * 1.15) ** 2 ? 1 : 0; }
+      const F = flat(blur(u, W, H, s > 24 ? 2 : 1, 1), W, H, skin > .4 * N ? good : null, 700); if (!F) continue; const { r, noise } = F; let top = .02; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const j = y * W + x; if (can[j] && region[(y + y0) * w + x + x0] && r[j] > top && (x + x0 - t.x) ** 2 + (y + y0 - t.y) ** 2 <= (s * .5) ** 2) { top = r[j]; k = j; } } if (k < 0) continue;
+      const c = spot(r, W, H, k, Math.max(.015, 1.2 * noise), can, new Uint8Array(N)); if (!c || c.long > 3 * c.thin || c.fill < .6 || c.open > .3) continue; const R = around(c, r, W, H), ring = R ? Math.max(0, R.max) : .5; if (ring > .75) continue;
+      const X = c.x + x0, Y = c.y + y0, mid = D[Math.min(h - 1, Math.max(0, Y | 0)) * w + Math.min(w - 1, Math.max(0, X | 0))] / deep;
+      found.push({ x: X, y: Y, long: c.long, thin: c.thin, area: c.area, mean: c.mean, noise, ring, mid, score: c.mean * Math.sqrt(c.area) * c.fill * (1 - ring) * (.6 + .4 * mid), loop: () => loopOf(c, W, H)?.map(([x, y]) => [x + x0, y + y0]) });
+    }
+  }
+  found.sort((a, b) => b.score - a.score); const same = (b, s) => Math.hypot(b.x - s.x, b.y - s.y) < .85 * b.long + s.long / 2; // attaccato a uno piu' evidente: e' la sua sfumatura
+  const round = s => s.long < 1.9 * s.thin || s.ring < .35, sure = found.filter(s => round(s) && s.mean > .08 && s.mean > 3.2 * s.noise && s.ring < .6), out = []; for (const s of sure) if (s.score > .55 * sure[0].score && !out.some(b => same(b, s))) out.push(s);
+  if (!out.length) { const s = found.find(s => round(s) && s.mean > .03 && s.mean > 1.8 * s.noise && s.ring < .5 && s.mid > .4); if (s) out.push({ ...s, weak: true }); }
+  return out.slice(0, 12).map(s => ({ ...s, loop: s.loop() })).filter(s => s.loop);
+}
+/** La zona disegnata cosi' com'e', quando non si distingue niente: chi guarda la foto ha ragione. Stessa forma di define. */
+export function outline(region, w, h) {
+  const loop = contour(blur(region, w, h, 1, 1).map(v => v - .5), w, h).sort((a, b) => b.length - a.length)[0]; if (!loop) return null; let c = 0, X = 0, Y = 0; for (let i = 0; i < region.length; i++) if (region[i]) { c++; X += i % w + .5; Y += ((i / w) | 0) + .5; }
+  return { x: X / c, y: Y / c, long: 2 * Math.sqrt(c / Math.PI), loop };
+}
+const inside = (l, x, y) => { let on = false; for (let i = 0, j = l.length - 1; i < l.length; j = i++) { const [a, b] = l[i], [c, d] = l[j]; if ((b > y) !== (d > y) && x < (c - a) * (y - b) / (d - b) + a) on = !on; } return on; };
+/** Due segni { x, y, long, loop } sono lo stesso neo? Si', se il centro di uno cade dentro l'altro. W, H: misure della foto se le posizioni vanno da 0 a 1. */
+export const same = (m, n, W = 1, H = 1) => Math.hypot((m.x - n.x) * W, (m.y - n.y) * H) < Math.min(m.long, n.long) / 2 || inside(m.loop, n.x, n.y) || inside(n.loop, m.x, m.y);
+/** Il lazo ha fatto un giro, o e' una riga che non racchiude niente? In quel caso la riga vale come una pennellata. */
+export function encloses(pts) {
+  let A = 0, L = 0; for (let i = 0; i < pts.length; i++) { const [a, b] = pts[i], [c, d] = pts[(i + 1) % pts.length]; A += a * d - b * c; L += Math.hypot(c - a, d - b); } return L > 0 && 2 * Math.PI * Math.abs(A) / (L * L) > .15;
 }
 
 /** Tutti i punti che potrebbero essere nei, con quello che serve a giudicarli. px: foto RGBA; mask: 1 dove si puo' cercare; perCm: pixel per centimetro. */
@@ -54,10 +86,8 @@ export function candidates({ px, w, h, mask, perCm }) {
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y + y0) * w + x + x0, j = y * W + x; u[j] = v0[i]; rr[j] = R0[i]; ok[j] = mask[i]; region[j] = Math.hypot(x + x0 - t.x, y + y0 - t.y) <= t.s * .95 ? 1 : 0; }
     const F = flat(blur(u, W, H, 1, 1), W, H, ok), G = flat(rr, W, H, ok); if (!F || !G) continue; const { r, noise } = F; let k = -1, b = .05; for (let i = 0; i < N; i++) if (region[i] && r[i] > b) { b = r[i]; k = i; } if (k < 0) continue;
     const s = spot(r, W, H, k, .03, region, new Uint8Array(N)); if (!s) continue; let R = 0, bad = 0; for (let i = 0; i < N; i++) if (s.m[i]) { R += G.r[i]; if (!ok[i]) bad++; }
-    // la pelle attorno, a spicchi: un neo e' piu' scuro di tutti i suoi vicini, un pelo o una piega no
-    const S = Array.from({ length: 8 }, () => [0, 0]), rad = s.long / 2; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const dx = x + .5 - s.x, dy = y + .5 - s.y, d = Math.hypot(dx, dy); if (d < rad * 1.25 + 1 || d > rad * 1.9 + 2 || !ok[y * W + x]) continue; const q = S[Math.floor((Math.atan2(dy, dx) / Math.PI + 1) * 4) & 7]; q[0] += r[y * W + x]; q[1]++; }
-    const A = S.map(([a, c]) => c > 2 ? a / c : NaN).filter(q => q === q); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (s.m[y * W + x]) seen[(y + y0) * w + x + x0] = 1;
-    out.push({ x: s.x + x0, y: s.y + y0, long: s.long, thin: s.thin, area: s.area, mm: s.long / perCm * 10, mean: s.mean, noise, fill: s.fill, open: s.open, red: R / s.area / s.mean, ring: A.length > 5 ? Math.max(...A) / s.mean : 9, low: A.length > 5 ? Math.min(...A) / s.mean : -9, bad: bad / s.area, loop: () => loopOf(s, W, H)?.map(([x, y]) => [x + x0, y + y0]) });
+    const A = around(s, r, W, H, ok); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (s.m[y * W + x]) seen[(y + y0) * w + x + x0] = 1;
+    out.push({ x: s.x + x0, y: s.y + y0, long: s.long, thin: s.thin, area: s.area, mm: s.long / perCm * 10, mean: s.mean, noise, fill: s.fill, open: s.open, red: R / s.area / s.mean, ring: A ? A.max : 9, low: A ? A.min : -9, bad: bad / s.area, loop: () => loopOf(s, W, H)?.map(([x, y]) => [x + x0, y + y0]) });
   }
   return out;
 }
