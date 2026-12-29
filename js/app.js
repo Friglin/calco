@@ -1,3 +1,4 @@
+import './select.js'; // prima di tutti: i suoi ascolti vengono prima di quelli degli altri menu
 import * as G from './geometry.js';
 import * as A from './scan.js';
 import * as B from './body.js';
@@ -424,7 +425,7 @@ const thumb = c => { const k = 96 / Math.max(c.width, c.height), t = canvas(c.wi
 let zoneKey = ''; function panelZones() {
   if (!ph) $('zone-note').textContent = ''; if (!ph || !ph.zones) return; $('zone-note').textContent = ph.scan || (!ph.fixed && (ph.sure < .7 || ph.doubt >= B.ASK || ph.turn) ? 'Non sono sicuro di cosa si vede: controlla i nomi e correggi se serve.' : 'Se un nome è sbagliato, cambialo dall\'elenco.'); $('show-zones').checked = !!S.zones; 
   const key = ph.zones.map(z => z.id + z.part + z.side + Math.round(z.share * 100)).join() + !!ph.back; if (key === zoneKey) return; zoneKey = key;
-  $('list').replaceChildren(...ph.zones.map((z, i) => { const li = document.createElement('li'), dot = document.createElement('i'), s = document.createElement('select'), o = document.createElement('span'); dot.style.background = HUE[z.part]; s.setAttribute('aria-label', 'Zona ' + (i + 1)); s.append(...Object.entries(PARTS).map(([k]) => new Option(k === z.part ? zoneName(z) : PARTS[k][0], k))); if (ph.zones.length > 1) s.append(new Option('Togli questa zona', 'x')); s.value = z.part;
+  $('list').replaceChildren(...ph.zones.map((z, i) => { const li = document.createElement('li'), dot = document.createElement('i'), s = document.createElement('select'), o = document.createElement('span'); dot.style.background = HUE[z.part]; s.setAttribute('aria-label', 'Zona ' + (i + 1)); s.append(...Object.entries(PARTS).map(([k]) => new Option(k === z.part ? zoneName(z) : PARTS[k][0], k))); if (ph.zones.length > 1) { const x = new Option('Togli questa zona', 'x'); x.dataset.bad = ''; s.append(x); } s.value = z.part;
     s.onchange = () => { if (s.value === 'x') return cutZone(z); const k = G.KINDS.indexOf(s.value); ph.kind = ph.kind.map((v, j) => ph.at[j] === z.id ? k : v); S.zones = true; zoneKey = ''; fixParts(); }; o.textContent = Math.max(1, Math.round(z.share * 100)) + '%'; li.append(dot, s, o); return li; }), ...(ph.back ? [Object.assign(document.createElement('li'), { className: 'back' })] : []));
   if (ph.back) { const b = document.createElement('button'); b.textContent = 'Rimetti la zona tolta'; b.onclick = () => { const q = ph.back; Object.assign(ph, { mask: q.mask, kind: q.kind }); const fixed = q.fixed; ph.gm = G.resample(ph.mask, ph.w, ph.h, ...g.grid).map(v => v > .5 ? 1 : 0); fixParts(); ph.fixed = fixed; hint(''); }; $('list').lastChild.append(b); }
 }
