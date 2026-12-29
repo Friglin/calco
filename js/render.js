@@ -15,6 +15,12 @@ vec3 skinUV(vec2 v){
     s+=vec3(t.xy,1.)*t.z*w; }
   return s.z>.2?vec3(s.xy/s.z,s.z):vec3(1e5,1e5,0.);
 }
+float inkAt(vec2 v){ // quanto inchiostro passa: stessa curva, su tutte le celle
+  vec2 g=v*uGrid-.5, b=floor(g+.5), f=g-b; ivec2 mx=ivec2(uGrid)-1; float s=0.;
+  vec2 w0=.5*(.5-f)*(.5-f), w1=.75-f*f, w2=.5*(.5+f)*(.5+f);
+  for(int y=-1;y<2;y++) for(int x=-1;x<2;x++) s+=texelFetch(uUV,clamp(ivec2(b)+ivec2(x,y),ivec2(0),mx),0).w*(x<0?w0.x:x>0?w2.x:w1.x)*(y<0?w0.y:y>0?w2.y:w1.y);
+  return s;
+}
 uniform vec4 uXf; uniform vec2 uSize; uniform float uFlip; // uXf: cos, sin, griglia/cm
 vec2 toTat(vec2 uv){ vec2 c=uv/uXf.z; c=vec2(uXf.x*c.x+uXf.y*c.y,-uXf.y*c.x+uXf.x*c.y); c.x*=uFlip; return c/uSize+.5; }`;
 
@@ -33,7 +39,7 @@ void main(){
   vec3 s=skinUV(v); vec2 t=toTat(s.xy);
   vec2 dx=dFdx(t), dy=dFdy(t);
   if(s.z<=0.||any(lessThan(t,vec2(-.25)))||any(greaterThan(t,vec2(1.25)))) return;
-  float m=smoothstep(.35,.75,texture(uMask,v).r)*smoothstep(.4,.72,s.z)*(1.-uSkip*smoothstep(.25,.6,texture(uKeep,v).r)); // il vecchio tatuaggio, se va lasciato libero
+  float m=smoothstep(.35,.75,texture(uMask,v).r)*smoothstep(.4,.72,s.z)*inkAt(v)*(1.-uSkip*smoothstep(.25,.6,texture(uKeep,v).r)); // il vecchio tatuaggio, se va lasciato libero
   // il pigmento si allarga un poco nel derma: media su un disco misurato in cm
   vec2 rad=uSpread/uSize; vec4 k=tat(t,dx,dy)*1.5; float W=1.5;
   for(int i=0;i<12;i++){ float a=float(i)*2.39996, r=sqrt((float(i)+.5)/12.); k+=tat(t+rad*r*vec2(cos(a),sin(a)),dx,dy); W+=1.; }
@@ -167,8 +173,9 @@ export class Renderer {
   }
   /** Zona dei tatuaggi gia' presenti da lasciare libera (0..1), o null. */
   setKeep(m, w, h) { const gl = this.gl; this.del(this.keepT); this.keepT = null; if (!m) return; const d = new Uint8Array(w * h * 4); for (let i = 0; i < w * h; i++) d[i * 4] = m[i] * 255; this.keepT = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.keepT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, d); this.par(false); }
-  uvTexture(uv, w, h, old, off = null) { // off: celle fuori dall'area del disegno, dove l'inchiostro non deve arrivare
-    const gl = this.gl, d = new Float32Array(w * h * 4); for (let i = 0; i < w * h; i++) if (uv[i * 2] === uv[i * 2]) { d[i * 4] = uv[i * 2]; d[i * 4 + 1] = uv[i * 2 + 1]; d[i * 4 + 2] = off && off[i] ? .12 : 1; }
+  uvTexture(uv, w, h, old, ink = null) { // ink: quanto inchiostro passa in ogni cella (0..1), vedi fade in area.js
+    const gl = this.gl, d = new Float32Array(w * h * 4); for (let i = 0; i < w * h; i++) if (uv[i * 2] === uv[i * 2]) { d[i * 4] = uv[i * 2]; d[i * 4 + 1] = uv[i * 2 + 1]; d[i * 4 + 2] = 1; }
+    for (let i = 0; i < w * h; i++) d[i * 4 + 3] = ink ? ink[i] : 1;
     const t = old || gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, d);
     for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); return t;
   }

@@ -15,10 +15,12 @@ const hash = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-256',
  */
 const keep = async p => { for (const cache of ['force-cache', 'reload']) { const r = await fetch(HERE + p, { cache }); if (!r.ok) return false; const b = await r.arrayBuffer(); if (await hash(b) !== BIG[p]) continue; await (await caches.open(HEAVY)).put(mine(p), new Response(b, { headers: r.headers })); return true; } return false; };
 const fill = async p => { try { if (going.has(p)) return await going.get(p); if (await have(p)) return true; const job = keep(p).finally(() => going.delete(p)); going.set(p, job); return await job; } catch (x) { console.warn('Copia non salvata', x); return false; } };
+/** Pagina isolata: il browser concede piu' processori alla rete (SharedArrayBuffer). GitHub Pages non puo' mandare queste intestazioni, le aggiunge questo file dalla seconda apertura. */
+const alone = r => { if (!r || r.type === 'opaqueredirect' || r.type === 'error' || r.status === 304) return r; const h = new Headers(r.headers); h.set('Cross-Origin-Opener-Policy', 'same-origin'); h.set('Cross-Origin-Embedder-Policy', 'require-corp'); h.set('Cross-Origin-Resource-Policy', 'same-origin'); return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h }); };
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url); if (e.request.method !== 'GET' || !u.href.startsWith(HERE)) return; const p = e.request.mode === 'navigate' ? '' : (u.origin + u.pathname).slice(HERE.length);
-  if (Object.hasOwn(BIG, p)) return e.respondWith(have(p).then(r => r || fetch(e.request)));
-  if (APP.includes(p)) e.respondWith(caches.open(NAME).then(c => c.match(HERE + p)).then(r => r || fetch(e.request)));
+  if (Object.hasOwn(BIG, p)) return e.respondWith(have(p).then(r => r || fetch(e.request)).then(alone));
+  if (APP.includes(p)) e.respondWith(caches.open(NAME).then(c => c.match(HERE + p)).then(r => r || fetch(e.request)).then(alone));
 });
 self.addEventListener('message', e => {
   if (e.data === 'aggiorna') self.skipWaiting();
