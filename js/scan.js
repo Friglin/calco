@@ -18,9 +18,11 @@ export function cells(ph, w, h) {
   ph.thick = G.thickness(ph.gm, w, h); ph.r = Math.max(4, ph.thick.reduce((a, b) => Math.max(a, b), 0)); ph.pad = ph.D ? G.covered(ph.gm, ph.D, w, h, ph.r) : new Uint8Array(w * h);
   ph.base = G.inflate(ph.gm, w, h, ph.D ? ph.parts : null, ph.D, ph.pad); ph.net3d = ph.net ? B.volumeOf(ph.net, ph.gm, ph.parts, w, h) : null; return ph;
 }
+/** La parte che occupa piu' pelle. */
+export function mainPart(ph, w, h) { const n = new Float64Array(G.KINDS.length); G.noSide(ph.kind, ph.gm, w, h).forEach((k, i) => { if (ph.gm[i]) n[k]++; }); let b = 0; n.forEach((v, k) => { if (v > n[b]) b = k; }); return n[b] ? G.KINDS[b] : null; }
 /** Celle per centimetro. q: { part, cm }; cm = centimetri per pixel misurati dall'utente, W = larghezza della foto. Senza rete vale la larghezza tipica della zona. */
 export function scaleOf(ph, w, h, q, W) {
-  if (q.cm) return q.cm * w / W; const me = G.KINDS.indexOf(q.part), on = ph.gm.map((v, i) => v && ph.kind[i] === me ? 1 : 0);
+  if (q.cm) return q.cm * w / W; const me = G.KINDS.indexOf(q.part), kind = q.part === 'fianco' ? ph.kind : G.noSide(ph.kind, ph.gm, w, h), on = ph.gm.map((v, i) => v && kind[i] === me ? 1 : 0);
   if (ph.net) return B.netScale(ph.net, on.some(v => v) ? on : ph.gm, w, h) || 1; let r = 0; for (let i = 0; i < on.length; i++) if (on[i] && ph.thick[i] > r) r = ph.thick[i]; return Math.max(4, r || ph.r) * 2 / PARTS[q.part][1];
 }
 /** Altezza della pelle (ph.vol, in celle). q: cursori { depth, rel }, 1 = come stimato. */
@@ -37,5 +39,5 @@ export function solid(ph, w, h, q, perCm) {
 /** Analisi completa senza interfaccia (banco di prova). ph: { w, h, lab, even, W }; o: uscite della rete. */
 export function scan(ph, o, gw, gh) {
   const m = skinOf(ph, o); ph.mask = m || G.segment(ph.lab, ph.w, ph.h, ...G.autoSeed(ph.lab, ph.w, ph.h)); ph.net = B.pack(o); ph.D = G.bilinear(o.dep.d, o.dep.w, o.dep.h, gw, gh); cells(ph, gw, gh); ph.net.edge = B.creases(ph.lab, ph.w, ph.h, ph.gm, gw, gh); Object.assign(ph, B.kindsOf(ph.net, ph.gm, gw, gh));
-  const by = new Map(); ph.kind.forEach((k, i) => { if (ph.gm[i]) by.set(k, (by.get(k) || 0) + 1); }); const part = G.KINDS[[...by].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 2], q = { part, depth: 1, rel: 1 }, perCm = scaleOf(ph, gw, gh, q, ph.W); solid(ph, gw, gh, q, perCm); return { ai: !!m, part, perCm };
+  const part = mainPart(ph, gw, gh) || 'avambraccio', q = { part, depth: 1, rel: 1 }, perCm = scaleOf(ph, gw, gh, q, ph.W); solid(ph, gw, gh, q, perCm); return { ai: !!m, part, perCm };
 }

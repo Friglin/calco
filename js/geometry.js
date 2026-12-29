@@ -505,5 +505,12 @@ export function spread(kind, known, mask, w, h) {
   while (f.length) { const g = []; for (const i of f) { const x = i % w; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < n && mask[j] && !seen[j]) { seen[j] = 1; o[j] = o[i]; g.push(j); } } f = g; } return o;
 }
 
+/** Il fianco e' una fetta del busto: dove conta la misura o l'anatomia (parte principale, centimetri, ombelico) vale come la zona del busto che ha accanto, cosi' riconoscerlo o no non cambia i risultati. */
+const TRUNK = [K.schiena, K.petto, K.addome], plain = new WeakMap();
+export function noSide(kind, mask, w, h) {
+  const was = plain.get(kind); if (was && was.mask === mask) return was.k; let side = 0, k = kind; const near = Uint8Array.from(kind, (v, i) => { if (!mask[i]) return 0; if (v === K.fianco) side++; return TRUNK.includes(v) ? 1 : 0; });
+  if (side && near.some(v => v)) { const o = spread(kind, near, mask, w, h); k = kind.map((v, i) => v === K.fianco && mask[i] && TRUNK.includes(o[i]) ? o[i] : v); } plain.set(kind, { mask, k }); return k;
+}
+
 /** Misura in cm riportata fra lo e hi senza cambiare le proporzioni; se non ci stanno tutte e due (strisce molto sottili) vince il lato lungo. */
 export function fitSize(w, h, lo = .5, hi = 80) { const k = Math.min(hi / Math.max(w, h), Math.max(1, lo / Math.min(w, h))); return [w * k, h * k]; }

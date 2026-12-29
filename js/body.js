@@ -36,7 +36,7 @@ export function skinMaps(o, w, h) {
 }
 
 /** Quello che serve per rifare zone, volume e scala senza ripassare la rete: poco piu' di mezzo MB, si salva nel progetto. */
-export const pack = o => ({ seg: { ...o.seg, d: Uint8Array.from(soft(o.seg.d, 16, o.seg.w * o.seg.h), v => Math.round(v * 255)) }, geo: o.geo, tok: o.tok, ...(o.pose ? { pose: o.pose } : {}), ...(o.fin && o.fin.d.length >= 5 * o.fin.w * o.fin.h ? { ink: { w: o.fin.w, h: o.fin.h, d: Uint8Array.from(map(o.fin.d, 4, o.fin.w, o.fin.h), v => Math.round(255 / (1 + Math.exp(-v)))) } } : {}) });
+export const pack = o => ({ seg: { ...o.seg, d: Uint8Array.from(soft(o.seg.d, 16, o.seg.w * o.seg.h), v => Math.round(v * 255)) }, geo: o.geo, tok: o.tok, ...(o.pose ? { pose: o.pose } : {}), ...(o.side ? { side: { ...o.side, d: Int8Array.from(o.side.d, v => Math.max(-127, Math.min(127, Math.round(v * 16)))) } } : {}), ...(o.fin && o.fin.d.length >= 5 * o.fin.w * o.fin.h ? { ink: { w: o.fin.w, h: o.fin.h, d: Uint8Array.from(map(o.fin.d, 4, o.fin.w, o.fin.h), v => Math.round(255 / (1 + Math.exp(-v)))) } } : {}) });
 const probs = seg => seg.d instanceof Uint8Array ? Float32Array.from(seg.d, v => v / 255) : soft(seg.d, 16, seg.w * seg.h);
 export const headMap = (o, w, h) => G.bilinear(map(probs(o.seg), 3, o.seg.w, o.seg.h), o.seg.w, o.seg.h, w, h);
 
@@ -83,6 +83,17 @@ function facing(o, P, mask, w, h, face) {
     else if (v < -FACE) { P[BACK][i] += P[CHEST][i] + P[BELLY][i]; P[CHEST][i] = P[BELLY][i] = 0; } }
   return unsure;
 }
+/** Fianco: dentro il busto lo decide un pezzo della rete fatto apposta (o.side, addestrato su foto vere segnate a mano), perche' le zone colorano petto, pancia e schiena fino al contorno. Si chiama per ultimo e non esce dal busto: braccia, spalle, gambe e collo restano come sono. Cambia kind. */
+const FLANK = -.75;
+function flanks(kind, side, mask, w, h) {
+  const n = w * h, k = side.d instanceof Int8Array ? 1 / 16 : 1, F = G.bilinear(Float32Array.from(side.d, v => v * k), side.w, side.h, w, h), on = new Uint8Array(n); let size = 0;
+  for (let i = 0; i < n; i++) if (mask[i]) { size++; if (BODY.includes(kind[i])) on[i] = 1; }
+  // un fianco arriva al contorno del busto (sfondo, vestito, braccio): una macchia nel mezzo, di solito dentro un tatuaggio visto da vicino, non lo e'
+  const add = F.map((v, i) => on[i] && kind[i] !== SIDE && v > FLANK ? 1 : 0), { at, list } = G.zones(new Uint8Array(n), add, w, h), rim = new Float64Array(list.length + 1), out = new Float64Array(list.length + 1);
+  for (let i = 0; i < n; i++) if (at[i]) { const x = i % w; let e = 0, o = 0; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i < n - w ? i + w : -1]) if (j < 0) e = 1; else if (at[j] !== at[i]) { e = 1; if (!on[j] || kind[j] === SIDE) o = 1; } rim[at[i]] += e; out[at[i]] += o; }
+  for (let i = 0; i < n; i++) if (at[i] && out[at[i]] > .15 * rim[at[i]]) kind[i] = SIDE;
+  const o = G.sweep(kind, on, w, h, .004 * size / Math.max(1, on.reduce((a, v) => a + v, 0))); for (let i = 0; i < n; i++) if (on[i]) kind[i] = o[i]; // niente briciole
+}
 /** Zone sulla griglia: { kind, sure, left, doubt, turn } con turn = non si capisce se e' davanti o dietro, left > .5 = lato sinistro della persona e doubt = quota contesa fra braccio e gamba. fam: 'braccio' o 'gamba' se si sa gia' quale dei due e'. */
 export function kindsOf(o, mask, w, h, fam = null, face = null) {
   const { w: a, h: b } = o.seg, s = probs(o.seg), hush = fam === 'braccio' ? CF.gamba : fam === 'gamba' ? CF.braccio : [], mate = hush === CF.gamba ? CF.braccio : CF.gamba, P = ORDER.map((_, c) => G.bilinear(map(s, c + 3, a, b), a, b, w, h)), n = w * h, kind = new Uint8Array(n), r = Math.max(1, Math.round(Math.max(w, h) / 130)); let all = 0, good = 0;
@@ -93,7 +104,7 @@ export function kindsOf(o, mask, w, h, fam = null, face = null) {
   const den = G.blur(mask, w, h, r, 2), Q = P.map(p => { const f = G.blur(p.map((v, i) => mask[i] ? v + 1e-4 : 0), w, h, r, 2); return f; });
   const g = o.geo && o.geo.w * o.geo.h, H = g && G.bilinear(o.geo.d.subarray(3 * g, 4 * g), o.geo.w, o.geo.h, w, h), F = o.pose && frameOf(o.pose, w, h, mask); if (F) skeleton(Q, F, mask, H, w, h); // braccia davanti al corpo, gomito e collo: li decide lo scheletro, dove e' sicuro
   if (o.edge) follow(Q, o.edge, mask, w, h);
-  for (let i = 0; i < n; i++) if (mask[i]) { const a = Q[BACK][i], b = Q[CHEST][i] + Q[BELLY][i], m = Math.min(a, b); if (m < .25 * (a + b)) continue; Q[SIDE][i] += 2 * m; Q[BACK][i] -= m; Q[CHEST][i] *= 1 - m / b; Q[BELLY][i] *= 1 - m / b; } // davanti e dietro si contendono lo stesso punto: si sta guardando il fianco
+  if (!o.side) for (let i = 0; i < n; i++) if (mask[i]) { const a = Q[BACK][i], b = Q[CHEST][i] + Q[BELLY][i], m = Math.min(a, b); if (m < .25 * (a + b)) continue; Q[SIDE][i] += 2 * m; Q[BACK][i] -= m; Q[CHEST][i] *= 1 - m / b; Q[BELLY][i] *= 1 - m / b; } // davanti e dietro si contendono lo stesso punto: si sta guardando il fianco
   for (let i = 0; i < n; i++) { let k = 0, t = 0; for (let c = 0; c < 13; c++) { const v = Q[c][i]; t += v; if (v > Q[k][i]) k = c; } kind[i] = k; if (mask[i]) { all++; good += Q[k][i] / Math.max(t, 1e-6); } }
   // pezzetti isolati: passano alla zona che li circonda, scelta con le probabilita' di tutto il pezzo
   for (let t = 0; t < 60; t++) { const { at, list } = G.zones(kind, mask, w, h); let moved = 0; const big = {}; for (const z of list) big[z.k] = Math.max(big[z.k] || 0, z.area);
@@ -105,6 +116,7 @@ export function kindsOf(o, mask, w, h, fam = null, face = null) {
   for (let t = 0; H && t < 20; t++) { const e = wrapped(kind, mask, H, w, h).filter(e => SHIN.has(e.k) && e.quota > .1 && e.big ? true : e.quota > .36 && !(e.k === FOOT && conf(e, e.at) > .8)).sort((x, y) => y.quota - x.quota)[0]; if (!e) break;
     const s = [...e.by.keys()].map(k => { let v = 0; for (let i = 0; i < n; i++) if (e.at[i] === e.id) v += Q[k][i]; return [v + 1e-3 * e.by.get(k), k]; }).sort((x, y) => y[0] - x[0])[0][1]; for (let i = 0; i < n; i++) if (e.at[i] === e.id) kind[i] = s; }
   if (fam !== 'gamba') openArms(); // un braccio aperto preso per busto: striscia molto piu' sottile del busto e lunga, attaccata da un capo solo, dove la rete stessa vede anche un arto
+  if (o.side) flanks(kind, o.side, mask, w, h);
   function openArms() {
     const th = G.thickness(mask, w, h), thin = new Uint8Array(n); let R = 0; for (let i = 0; i < n; i++) if (mask[i] && TRUNK.has(kind[i]) && th[i] > R) R = th[i]; for (let i = 0; i < n; i++) if (mask[i] && TRUNK.has(kind[i]) && th[i] < .42 * R) thin[i] = 1;
     const { at, list } = G.zones(new Uint8Array(n), thin, w, h); for (const z of list) { if (z.area < .015 * all) continue; let t = 0, limb = 0, join = 0;

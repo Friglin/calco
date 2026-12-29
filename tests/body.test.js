@@ -91,3 +91,15 @@ test('sguardo da vicino: quello che si vede nel riquadro entra, fuori non cambia
   const { graftSeg } = await import('../js/body.js'), map = (w, h, c) => { const d = new Float32Array(16 * w * h); for (let i = 0; i < w * h; i++) d[c * w * h + i] = 8; return { w, h, d }; }, top = (s, i) => { let k = 0; for (let c = 1; c < 16; c++) if (s.d[c * s.w * s.h + i] > s.d[k * s.w * s.h + i]) k = c; return k; };
   const s = graftSeg(map(40, 40, 8), [{ q: { x: .25, y: .25, w: .5, h: .5 }, seg: map(30, 30, 6) }]); assert.equal(top(s, 20 * 40 + 20), 6); assert.equal(top(s, 2 * 40 + 2), 8); assert.equal(top(s, 20 * 40 + 2), 8);
 });
+
+test('fianco: lo decide il suo pezzo di rete, solo dentro il busto e solo se arriva al contorno', () => {
+  const m = all.map((_, i) => i % w >= 20 ? 1 : 0), o = net(x => x < 120 ? 'addome' : 'braccio'), at = (r, x, y) => KINDS[r.kind[y * w + x]], base = kindsOf(o, m, w, h);
+  const side = f => ({ w: a, h: b, d: Float32Array.from({ length: a * b }, (_, i) => f((i % a) * 2 + 1, (i / a | 0) * 2 + 1) ? 3 : -5) });
+  o.side = side((x, y) => x < 40 || Math.hypot(x - 80, y - 60) < 14 || x > 140); const r = kindsOf(o, m, w, h);
+  assert.deepEqual([at(r, 28, 60), at(r, 80, 60), at(r, 60, 20), at(r, 150, 60)], ['fianco', 'addome', 'addome', 'braccio']); r.kind.forEach((k, i) => { if (KINDS[base.kind[i]] === 'braccio') assert.equal(KINDS[k], 'braccio'); });
+  const p = kindsOf(pack(o), m, w, h); assert.deepEqual([...p.kind], [...r.kind]);
+});
+test('riconoscere o no il fianco non sposta la parte principale ne\' i centimetri', async () => {
+  const { mainPart, scaleOf } = await import('../js/scan.js'), K = k => KINDS.indexOf(k), o = net(() => 'addome'), gm = all, one = { gm, net: o, kind: new Uint8Array(n).map((_, i) => K(i % w < 90 ? 'addome' : 'mano')) }, two = { ...one, kind: one.kind.map((k, i) => i % w < 40 ? K('fianco') : k) };
+  for (let i = 0; i < 300; i++) o.tok.d[i] += (i % 20) / 40; assert.equal(mainPart(one, w, h), 'addome'); assert.equal(mainPart(two, w, h), 'addome'); assert.equal(scaleOf(two, w, h, { part: 'addome' }, 900), scaleOf(one, w, h, { part: 'addome' }, 900));
+});
