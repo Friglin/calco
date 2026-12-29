@@ -1,0 +1,5 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { check, digits } from '../js/client.js';
+const bad = c => check({ first: 'Anna', last: 'Rossi', ...c }).flatMap(q => q[0]);
+test('telefono: restano solo le cifre e il + del prefisso', () => { assert.equal(digits(' 333 12.34-567 '), '3331234567'); assert.equal(digits('+39 333 1234567'), '+393331234567'); assert.equal(digits('abc'), ''); assert.equal(digits('33+3'), '333'); });
+test('nome e cognome servono tutti e due', () => { assert.deepEqual(bad({ first: ' ', phone: '3331234567' }), ['first']); assert.deepEqual(bad({ first: '', last: '-', phone: '3331234567' }), ['first', 'last']); assert.deepEqual(bad({ first: 'Éloïse', last: 'D\'Aç', phone: '3331234567' }), []); });
+test('basta un recapito, ma scritto bene', () => { assert.deepEqual(bad({}), ['phone', 'mail']); assert.deepEqual(bad({ mail: 'anna@posta.it' }), []); assert.deepEqual(bad({ phone: '0432123456' }), []); assert.deepEqual(bad({ phone: '123' }), ['phone']); for (const m of ['anna', 'anna@posta', 'a b@posta.it', 'anna@posta.']) assert.deepEqual(bad({ phone: '3331234567', mail: m }), ['mail'], m); });

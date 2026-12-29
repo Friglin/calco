@@ -173,6 +173,8 @@ export class Renderer {
     const gl = this.gl, d = new Uint8Array(w * h * 4); for (let i = 0; i < w * h; i++) d[i * 4] = m[i] * 255;
     this.maskW = w; this.del(this.maskT); this.maskT = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.maskT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, d); this.par(false);
   }
+  /** Solo un pezzo della maschera (x, y, w, h): mentre si passa il pennello non si rimanda tutta. */
+  patchMask(d, x, y, w, h) { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.maskT); gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, d); }
   /** Zona dei tatuaggi gia' presenti da lasciare libera (0..1), o null. */
   setKeep(m, w, h) { const gl = this.gl; this.del(this.keepT); this.keepT = null; if (!m) return; const d = new Uint8Array(w * h * 4); for (let i = 0; i < w * h; i++) d[i * 4] = m[i] * 255; this.keepT = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.keepT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, d); this.par(false); }
   uvTexture(uv, w, h, old, ink = null) { // ink: quanto inchiostro passa in ogni cella (0..1), vedi fade in area.js

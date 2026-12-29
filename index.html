@@ -124,7 +124,7 @@
 <dialog id="sheet" aria-labelledby="s-title"><form id="s-form" novalidate><header id="s-head"><img id="s-pic" alt="" hidden><div><h2 id="s-title"></h2><p id="s-sub"></p></div></header><div class="cols">
   <fieldset><legend>Cliente</legend><label id="s-known-l">Già in archivio<select id="s-known"></select></label>
     <label>Nome<input id="s-first" maxlength="100" required autocomplete="off"></label><label>Cognome<input id="s-last" maxlength="100" required autocomplete="off"></label>
-    <label>Telefono<input id="s-phone" type="tel" maxlength="60" autocomplete="off"></label><label>Appuntamento<input id="s-date" type="date"></label><label class="xtra">Email<input id="s-mail" type="email" maxlength="200" autocomplete="off"></label>
+    <label>Telefono<input id="s-phone" type="tel" inputmode="tel" maxlength="60" autocomplete="off"></label><label>Email<input id="s-mail" type="email" maxlength="200" autocomplete="off"></label><p class="note" id="s-one">Basta uno dei due: telefono o email.</p><label>Appuntamento<input id="s-date" type="date"></label>
     <label>Note sul cliente<textarea id="s-notes" rows="3" maxlength="4000"></textarea></label></fieldset>
   <fieldset class="xtra"><legend>Progetto</legend><label>Titolo<input id="s-name" maxlength="200" placeholder="Leone sulla schiena" autocomplete="off"></label>
     <label>Stato<select id="s-state"></select></label>
