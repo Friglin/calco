@@ -34,7 +34,7 @@ Sito statico, senza server, installabile come programma su Windows, Mac, iPad e 
 I nomi delle zone sulla foto li dispone `js/tags.js`: ognuno sul suo punto, spostato solo quanto basta per non coprirne un altro, mai sotto un pannello aperto. Sul telefono la foto si stringe sopra il pannello e torna grande quando si chiude o si prende uno strumento.
 
 ## Aspetto e impostazioni
-`css/style.css` ha le variabili di colore in cima: superfici scure, pannelli di vetro, bianco per l'azione principale e la scelta attiva, viola solo per interruttori e stencil. `js/motion.js` tiene le animazioni (scheda che diventa foto, foglio da stencil che si posa e si stacca, selettori che scivolano) e si regola in Impostazioni (`js/settings.js`): complete, ridotte o spente, vetro, testo grande. Senza scelta vale quella del dispositivo.
+`css/style.css` ha le variabili di colore in cima: superfici scure, pannelli di vetro, bianco per l'azione principale e la scelta attiva, viola solo per interruttori e stencil. `js/motion.js` tiene le animazioni (scheda che diventa foto, foglio da stencil che si posa e si stacca, selettori che scivolano): sono complete su ogni dispositivo, anche dove il sistema chiede meno movimento, e si possono solo spegnere in Impostazioni (`js/settings.js`), dove ci sono anche vetro e testo grande. Se i fotogrammi rallentano per tre animazioni di fila si alleggeriscono vetro e sfondo, mai il movimento. La foto tatuata si ricalcola solo quando cambia qualcosa (`composeKey` in `js/render.js`), non mentre si sposta la vista.
 
 ## Progetti (`js/projects.js`, `js/store.js`)
 Ogni progetto ha cliente, note, stato, appuntamento, zone (automatiche o scelte), foto originale, stencil, composizione e versioni. Si salva da solo.
