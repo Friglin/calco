@@ -3,11 +3,11 @@ import { canvas } from './designs.js';
 /** Carte: nome, larghezza e altezza in mm. "own" e' quella scritta a mano (rotoli e carte da stencil). */
 export const PAPERS = { a4: ['A4', 210, 297], a3: ['A3', 297, 420], a5: ['A5', 148, 210], letter: ['Lettera USA', 215.9, 279.4], legal: ['Legal USA', 215.9, 355.6], own: ['Su misura', 210, 297] };
 /** Come si parte. size: 'real' misura vera, 'fit' riempie il foglio, 'pct' scala a mano; x, y: angolo del disegno dal bordo del foglio, se non e' al centro. */
-export const START = { paper: 'a4', ow: 210, oh: 297, turn: 'auto', margin: 10, size: 'real', pct: 100, copies: 1, gang: true, center: true, x: 0, y: 0, line: true, label: true, crop: false, mid: false, lap: 10, color: 'color', pages: '' };
-const num = (v, a, b, d) => typeof v === 'number' && Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d, FOOT = 16;
+export const START = { paper: 'a4', ow: 210, oh: 297, turn: 'auto', margin: 10, size: 'real', pct: 100, copies: 1, gang: true, center: true, x: 0, y: 0, line: true, label: false, crop: false, mid: false, lap: 10, color: 'color', pages: '' };
+const num = (v, a, b, d) => typeof v === 'number' && Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : d, FOOT = 8;
 /** Rimette in regola le scelte salvate. Misura, posizione, copie e fogli scelti non si ricordano: cambiano da un disegno all'altro. */
 export function tidy(o) {
-  o = o && typeof o === 'object' ? o : {}; const one = (k, l) => l.includes(o[k]) ? o[k] : START[k], on = k => typeof o[k] === 'boolean' ? o[k] : START[k];
+  o = o && typeof o === 'object' ? { ...o } : {}; if (!(o.v >= 2)) delete o.label; /* prima la scritta c'era sempre: ora solo se la si chiede */ const one = (k, l) => l.includes(o[k]) ? o[k] : START[k], on = k => typeof o[k] === 'boolean' ? o[k] : START[k];
   return { ...START, paper: one('paper', Object.keys(PAPERS)), ow: num(o.ow, 50, 610, 210), oh: num(o.oh, 50, 1500, 297), turn: one('turn', ['auto', 'tall', 'wide']), margin: one('margin', [0, 5, 10, 20]), gang: on('gang'), line: on('line'), label: on('label'), crop: on('crop'), mid: on('mid'), lap: one('lap', [5, 10, 15, 20]), color: one('color', ['color', 'gray']) };
 }
 /** Il foglio e lo spazio dove si puo' disegnare: M margine, w e h lo spazio utile (sotto resta posto per la riga di controllo e le scritte), base = altezza del margine in basso. */
@@ -70,11 +70,11 @@ export function sheet(P, p, o, K) {
   const { R: { W, H, M, base, foot, w: rw, h: rh }, fix } = P, c = canvas(Math.round(W * K), Math.round(H * K)), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.scale(c.width / W, c.height / H); x.imageSmoothingQuality = 'high'; const seg = (...l) => { x.beginPath(); for (const [a, b, d, e] of l) { x.moveTo(a, b); x.lineTo(d, e); } x.stroke(); };
   x.save(); x.beginPath(); x.rect(M, M, rw, rh); x.clip(); for (const b of p.parts) { x.save(); x.translate(b.x + b.bw / 2, b.y + b.bh / 2); if (b.turn) x.rotate(Math.PI / 2); if (b.it.mirror) x.scale(-1, 1); x.drawImage(b.it.art, -b.w / 2, -b.h / 2, b.w, b.h); x.restore(); } x.restore();
   // segni attorno al disegno: angoli dove tagliare, tacche a meta' dei lati per centrarlo sul corpo. Non finiscono mai sulle scritte in fondo.
-  x.save(); x.beginPath(); x.rect(0, 0, W, foot ? H - base - foot + 6 : H); x.clip(); x.strokeStyle = '#181a24'; x.lineWidth = .2; for (const b of p.parts) { const l = b.x, t = b.y, r = l + b.bw, d = t + b.bh, g = 1, n = 3; if (o.crop) seg([l - g - n, t, l - g, t], [l, t - g - n, l, t - g], [r + g, t, r + g + n, t], [r, t - g - n, r, t - g], [l - g - n, d, l - g, d], [l, d + g, l, d + g + n], [r + g, d, r + g + n, d], [r, d + g, r, d + g + n]); if (o.mid) { const X = (l + r) / 2, Y = (t + d) / 2; seg([X, t - g - n, X, t - g], [X, d + g, X, d + g + n], [l - g - n, Y, l - g, Y], [r + g, Y, r + g + n, Y]); } } x.restore();
+  x.save(); x.beginPath(); x.rect(0, 0, W, foot ? H - base - foot + 3 : H); x.clip(); x.strokeStyle = '#181a24'; x.lineWidth = .2; for (const b of p.parts) { const l = b.x, t = b.y, r = l + b.bw, d = t + b.bh, g = 1, n = 3; if (o.crop) seg([l - g - n, t, l - g, t], [l, t - g - n, l, t - g], [r + g, t, r + g + n, t], [r, t - g - n, r, t - g], [l - g - n, d, l - g, d], [l, d + g, l, d + g + n], [r + g, d, r + g + n, d], [r, d + g, r, d + g + n]); if (o.mid) { const X = (l + r) / 2, Y = (t + d) / 2; seg([X, t - g - n, X, t - g], [X, d + g, X, d + g + n], [l - g - n, Y, l - g, Y], [r + g, Y, r + g + n, Y]); } } x.restore();
   // crocini dove i fogli si sovrappongono: vanno fatti combaciare
   if (p.tile) { const L = p.tile.lap / 2; x.strokeStyle = '#8a8f9d'; x.lineWidth = .15; for (const a of [M + L, M + rw - L]) for (const b of [M + L, M + rh - L]) seg([a - 3, b, a + 3, b], [a, b - 3, a, b + 3]); }
-  const y = H - base - 4, X = Math.max(M, 4), wide = W - 2 * X; x.strokeStyle = x.fillStyle = '#181a24'; x.font = '3.1px Inter, Arial, sans-serif';
-  if (o.line) { x.lineWidth = .3; seg([X, y, X + 50 * fix, y], ...Array.from({ length: 6 }, (_, i) => [X + i * 10 * fix, y, X + i * 10 * fix, y - (i % 5 ? 1.5 : 3)])); x.fillText('Questa riga deve misurare 5 cm. Stampa al 100%, senza "adatta alla pagina".', X, y + 4, wide); }
-  if (o.label) { x.textAlign = 'right'; const free = wide - (o.line ? 50 * fix + 5 : 0); if (free > 25) x.fillText(caption(p), W - X, y - 1, free); }
+  const y = H - base - 1, X = Math.max(M, 4), wide = W - 2 * X; x.strokeStyle = x.fillStyle = '#181a24'; x.font = '3.1px Inter, Arial, sans-serif';
+  if (o.line) { x.lineWidth = .3; seg([X, y, X + 50 * fix, y], ...Array.from({ length: 6 }, (_, i) => [X + i * 10 * fix, y, X + i * 10 * fix, y - (i % 5 ? 1.5 : 3)])); x.fillText('5 cm', X + 50 * fix + 2, y); }
+  if (o.label) { x.textAlign = 'right'; const free = wide - (o.line ? 50 * fix + 14 : 0); if (free > 25) x.fillText(caption(p), W - X, y, free); }
   return c;
 }

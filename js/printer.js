@@ -9,7 +9,7 @@ const apple = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(na
 export function initPrinter(ctx) {
   const { PR, hint } = ctx, d = $('print'), o = PR.o = tidy(PR.o), web = !window.claude; let P = null, items = [], from = '', ready = null, busy = false, wait = 0;
   try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); Object.assign(o, tidy(s)); if (['orig', 'lines'].includes(s.mode)) PR.mode = s.mode; if (typeof s.mirror === 'boolean') PR.mirror = s.mirror; } catch { /* facoltativo */ }
-  const save = PR.save = () => { try { const { paper, ow, oh, turn, margin, gang, line, label, crop, mid, lap, color } = o; localStorage.setItem(KEY, JSON.stringify({ mode: PR.mode, mirror: PR.mirror, paper, ow, oh, turn, margin, gang, line, label, crop, mid, lap, color })); } catch { /* facoltativo */ } };
+  const save = PR.save = () => { try { const { paper, ow, oh, turn, margin, gang, line, label, crop, mid, lap, color } = o; localStorage.setItem(KEY, JSON.stringify({ v: 2, mode: PR.mode, mirror: PR.mirror, paper, ow, oh, turn, margin, gang, line, label, crop, mid, lap, color })); } catch { /* facoltativo */ } };
   $('pr-paper').append(...Object.entries(PAPERS).map(([k, [n, w, h]]) => new Option(k === 'own' ? 'Su misura…' : `${n}, ${nf(w / 10)} × ${nf(h / 10)} cm`, k)));
 
   const put = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; }, press = (id, k, v) => { for (const b of $(id).children) b.setAttribute('aria-pressed', b.dataset[k] === String(v)); };
