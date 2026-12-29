@@ -1,6 +1,7 @@
 // Progetti: galleria, scheda cliente, menu, salvataggio automatico, versioni.
+import { shake } from './motion.js';
 import * as DB from './store.js';
-import { check, digits } from './client.js';
+import { check, digits, when } from './client.js';
 import { initMenu } from './menu.js';
 import { initInstall } from './install.js';
 const $ = id => document.getElementById(id), el = (t, o = {}, ...c) => { const e = Object.assign(document.createElement(t), o); e.append(...c); return e; };
@@ -91,7 +92,7 @@ export async function initProjects(app) {
     urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
     $('h-grid').replaceChildren(...shown.map((p, i) => {
       const pic = el('span', { className: 'pic' }); if (p.thumb) { const u = URL.createObjectURL(p.thumb); urls.push(u); pic.append(el('img', { src: u, alt: '' })); } else pic.textContent = 'Senza foto';
-      const zone = p.zones ? p.zones.map(z => app.PARTS[z][0]).join(', ') : p.found, b = el('button', { className: 'open', onclick: e => open(p.id, e.currentTarget) }, pic, el('b', { textContent: name(p) }), el('span', { textContent: p.trial ? ['Senza progetto', zone].filter(Boolean).join(', ') : [title(p), zone].filter(Boolean).join(', ') }), el('span', { className: 'foot' }, el('span', { className: 'st s' + (p.trial ? 'p' : Math.max(0, STATES.indexOf(p.state))), textContent: p.trial ? 'Prova' : p.state }), p.date ? day(localDay(p.date)) : ''));
+      const zone = p.zones ? p.zones.map(z => app.PARTS[z][0]).join(', ') : p.found, b = el('button', { className: 'open', onclick: e => open(p.id, e.currentTarget) }, pic, el('b', { textContent: name(p) }), el('span', { textContent: p.trial ? ['Senza progetto', zone].filter(Boolean).join(', ') : [title(p), zone].filter(Boolean).join(', ') }), el('span', { className: 'foot' }, el('span', { className: 'st s' + (p.trial ? 'p' : Math.max(0, STATES.indexOf(p.state))), textContent: p.trial ? 'Prova' : p.state })), ...(p.date ? [(q => el('span', { className: 'ap' + (q.soon ? ' soon' : q.past ? ' past' : ''), textContent: q.text }))(when(p.date))] : []));
       const li = el('li', {}, b, el('button', { className: 'more', textContent: '···', ariaLabel: p.trial ? `Elimina ${title(p)}` : `Scheda di ${who(p)}, ${title(p)}`, title: p.trial ? 'Elimina questa prova' : 'Scheda del progetto', onclick: () => p.trial ? drop(p.id) : sheet(p.id) })); li.style.setProperty('--i', Math.min(i, 11)); return li;
     }));
     const none = !list.length; $('h-empty').hidden = shown.length > 0; $('h-empty').classList.toggle('few', !none); $('h-empty-t').textContent = none ? 'Un progetto per ogni cliente' : 'Nessun progetto trovato'; $('h-empty-p').textContent = none ? 'Foto della pelle, stencil, zone e proposte restano insieme e li ritrovi quando il cliente torna.' : 'Prova con un altro nome o cambia lo stato scelto.'; $('h-imp').hidden = !none;
@@ -124,10 +125,13 @@ export async function initProjects(app) {
   }
   $('s-phone').addEventListener('input', e => { const i = e.target, v = digits(i.value), at = digits(i.value.slice(0, i.selectionStart)).length; if (v !== i.value) { i.value = v; i.setSelectionRange(at, at); } });
   $('s-form').addEventListener('input', e => { e.target.removeAttribute('aria-invalid'); if (/^s-(phone|mail)$/.test(e.target.id)) for (const i of ['s-phone', 's-mail']) if (!$(i).value) $(i).removeAttribute('aria-invalid'); $('s-err').textContent = ''; });
+  /** Note lunghe: si aprono in grande sopra il modulo, che resta com'e'. Il testo e' lo stesso, si aggiorna mentre si scrive. */
+  for (const b of document.querySelectorAll('.memo .grow')) b.onclick = () => { const from = $(b.dataset.for), box = $('memo-in'); $('memo-t').textContent = b.previousElementSibling.firstChild.textContent; box.value = from.value; box.oninput = () => { from.value = box.value; }; $('memo').onclose = () => { from.focus(); }; $('memo').showModal(); box.focus(); box.setSelectionRange(box.value.length, box.value.length); };
+  $('memo-ok').onclick = () => $('memo').close();
   $('s-all').onclick = () => { $('sheet').classList.remove('short'); $('s-all').hidden = true; };
   $('sheet').onclose = () => { form = null; if ($('s-pic').src) { URL.revokeObjectURL($('s-pic').src); $('s-pic').removeAttribute('src'); } $('s-pic').hidden = true; preview($('s-photo-v'), []); preview($('s-art-v'), []); }; $('s-no').onclick = () => $('sheet').close();
   $('s-form').onsubmit = async e => {
-    e.preventDefault(); if (!form || form.lock) return; const v = values(), f = form; const no = check(v), wrong = no.flatMap(q => q[0]); for (const k of ['first', 'last', 'phone', 'mail']) $(F[k]).setAttribute('aria-invalid', wrong.includes(k)); if (no.length) { $('s-err').textContent = no.map(q => q[1]).join(' '); $(F[wrong[0]]).focus(); return; }
+    e.preventDefault(); if (!form || form.lock) return; const v = values(), f = form; const no = check(v), wrong = no.flatMap(q => q[0]); for (const k of ['first', 'last', 'phone', 'mail', 'date']) $(F[k]).setAttribute('aria-invalid', wrong.includes(k)); if (no.length) { shake(wrong.map(k => $(F[k]))); $('s-err').textContent = no.slice(0, 2).map(q => q[1]).join(' '); $(F[wrong[0]]).focus(); return; }
     if (f.pick && !f.zones.size) { $('s-err').textContent = 'Scegli almeno una zona, oppure passa ad Automatico.'; return; } f.lock = true; await picking;
     try {
       const fields = { client: { first: v.first, last: v.last, phone: v.phone, mail: v.mail }, notes: v.notes, title: v.title, state: v.state, date: v.date, desc: v.desc, zones: f.pick ? [...f.zones] : null };

@@ -13,6 +13,20 @@ export function set(k, v) { look[k] = v; try { localStorage.setItem(KEY, JSON.st
 sys.addEventListener('change', apply); clear.addEventListener('change', apply); apply();
 
 export const SPRING = 'linear(0,.12 5%,.36 12%,.62 21%,.80 31%,.905 42%,.96 54%,.985 67%,.997 82%,1)', OUT = 'cubic-bezier(.23,1,.32,1)';
+/** Caselle da correggere: un piccolo scossone. Con il movimento ridotto e' piu' corto, spento non c'e'. */
+export function shake(l) { const m = moto(); if (m === 'off') return; const d = m === 'less' ? 6 : 8; for (const e of l) { e.shaking?.cancel(); e.shaking = e.animate([0, -d, d, -d * .7, d * .7, -d * .35, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: m === 'less' ? 320 : 420, easing: 'ease-in-out' }); } }
+/** Il segno di Calco si anima quando ci passa sopra il mouse: due fogli che si montano, il ricalco che si stacca e si riappoggia, un giro. A caso, mai la stessa di fila; piu' piccole con il movimento ridotto. */
+export function logo(b) {
+  const v = b.querySelector('svg'), [w, c, x] = v.children; let last = -1, busy = false;
+  b.addEventListener('pointerenter', async e => {
+    const m = moto(); if (e.pointerType !== 'mouse' || busy || m === 'off') return; busy = true; const k = m === 'less' ? .5 : 1, n = last < 0 ? 0 : (last + 1 + Math.floor(Math.random() * 2)) % 3; last = n;
+    const go = (t, f, duration, easing = SPRING) => t.animate(f, { duration, easing }), at = (dx, dy, r = 0, s = 1) => `translate(${dx * k}px,${dy * k}px) rotate(${r * k}deg) scale(${1 + (s - 1) * k})`, still = at(0, 0);
+    const l = n === 0 ? [go(w, [{ transform: at(-11, -7, -50, .7), opacity: 0 }, { transform: still, opacity: 1 }], 760), go(c, [{ transform: at(11, 7, 50, .7), opacity: 0 }, { transform: still, opacity: 1 }], 760), go(x, [{ opacity: 0 }, { opacity: 0, offset: .45 }, { opacity: 1 }], 760, 'ease-out')]
+      : n === 1 ? [go(c, [{ transform: still }, { transform: at(6, 6, 14, 1.06), offset: .38 }, { transform: at(-.8, -.8, 0, .97), offset: .72 }, { transform: still }], 820, 'ease-in-out'), go(w, [{ transform: still }, { transform: at(-2, -2, -5), offset: .38 }, { transform: still, offset: .72 }, { transform: still }], 820, 'ease-in-out'), go(x, [{ opacity: 1 }, { opacity: 0, offset: .16 }, { opacity: 0, offset: .6 }, { opacity: 1, offset: .74 }, { opacity: 1 }], 820, 'linear')]
+        : [go(v, [{ transform: 'rotate(0)' }, { transform: `rotate(${360 * (k < 1 ? .25 : 1)}deg)`, offset: k < 1 ? .5 : 1 }, ...(k < 1 ? [{ transform: 'rotate(0)' }] : [])], 900, k < 1 ? 'ease-in-out' : SPRING)];
+    await Promise.allSettled(l.map(a => a.finished)); busy = false;
+  });
+}
 /** La scelta attiva di un gruppo scivola al nuovo posto invece di saltare. */
 export function thumbs() {
   const put = s => { const b = s.querySelector('[aria-pressed=true]:not([hidden])'); if (!b || !b.offsetWidth) return s.classList.remove('slid'); const first = !s.classList.contains('slid'); s.style.setProperty('--x', b.offsetLeft + 'px'); s.style.setProperty('--w', b.offsetWidth + 'px'); s.style.setProperty('--y', b.offsetTop + 'px'); s.style.setProperty('--ht', b.offsetHeight + 'px'); if (first) { s.classList.add('still', 'slid'); requestAnimationFrame(() => requestAnimationFrame(() => s.classList.remove('still'))); } };
