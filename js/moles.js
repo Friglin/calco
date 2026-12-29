@@ -1,6 +1,7 @@
 // Nei sulla foto, senza interfaccia: definisce quello che la persona ha segnato a grandi linee, e li cerca da solo. Dice dove sono e quanto sono grandi, mai se sono sani.
 import { blur, edgeDistance, zones } from './geometry.js';
 import { contour } from './edges.js';
+import { NETS } from './moles-net.js';
 
 const LN = Float32Array.from({ length: 256 }, (_, i) => -Math.log((i + 6) / 261));
 /** Quanto e' scuro ogni pixel. In logaritmo: un neo in ombra e uno in luce danno lo stesso salto rispetto alla pelle attorno. */
@@ -67,6 +68,8 @@ export function outline(region, w, h) {
   return { x: X / c, y: Y / c, long: 2 * Math.sqrt(c / Math.PI), loop };
 }
 const inside = (l, x, y) => { let on = false; for (let i = 0, j = l.length - 1; i < l.length; j = i++) { const [a, b] = l[i], [c, d] = l[j]; if ((b > y) !== (d > y) && x < (c - a) * (y - b) / (d - b) + a) on = !on; } return on; };
+/** Raggio minimo dei cerchi, uguale per tutti: di solito 7, piu' stretto se i nei sono fitti, cosi' non coprono la pelle. W, H: misure della foto sullo schermo. */
+export function tight(L, W, H) { const g = L.map(m => { let d = 99; for (const n of L) if (n !== m) d = Math.min(d, Math.hypot((m.x - n.x) * W, (m.y - n.y) * H)); return d; }).sort((a, b) => a - b); return Math.min(7, Math.max(2.5, (g[g.length >> 2] ?? 99) / 2 - .5)); }
 /** Due segni { x, y, long, loop } sono lo stesso neo? Si', se il centro di uno cade dentro l'altro. W, H: misure della foto se le posizioni vanno da 0 a 1. */
 export const same = (m, n, W = 1, H = 1) => Math.hypot((m.x - n.x) * W, (m.y - n.y) * H) < Math.min(m.long, n.long) / 2 || inside(m.loop, n.x, n.y) || inside(n.loop, m.x, m.y);
 /** Il lazo ha fatto un giro, o e' una riga che non racchiude niente? In quel caso la riga vale come una pennellata. */
@@ -91,8 +94,40 @@ export function candidates({ px, w, h, mask, perCm }) {
   }
   return out;
 }
-/** Un candidato e' abbastanza simile a un neo da mostrarlo? Meglio qualcuno in meno che la foto piena di cerchi: gli altri si segnano a mano. */
-export const likely = m => m.mm >= 1.4 && m.mm <= 9 && m.mean > .16 && m.mean > 4.5 * m.noise && m.long < 1.75 * m.thin && m.fill > .85 && m.ring < .33 && m.low > -.5 && m.open < .12 && m.bad < .02 && m.red > .42 && m.red < 1.22;
+/** Potrebbe essere un neo? Filtro largo: poi decide il giudice, guardando la macchia con la pelle attorno. */
+export const maybe = m => m.mm >= 1.2 && m.mm <= 10 && m.mean > .09 && m.mean > 3 * m.noise && m.long < 2.3 * m.thin && m.fill > .75 && m.ring < .55 && m.low > -1.2 && m.open < .3 && m.bad < .05 && m.red > .1 && m.red < 1.6;
+export const SEE = 24;
+/** Il riquadro che guarda il giudice: 24 x 24 punti larghi quattro volte e mezza la macchia. Tre colori in logaritmo rispetto alla pelle attorno, piu' dove si puo' cercare. */
+export function patch(px, mask, w, h, m) {
+  const S = SEE, n = S * S, out = new Float32Array(4 * n), side = Math.max(4.5 * m.long, 14), step = side / S, k = Math.max(1, Math.min(4, Math.ceil(step))), W = new Float32Array(n);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const o = y * S + x; for (let b = 0; b < k; b++) for (let a = 0; a < k; a++) {
+    const X = m.x - side / 2 + (x + (a + .5) / k) * step - .5, Y = m.y - side / 2 + (y + (b + .5) / k) * step - .5, x0 = Math.floor(X), y0 = Math.floor(Y); if (x0 < 0 || y0 < 0 || x0 >= w - 1 || y0 >= h - 1) continue; const u = X - x0, v = Y - y0, i = y0 * w + x0;
+    for (const [j, q] of [[i, (1 - u) * (1 - v)], [i + 1, u * (1 - v)], [i + w, (1 - u) * v], [i + w + 1, u * v]]) { for (let c = 0; c < 3; c++) out[c * n + o] += q * LN[px[j * 4 + c]]; out[3 * n + o] += q * mask[j]; W[o] += q; } } }
+  for (let c = 0; c < 4; c++) for (let o = 0; o < n; o++) if (W[o]) out[c * n + o] /= W[o];
+  for (let c = 0; c < 3; c++) { const L = []; for (let o = 0; o < n; o++) if (W[o] > .5 * k * k) L.push(out[c * n + o]); L.sort((a, b) => a - b); const z = L[L.length >> 1] || 0; for (let o = 0; o < n; o++) out[c * n + o] = W[o] ? Math.max(-1.5, Math.min(1.5, out[c * n + o] - z)) : 0; }
+  return out;
+}
+/** Una rete piccolissima, pesi in moles-net.js: tre passaggi 3 x 3 sul riquadro, poi insieme alle misure della macchia. Ritorna un voto: sopra zero e' piu' neo che altro. */
+let nets = null; const bytes = t => Int8Array.from(atob(t), c => c.charCodeAt(0));
+export function judge(P, m) {
+  nets ||= NETS.map(L => L.map(([k, t]) => { const b = bytes(t); return Float32Array.from(b, v => v * k); })); const M = [Math.log(m.mm / 3), m.mean * 4 - 1, Math.min(m.mean / Math.max(m.noise, .004), 20) / 10 - 1, m.long / m.thin - 1.3, (m.fill - .95) * 8, m.ring * 3, Math.max(-1.5, m.low), m.red - .8, Math.log(m.long / 10)]; let sum = 0;
+  for (const N of nets) {
+    let x = Float32Array.from(P, (v, i) => i < 3 * SEE * SEE ? v * 3 : v), c = 4, s = SEE;
+    for (const [l, d] of [[0, 12], [2, 20], [4, 28]]) {
+      const W = N[l], y = new Float32Array(d * (s >> 1) ** 2), a = new Float32Array(s * s);
+      for (let o = 0; o < d; o++) {
+        a.fill(N[l + 1][o]);
+        for (let i = 0; i < c; i++) for (let k = 0; k < 9; k++) { const g = W[(o * c + i) * 9 + k], u = k % 3 - 1, b = (k / 3 | 0) - 1, x0 = Math.max(0, -u), x1 = Math.min(s, s - u); for (let Y = Math.max(0, -b), e = Math.min(s, s - b); Y < e; Y++) for (let q = Y * s + x0, z = Y * s + x1, f = i * s * s + b * s + u; q < z; q++) a[q] += g * x[f + q]; }
+        for (let Y = 0; Y < s; Y++) for (let X = 0; X < s; X++) { const k = (o * (s >> 1) + (Y >> 1)) * (s >> 1) + (X >> 1), v = a[Y * s + X]; if (v > y[k]) y[k] = v; } // il massimo di ogni quadretto parte da zero: vale anche da soglia
+      }
+      x = y; c = d; s >>= 1;
+    }
+    const all = [...x, ...M], n = all.length; let out = N[9][0]; for (let o = 0; o < 20; o++) { let v = N[7][o]; for (let i = 0; i < n; i++) v += N[6][o * n + i] * all[i]; if (v > 0) out += N[8][o] * v; } sum += out;
+  }
+  return sum / nets.length;
+}
+/** Si mostra? Meglio qualcuno in meno che la foto piena di cerchi, gli altri si segnano a mano: piu' la macchia e' sbiadita, piu' il voto deve essere alto. */
+export const likely = (m, vote) => vote > 1.1 - 3 * Math.min(m.mean, .4);
 /** Dove si cerca: pelle a piu' di 3 mm dal bordo, non sul viso, non sui tatuaggi. Le macchie d'inchiostro piccole restano: di solito sono proprio nei. Tutto in celle della foto. */
 export function where({ gm, kind, ink, gw, gh, perCm, head }) {
   const d = edgeDistance(gm, gw, gh), on = ink ? Uint8Array.from(ink, v => v > .3 ? 1 : 0) : null; if (on) { const { at, list } = zones(new Uint8Array(on.length), on, gw, gh), tiny = new Set(list.filter(z => z.area < .6 * perCm * perCm).map(z => z.id)); for (let i = 0; i < on.length; i++) if (tiny.has(at[i])) on[i] = 0; }
@@ -101,5 +136,5 @@ export function where({ gm, kind, ink, gw, gh, perCm, head }) {
 /** I possibili nei della foto. cells: vedi where; perCm: pixel della foto per centimetro. */
 export function find({ px, w, h, cells, gw, gh, perCm }) {
   const mask = new Uint8Array(w * h); for (let y = 0; y < h; y++) { const Y = Math.min(gh - 1, y * gh / h | 0) * gw; for (let x = 0; x < w; x++) mask[y * w + x] = cells[Y + Math.min(gw - 1, x * gw / w | 0)]; }
-  return candidates({ px, w, h, mask, perCm }).filter(likely).sort((a, b) => b.mean - a.mean).slice(0, 80).map(m => ({ x: m.x, y: m.y, long: m.long, loop: m.loop() })).filter(m => m.loop);
+  return candidates({ px, w, h, mask, perCm }).filter(m => maybe(m) && likely(m, judge(patch(px, mask, w, h, m), m))).sort((a, b) => b.mean - a.mean).slice(0, 80).map(m => ({ x: m.x, y: m.y, long: m.long, loop: m.loop() })).filter(m => m.loop);
 }
