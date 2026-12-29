@@ -65,7 +65,7 @@ async function setPhoto(im, ai, saved) {
 async function rescan(what) {
   const me = ph; if (!me) return hint('Carica prima la foto del cliente.'); if (me.busy) return hint('Sto ancora leggendo la foto.'); if (S.tool) tool('');
   const skin = what !== 'zones', zones = what !== 'skin', lost = [skin && me.hand && 'la pelle', zones && me.fixed && 'le zone'].filter(Boolean); if (lost.length && !await api.ask('Scansiono di nuovo?', `Hai corretto a mano ${lost.join(' e ')}: la nuova scansione riparte dalla foto e toglie quelle correzioni.`, 'Scansiona di nuovo')) return; if (ph !== me) return;
-  const was = { mask: me.mask, kind: me.kind, gm: me.gm, fixed: me.fixed, hand: me.hand, fam: me.fam, face: me.face, sure: me.sure, how: me.how, back: me.back }, at = S.layers.map(l => [l, l.x, l.y]); if (zones) { me.fixed = false; me.fam = me.face = null; } if (skin) me.hand = false; me.back = null; me.keep = true; me.busy = true; me.scan = ''; ui(); sweep(true);
+  const was = { mask: me.mask, kind: me.kind, gm: me.gm, fixed: me.fixed, hand: me.hand, fam: me.fam, face: me.face, sure: me.sure, how: me.how, back: me.back }, at = S.layers.map(l => [l, l.x, l.y]); if (zones) { me.fixed = false; me.fam = me.demo ? 'braccio' : null; me.face = null; } if (skin) me.hand = false; me.back = null; me.keep = true; me.busy = true; me.scan = ''; ui(); sweep(true);
   try { await Promise.all([aiScan(what === 'zones' && me.hand), new Promise(r => setTimeout(r, calm.matches ? 0 : 900))]); } finally { me.busy = false; sweep(false); } if (ph !== me) return; ui(); draw(); closer(me); hint(what === 'skin' ? 'Pelle riletta dalla foto.' : what === 'zones' ? 'Zone rilette dalla foto.' : 'Pelle e zone rilette dalla foto.', false, ['Annulla', () => { if (ph !== me || me.busy) return; Object.assign(me, was); me.known = was.gm; volume(); listZones(); for (const [l, x, y] of at) { l.x = x; l.y = y; l.dirty = true; } ui(); draw(); }]);
 }
 /** Una luce che attraversa la foto mentre la si legge. */
@@ -635,7 +635,7 @@ const api = {
     lib(); ui(); draw(); if (lost) hint('Uno stencil del progetto non si apre più.'); return { done };
   },
   /** Foto di esempio. Se mentre si scarica arriva una foto vera, o si apre un progetto, l'esempio non serve piu'. */
-  async demo() { reset(); S.loading = true; ui(); const t = resets, im = await loadImage('samples/braccio.jpg'); if (ph || t !== resets) return; const r = await setPhoto(im, true); if (r.gone) return; ph.how = ''; ph.demo = ph.keep = true; place(art(demo[0], .08, { sample: 0, name: SAMPLES[0][0] })); const l = sel(); resize(l, 7); l.x -= .02; l.y = .4; delete l.area; l.dirty = true; past.length = 0; lib(); ui(); draw(); },
+  async demo() { reset(); S.loading = true; ui(); const t = resets, im = await loadImage('samples/braccio.jpg'); if (ph || t !== resets) return; const r = await setPhoto(im, true); if (r.gone) return; ph.how = ''; ph.demo = ph.keep = true; ph.fam = 'braccio'; /* la disegna tools/make_sample.py ed e' un avambraccio: senza mano ne' gomito la rete la scambia per un polpaccio */ place(art(demo[0], .08, { sample: 0, name: SAMPLES[0][0] })); const l = sel(); resize(l, 7); l.x -= .02; l.y = .4; delete l.area; l.dirty = true; past.length = 0; lib(); ui(); draw(); },
   reset() { reset(); lib(); ui(); draw(); },
 };
 
