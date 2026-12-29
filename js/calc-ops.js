@@ -3,6 +3,7 @@ import * as G from './geometry.js';
 import * as A from './scan.js';
 import * as B from './body.js';
 import * as I from './ink.js';
+import * as N from './moles.js';
 
 const CELLS = ['gm', 'parts', 'thick', 'r', 'pad', 'base', 'net3d'], copy = d => d.slice();
 const cellsOf = (mask, net, D, w, h, gw, gh) => { const p = A.cells({ mask, net, D, w, h }, gw, gh); return Object.fromEntries(CELLS.map(k => [k, p[k]])); };
@@ -14,6 +15,8 @@ const ops = {
   /** Uscite della rete -> pelle, rilievo e celle. keep: pelle da non cambiare. */
   scan({ lab, even, w, h, gw, gh, o, keep }) { const found = keep || A.skinOf({ lab, even, w, h }, o), net = B.pack(B.solidInk(o, lab, w, h)), D = G.bilinear(o.dep.d, o.dep.w, o.dep.h, gw, gh), mask = found || colorSkin(lab, w, h), cells = cellsOf(mask, net, D, w, h, gw, gh); return { found: !!found, mask, net: { ...net, edge: B.creases(lab, w, h, cells.gm, gw, gh), geo: { ...net.geo, d: copy(net.geo.d) }, tok: { ...net.tok, d: copy(net.tok.d) } }, D, soft: G.blur(mask, w, h, 1, 2), cells }; },
   cells({ mask, net, D, w, h, gw, gh }) { return { soft: G.blur(mask, w, h, 1, 2), cells: cellsOf(mask, net, D, w, h, gw, gh) }; },
+  /** Possibili nei. perCm: celle per centimetro. */
+  moles({ px, w, h, gw, gh, gm, kind, ink, perCm }) { return N.find({ px, w, h, gw, gh, perCm: perCm * w / gw, cells: N.where({ gm, kind, gw, gh, perCm, head: G.KINDS.indexOf('testa'), ink: ink ? G.bilinear(Float32Array.from(ink.d, v => v / 255), ink.w, ink.h, gw, gh) : null }) }); },
   /** Tatuaggi gia' presenti. */
   ink({ px, mask, w, h, gw, gh, net, vol, gm, perCm, kind, paint }) {
     const n = w * h, up = (d, a, b) => G.bilinear(d, a, b, w, h), geo = net && net.geo, prob = net && net.ink ? up(Float32Array.from(net.ink.d, v => v / 255), net.ink.w, net.ink.h) : I.guessInk(px, mask, w, h); let rel = null;
