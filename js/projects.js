@@ -24,6 +24,8 @@ export async function initProjects(app) {
   $('keys-ok').onclick = () => $('keys').close();
 
   /* ---------- salvataggio ---------- */
+  /** La ricerca dei nei parte da sola: aprire un progetto non deve farlo sembrare modificato. Il risultato si salva insieme alla prima modifica vera. */
+  app.kept = () => !!cur && !saving && app.sig() === saved; app.keep = () => { saved = seen = app.sig(); };
   const status = (t, bad) => { $('saved').textContent = t; $('saved').className = bad ? 'bad' : ''; };
   function head() { document.body.classList.toggle('job', !!app.ph); $('proj-t').textContent = cur ? name(cur) : app.ph?.demo ? 'Prova di esempio' : 'Nuova prova'; $('proj-c').textContent = cur && !cur.trial ? title(cur) : 'Senza progetto'; $('save').title = cur && !cur.trial ? 'Salva il progetto' : 'Salva come progetto'; versions(); }
   async function store() {

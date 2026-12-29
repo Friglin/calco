@@ -60,14 +60,17 @@ export function initNei(app) {
 
   /* ---------- ricerca automatica ---------- */
   /** Cerca nella foto intera. Quelli segnati a mano restano. */
+  let auto = null, later = 0; const basis = () => [app.ph.mask, app.ph.kind, app.ph.net?.ink, app.g.perCm];
+  /** Da rifare: l'ultima ricerca automatica non e' stata toccata a mano, ma pelle, zone o misura nel frattempo sono cambiate. */
+  const stale = () => { if (!auto || app.ph.nei !== auto.list) return false; const b = basis(); return b.some((v, i) => i < 3 ? v !== auto.of[i] : Math.abs(v / auto.of[i] - 1) > .1); };
   async function search(ask) {
-    const ph = app.ph; if (!ph || ph.busy || busy === ph) return; busy = ph; app.ui();
+    const ph = app.ph; if (!ph || ph.busy || busy === ph) return; busy = ph; app.ui(); const of = basis();
     try {
       const [gw, gh] = app.g.grid, ink = ph.net?.ink, f = Math.min(1, 45 / (app.g.perCm * ph.W / gw)), t = el('canvas', { width: Math.round(ph.W * f), height: Math.round(ph.H * f) }), x = t.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(ph.work, 0, 0, t.width, t.height); // da vicino bastano 45 pixel per centimetro
       const c = x.getImageData(0, 0, t.width, t.height).data, q = await calc('moles', { px: c, w: t.width, h: t.height, gw, gh, gm: ph.gm, kind: ph.kind, ink: ink ? { d: ink.d, w: ink.w, h: ink.h } : null, perCm: app.g.perCm }, [c.buffer]); if (app.ph !== ph) return; for (const m of q) { m.x /= f; m.y /= f; m.long /= f; m.loop = m.loop.map(p => [p[0] / f, p[1] / f]); }
       const mine = all().filter(m => !m.auto), L = q.map(m => ({ x: r5(m.x / ph.W), y: r5(m.y / ph.H), long: Math.round(m.long * 10) / 10, loop: thin(m.loop).map(p => [r5(p[0] / ph.W), r5(p[1] / ph.H)]), auto: true })).filter(n => !mine.some(m => same(m, n, ph.W, ph.H)));
-      busy = null; put([...mine, ...L]); if (ask) app.hint(L.length ? `${L.length === 1 ? 'Un possibile neo trovato' : `${L.length} possibili nei trovati`}. Controlla che siano giusti.` : 'Non ne vedo altri.');
-    } catch (x) { console.warn('Ricerca dei nei', x); if (app.ph === ph) app.hint('La ricerca non è riuscita: segnali tu.'); } finally { if (busy === ph) busy = null; app.ui(); }
+      busy = null; const kept = !ask && app.kept?.(); put([...mine, ...L]); auto = mine.length ? null : { list: ph.nei, of }; if (kept) app.keep(); if (ask) app.hint(L.length ? `${L.length === 1 ? 'Un possibile neo trovato' : `${L.length} possibili nei trovati`}. Controlla che siano giusti.` : 'Non ne vedo altri.');
+    } catch (x) { console.warn('Ricerca dei nei', x); ph.noNei = true; if (app.ph === ph && (ask || open)) app.hint('La ricerca non è riuscita: segnali tu.'); } finally { if (busy === ph) busy = null; app.ui(); }
   }
 
   /* ---------- pannello ---------- */
@@ -113,7 +116,7 @@ export function initNei(app) {
 
   /* ---------- sulla foto ---------- */
   function tick() {
-    const ph = app.ph, tool = S.tool === 'neo'; if (ph && open && !ph.nei && !ph.busy && busy !== ph && !app.moving()) search(false); if (ph) check(); for (const f of flashes) place(f); const drag = app.dragging(), every = tool || open || !!hot || drag, show = ph && !S.v3 && !S.before && !S.split && (!S.tool || tool) && !S.zones && every; if (cov.hidden === !!show) cov.hidden = !show; if (!show) return;
+    const ph = app.ph, tool = S.tool === 'neo'; if (ph && !ph.busy && busy !== ph && !app.moving() && !S.tool) { if (!ph.nei) { if (!ph.noNei) search(false); } else if (!later && stale()) later = setTimeout(() => { later = 0; if (app.ph && !app.ph.busy && !app.moving() && !S.tool && stale()) search(false); }, 700); } if (ph) check(); for (const f of flashes) place(f); const drag = app.dragging(), every = tool || open || !!hot || drag, show = ph && !S.v3 && !S.before && !S.split && (!S.tool || tool) && !S.zones && every; if (cov.hidden === !!show) cov.hidden = !show; if (!show) return;
     const quiet = drag && !tool && !open, held = new Set([...flashes].filter(f => f.hold).map(f => f.m)), mode = [quiet, hot ? all().indexOf(hot) : '', ...[...held].map(m => all().indexOf(m))].join(); if (cov.mode !== mode || cov.of !== ph.nei) { cov.mode = mode; cov.of = ph.nei; cov.key = ''; }
     app.overPhoto(cov, x => {
       const s = S.view.s; x.globalAlpha = quiet ? .55 : 1; for (const m of all()) { if (held.has(m)) continue; const R = m.long / 2 * s, X = m.x * ph.W, Y = m.y * ph.H, c = new Path2D(); if (R > 12) c.addPath(shape(m)); else c.arc(X, Y, Math.max(R * 1.35, 7) / s, 0, 7); if (m === hot) { x.strokeStyle = 'rgba(255,74,61,.5)'; x.lineWidth = 9 / s; x.stroke(c); } x.strokeStyle = 'rgba(0,0,0,.45)'; x.lineWidth = 3.6 / s; x.stroke(c); x.strokeStyle = m === hot ? '#fff' : RED; x.lineWidth = 1.9 / s; x.stroke(c); } x.globalAlpha = 1;
@@ -127,5 +130,5 @@ export function initNei(app) {
   $('t-neo').onclick = () => app.tool('neo'); $('n-find').onclick = () => search(true); $('n-done').onclick = () => app.tool('neo'); $('n-undo').onclick = undo; $('n-size').oninput = e => { S.bs = +e.target.value; app.editor(); };
   for (const [id, f] of [['nt-brush', () => { S.ntool = 'brush'; }], ['nt-lazo', () => { S.ntool = 'lazo'; }], ['n-add', () => { S.add = true; }], ['n-sub', () => { S.add = false; }]]) $(id).onclick = () => { f(); app.editor(); };
   addEventListener('keydown', e => { if (S.tool !== 'neo' || /text|number/.test(e.target.type) || e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key.toLowerCase(); if (k === 'b') S.ntool = 'brush'; else if (k === 'l') S.ntool = 'lazo'; else if (k === 'x') S.add = !S.add; else if (k === '[' || k === ']') S.bs = Math.min(140, Math.max(4, S.bs * (k === ']' ? 1.2 : 1 / 1.2))); else return; e.preventDefault(); app.editor(); });
-  return { down, move, up, cancel, undo, panel, bar, tick, search, get drawing() { return !!run; }, start() { back = []; bar(); }, reset() { back = []; run = null; waiting.clear(); hot = null; busy = null; shown = ''; near = { k: '' }; for (const f of flashes) f.e.remove(); flashes.clear(); $('nei-over').hidden = true; cov.hidden = true; cov.key = ''; cov.getContext('2d').clearRect(0, 0, cov.width, cov.height); }, get hits() { return near.hits || new Set(); } };
+  return { down, move, up, cancel, undo, panel, bar, tick, search, get drawing() { return !!run; }, start() { back = []; bar(); }, reset() { back = []; auto = null; run = null; waiting.clear(); hot = null; busy = null; shown = ''; near = { k: '' }; for (const f of flashes) f.e.remove(); flashes.clear(); $('nei-over').hidden = true; cov.hidden = true; cov.key = ''; cov.getContext('2d').clearRect(0, 0, cov.width, cov.height); }, get hits() { return near.hits || new Set(); } };
 }
