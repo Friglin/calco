@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { field, dab, pull, paint, moved, copy } from '../js/liquid.js';
+import { field, dab, pull, paint, moved, copy, store, bend, tidyMesh, reload, blank } from '../js/liquid.js';
 const W = 300, H = 200, art = () => { const d = new Uint8ClampedArray(W * H * 4); for (let y = 0; y < H; y++) for (let x = 140; x < 160; x++) d[(y * W + x) * 4 + 3] = 255; return d; }, all = { x0: 0, y0: 0, x1: W, y1: H }, mid = (d, y) => { let s = 0, n = 0; for (let x = 0; x < W; x++) { const a = d[(y * W + x) * 4 + 3]; s += a * x; n += a; } return s / n; }, wide = (d, y) => { let n = 0; for (let x = 0; x < W; x++) n += d[(y * W + x) * 4 + 3]; return n / 255; };
 test('una griglia ferma lascia i pixel identici', () => { const F = field(W, H), d = art(); assert.ok(!moved(F)); assert.deepEqual(paint(F, d, all), d); });
 test('altera spinge la riga sotto il pennello e non quella lontana', () => { const F = field(W, H), d = art(), b = pull(F, [150, 100], [190, 100], 60, 1), o = paint(F, d, all); assert.ok(mid(o, 100) > 172 && mid(o, 100) < 192, String(mid(o, 100))); assert.ok(Math.abs(mid(o, 10) - 149.5) < .01); assert.ok(b.x0 >= 80 && b.x1 <= 260 && b.y0 >= 30 && b.y1 <= 170);
@@ -10,3 +10,10 @@ test('ricostruisci riporta com\'era, blocca protegge', () => { const F = field(W
 test('gonfia allarga, piega stringe, il contrario si annulla quasi', () => { const go = (k, flip) => { const F = field(W, H); for (let i = 0; i < 6; i++) dab(F, k, 150, 100, 70, 1, { flip }); return wide(paint(F, art(), all), 100); }; assert.ok(go('bloat') > 28); assert.ok(go('pucker') < 14); assert.ok(Math.abs(go('bloat', true) - go('pucker')) < .01); });
 test('vortice gira la riga, leviga calma la griglia, la copia e\' a parte', () => { const F = field(W, H); for (let i = 0; i < 6; i++) dab(F, 'twirl', 150, 100, 80, 1); const o = paint(F, art(), all); assert.ok(mid(o, 70) - mid(o, 130) > 15 || mid(o, 130) - mid(o, 70) > 15); const G = copy(F), rough = f => { let s = 0; for (let i = 0; i < f.length - 2; i++) s += Math.abs(f[i + 2] - f[i]); return s; }, a = rough(F.f); for (let i = 0; i < 30; i++) dab(F, 'smooth', 150, 100, 80, 1); assert.ok(rough(F.f) < a); assert.equal(rough(G.f), a); });
 test('un colpo su un foglio grande e\' veloce', () => { const F = field(2000, 2000), d = new Uint8ClampedArray(16e6), t = performance.now(); for (let i = 0; i < 10; i++) { const b = pull(F, [1000 + i * 8, 1000], [1008 + i * 8, 1000], 200, .5); paint(F, d, b); } const ms = (performance.now() - t) / 10; console.log(ms | 0, 'ms'); assert.ok(ms < 60, ms + ' ms'); });
+test('griglia salvata: riapre uguale, regge i dati rovinati, segue spostamento e misura', () => {
+  const F = field(W, H), d = art(); pull(F, [150, 100], [190, 110], 60, 1); const p = store(F), o = paint(F, d, all), b = Uint8ClampedArray.from(d); bend(b, W, H, p, p.m); let far = 0; for (let i = 0; i < b.length; i++) far = Math.max(far, Math.abs(b[i] - o[i])); assert.ok(far <= 2, 'diverso di ' + far);
+  assert.ok(p.W * p.H < F.W * F.H, 'tiene solo la parte mossa'); assert.deepEqual(tidyMesh(JSON.parse(JSON.stringify(p))), p); const G = reload(field(W, H), p, p.m); assert.ok(G.f.every((v, i) => Math.abs(v - F.f[i]) < .01));
+  for (const x of [null, {}, { ...p, W: 1 }, { ...p, d: p.d.slice(4) }, { ...p, d: '!' + p.d.slice(1) }, { ...p, d: p.d.slice(0, -4) + '====' }, { ...p, m: [0, 0, 0, 0, 1, 1] }, { ...p, k: NaN }]) assert.equal(tidyMesh(x), null);
+  const z = tidyMesh(blank()); assert.deepEqual(z, blank()); const c = art(); bend(c, W, H, z, z.m); assert.deepEqual(c, art());
+  const e = art(); bend(e, W, H, p, [p.m[0], 0, 0, p.m[3], p.m[4], p.m[5] - 40]); assert.ok(Math.abs(mid(e, 60) - mid(o, 100)) < 1);
+});
