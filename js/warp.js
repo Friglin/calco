@@ -39,6 +39,17 @@ export function drag(W, i, dx, dy, free) {
 }
 /** Sposta piu' ancoraggi insieme. */
 export const dragAll = (W, L, dx, dy) => L.reduce((n, i) => drag(n, i, dx, dy), W);
+/** Le coppie di maniglie opposte di un ancoraggio: indici [prima, dopo] e quanto la seconda e' lunga rispetto alla prima. */
+const pairs = (W, i) => { const C = cols(W), c = i % C, r = i / C | 0, o = [], a = c / 3, b = r / 3; if (c && c < C - 1) o.push([i - 1, i + 1, (W.u[a + 1] - W.u[a]) / (W.u[a] - W.u[a - 1]), C]); if (r && r < W.p.length / C - 1) o.push([i - C, i + C, (W.v[b + 1] - W.v[b]) / (W.v[b] - W.v[b - 1]), 1]); return o; };
+const bent = (W, i, [a, z]) => { const o = W.p[i], p = W.p[a], q = W.p[z], x = o[0] - p[0], y = o[1] - p[1], X = q[0] - o[0], Y = q[1] - o[1], l = Math.hypot(x, y) * Math.hypot(X, Y); return l > 1e-6 && (x * X + y * Y) / l < .9994; };
+/** Le maniglie di questo ancoraggio non sono piu' in linea: qualcuno le ha staccate. */
+export const split = (W, i) => pairs(W, i).some(k => bent(W, i, k));
+/** L'ancoraggio di una maniglia. */
+export const anchorOf = (W, i) => { const C = cols(W), s = n => Math.round(n / 3) * 3; return s(i / C | 0) * C + s(i % C); };
+/** Rimette in linea le maniglie staccate di un ancoraggio. */
+export function smooth(W, i) { const C = cols(W), n = W.p.length, p = W.p.slice(), o = W.p[i]; for (const k of pairs(W, i)) { if (!bent(W, i, k)) continue; const [a, z, r, side] = k, d = [0, 1].map(e => ((o[e] - W.p[a][e]) + (W.p[z][e] - o[e]) / r) / 2), to = [[a, -1], [z, r]]; for (const [h, s] of to) { const m = [0, 1].map(e => o[e] + d[e] * s - W.p[h][e]); for (const t of [-side, 0, side]) { const j = h + t; if (j < 0 || j >= n || side === 1 && (j / C | 0) !== (h / C | 0)) continue; p[j] = [p[j][0] + m[0], p[j][1] + m[1]]; } } } return { u: W.u, v: W.v, p }; }
+/** Una trasformazione f(x, y) solo su questi ancoraggi, con le loro maniglie. */
+export function bendSome(W, L, f) { const C = cols(W), R = W.p.length / C, p = W.p.slice(); for (const i of L) { const c = i % C, r = i / C | 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) if (c + a >= 0 && r + b >= 0 && c + a < C && r + b < R) { const k = (r + b) * C + c + a; p[k] = f(...W.p[k]); } } return { u: W.u, v: W.v, p }; }
 /** Toglie le linee interne che passano da un ancoraggio, o null se sta solo sul bordo. */
 export function without(W, i) { const C = cols(W), c = i % C / 3, r = (i / C | 0) / 3, U = W.u.filter((_, k) => k !== c || !k || k === W.u.length - 1), V = W.v.filter((_, k) => k !== r || !k || k === W.v.length - 1); return U.length === W.u.length && V.length === W.v.length ? null : regrid(W, U, V); }
 /** Trascina la superficie: il punto u, v finisce esattamente a dx, dy da dov'era. */
