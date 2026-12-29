@@ -52,7 +52,10 @@ export function initInfo() {
   for (const e of document.querySelectorAll('i[data-i]')) {
     const [t, ...text] = INFO[e.dataset.i], b = document.createElement('button'); b.type = 'button'; b.className = 'info'; b.textContent = 'i'; b.setAttribute('aria-label', 'Spiegazione: ' + t); b.setAttribute('aria-expanded', 'false'); e.replaceWith(b);
     b.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); if (by === b) return close(); close(); by = b; b.setAttribute('aria-expanded', 'true'); const h = document.createElement('strong'); h.textContent = t; tip.replaceChildren(h, ...text.map(s => { const p = document.createElement('p'); p.textContent = s; return p; }));
-      (b.closest('dialog') || document.body).append(tip); tip.hidden = false; const r = b.getBoundingClientRect(), W = tip.offsetWidth, H = tip.offsetHeight; tip.style.left = Math.max(8, Math.min(innerWidth - W - 8, r.left + r.width / 2 - W / 2)) + 'px'; tip.style.top = (r.bottom + H + 10 < innerHeight ? r.bottom + 6 : Math.max(8, r.top - H - 6)) + 'px'; };
+      const host = b.closest('dialog'), zero = document.createElement('i'); zero.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0'; (host || document.body).append(tip, zero); tip.hidden = false;
+      // dentro una finestra di vetro "fixed" si conta dalla finestra, non dallo schermo, e quello che esce dal suo bordo non si vede: si misura da dove parte e si resta dentro
+      const o = zero.getBoundingClientRect(), q = host ? host.getBoundingClientRect() : { left: 0, top: 0, right: innerWidth, bottom: innerHeight }, r = b.getBoundingClientRect(), W = tip.offsetWidth, H = tip.offsetHeight, L = Math.max(0, q.left) + 8, T = Math.max(0, q.top) + 8, E = Math.min(innerWidth, q.right) - 8, B = Math.min(innerHeight, q.bottom) - 8; zero.remove();
+      tip.style.left = Math.max(L, Math.min(E - W, r.left + r.width / 2 - W / 2)) - o.left + 'px'; tip.style.top = (r.bottom + 6 + H < B ? r.bottom + 6 : Math.max(T, r.top - H - 6)) - o.top + 'px'; };
   }
   addEventListener('pointerdown', e => { if (by && !tip.contains(e.target) && !by.contains(e.target)) close(); }, true); addEventListener('scroll', () => close(), true); addEventListener('resize', () => close());
   addEventListener('keydown', e => { if (e.key === 'Escape' && by) { e.preventDefault(); e.stopPropagation(); close(true); } }, true);
