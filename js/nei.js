@@ -99,14 +99,14 @@ export function initNei(app) {
   /** Un cerchio che si accende sul neo. hold: resta acceso finche' si tiene in mano il disegno; poi si dissolve. Con il movimento ridotto non si muove, si accende e basta. */
   function flash(m, hold) {
     let f = [...flashes].find(f => f.m === m); if (!f) { const e = el('i'); $('neiflash').append(e); f = { m, e }; flashes.add(f); place(f); e.style.opacity = 1; e.animate([{ opacity: 0, scale: calm.matches ? 1 : 1.9 }, { opacity: 1, scale: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' }); } else if (f.out && hold) { f.out.onfinish = null; f.out.cancel(); f.out = null; }
-    f.hold = hold; if (!hold) fade(f, 850);
+    f.hold = hold; if (!hold) fade(f, 550);
   }
   function fade(f, wait) { if (f.out) return; f.hold = false; f.out = f.e.animate([{ opacity: 1, scale: 1 }, { opacity: 0, scale: calm.matches ? 1 : 1.25 }], { delay: wait, duration: 900, easing: 'ease-in-out', fill: 'forwards' }); f.out.onfinish = () => { f.e.remove(); flashes.delete(f); }; }
   function place(f) { const ph = app.ph, V = S.view; if (!ph) return; const r = Math.max(f.m.long / 2 * V.s * 1.35, 9), t = f.e.style; t.width = t.height = 2 * r + 'px'; t.translate = `${f.m.x * ph.W * V.s + V.x - r}px ${f.m.y * ph.H * V.s + V.y - r}px`; }
   /** Accende i nei su cui il disegno e' appena arrivato; mentre lo si trascina, tutti quelli che ha sotto. */
   function touch(l, quiet, hold) { const now = under(l), was = lit.get(l); lit.set(l, new Set(now)); if (!quiet && !S.tool && !S.v3 && !S.before) for (const m of now) if (hold || !was?.has(m)) flash(m, hold); if (hold) for (const f of flashes) if (f.hold && !now.includes(f.m)) fade(f, 0); return now; }
   function check() {
-    const l = S.layers[S.sel]; if (app.moving() || S.layers.some(l => l.dirty)) { if (l && !l.dirty && app.moving() && all().length && near.of === app.ph.nei) touch(l, false, app.dragging()); return; } for (const f of flashes) if (f.hold) fade(f, 600); const k = JSON.stringify(S.layers.map(l => [l.art, l.x, l.y, l.w, l.h, l.rot, l.flip, l.area])) + S.sel + app.g.perCm + all().length; if (k === near.k && near.of === app.ph?.nei) return;
+    const l = S.layers[S.sel]; if (app.moving() || S.layers.some(l => l.dirty)) { if (l && !l.dirty && app.moving() && all().length && near.of === app.ph.nei) touch(l, false, app.dragging()); return; } for (const f of flashes) if (f.hold) fade(f, 300); const k = JSON.stringify(S.layers.map(l => [l.art, l.x, l.y, l.w, l.h, l.rot, l.flip, l.area])) + S.sel + app.g.perCm + all().length; if (k === near.k && near.of === app.ph?.nei) return;
     const was = near.mine || 0, first = near.of !== app.ph?.nei, hits = new Set(); let mine = 0; for (const q of S.layers) { const n = touch(q, first); if (q === l) mine = n.length; n.forEach(m => hits.add(m)); } near = { k, of: app.ph?.nei, mine, hits };
     $('nei-over').hidden = !mine; $('nei-over-t').textContent = mine === 1 ? 'Passa sopra a un possibile neo, o a meno di 2 mm.' : `Passa sopra a ${mine} possibili nei, o a meno di 2 mm.`; if (mine > was && !first && !S.tool) app.hint(mine === 1 ? 'Il disegno passa sopra a un possibile neo.' : `Il disegno passa sopra a ${mine} possibili nei.`);
   }
