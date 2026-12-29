@@ -38,6 +38,7 @@ Ogni progetto ha cliente, note, stato, appuntamento, zone (automatiche o scelte)
 - Archivio: IndexedDB nel browser. `projects` contiene le schede leggere, `blobs` foto, stencil, chat e risultato della scansione, così riaprire non rifà il riconoscimento.
 - File di progetto e backup sono JSON. L'importazione controlla i campi e non sovrascrive mai: se il progetto esiste ed è diverso crea una copia.
 - `js/menu.js` è il menu "···" con tutti i comandi, `js/info.js` contiene i testi dei pulsanti "i".
+- `js/select.js` disegna la lista dei menu a tendina di tutta l'app: il `<select>` vero resta sotto e tiene il valore.
 
 ## Limiti
 - L'archivio sta in un solo browser, senza password né sincronizzazione: cancellare i dati del sito cancella i progetti. Serve il backup.
