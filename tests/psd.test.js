@@ -1,0 +1,14 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { isPsd, readPsd, writePsd } from '../js/psd.js';
+const px = (w, h, s) => { const d = new Uint8ClampedArray(w * h * 4); for (let i = 0; i < w * h; i++) { const x = i % w, y = i / w | 0; d.set(x < w / 2 ? [200, 30, s, 255] : [x * s & 255, y * 7 & 255, (x ^ y) & 255, x * y & 255], i * 4); } return d; }, grey = (w, h) => Uint8Array.from({ length: w * h }, (_, i) => i % w < 9 ? 255 : i * 3 & 255);
+const lev = { b: 5, w: 240, g: 1.25, ob: 3, ow: 250 }, L = [{ kind: 'layer', name: 'Fondo però «ò»', x: 0, y: 0, w: 90, h: 60, rgba: px(90, 60, 7), op: 1 }, { kind: 'close', name: '</Layer group>' }, { kind: 'layer', name: 'Dentro', x: -20, y: 30, w: 131, h: 20, rgba: px(131, 20, 3), op: .5, mode: 'multiply', bif: { a: [0, 40, 255, 255], b: [0, 0, 200, 255] }, mask: { x: 10, y: 4, w: 30, h: 13, def: 0, data: grey(30, 13) } }, { kind: 'layer', name: 'Ritaglio', clip: true, on: false, lock: 'pos', x: 2, y: 2, w: 1, h: 1, rgba: px(1, 1, 5), op: 1 }, { kind: 'open', name: 'Gruppo', mode: 'pass', op: .8, open: false }, { kind: 'layer', name: 'Vuoto' }, { kind: 'layer', name: 'Liv', op: 1, adj: { k: 'lev', p: { ch: { rgb: lev, r: lev, g: lev, b: lev } } } }, { kind: 'layer', name: 'Inv', op: 1, adj: { k: 'inv', p: {} } }];
+const file = clear => writePsd({ w: 90, h: 60, ppi: 254, guides: { x: [50], y: [20.5, 7] }, clear, merged: px(90, 60, 4), layers: L });
+test('PSD: andata e ritorno uguale', async () => {
+  for (const clear of [true, false]) {
+    const u = file(clear), r = await readPsd(u); assert.ok(isPsd(u)); assert.deepEqual([r.w, r.h, r.layers.length, r.guides], [90, 60, L.length, { x: [50], y: [20.5, 7] }]); assert.ok(Math.abs(r.ppi - 254) < .01);
+    for (const [i, a] of L.entries()) { const b = r.layers[i]; assert.deepEqual([b.kind, b.name, b.mode, b.lock, b.on, b.clip], [a.kind, a.name, a.mode || 'source-over', a.lock || '', a.on !== false, !!a.clip]); assert.ok(Math.abs(b.op - (a.op ?? 1)) < .003); if (a.rgba) assert.deepEqual(await b.pixels(), a.rgba); if (a.mask) { assert.deepEqual(await b.mask.data(), a.mask.data); assert.equal(b.mask.def, 0); } if (a.adj) assert.deepEqual(b.adj, a.adj); if (a.bif) assert.deepEqual(b.bif, a.bif); }
+    const m = await r.merged(); assert.equal(m.length, 90 * 60 * 4); if (!clear) assert.deepEqual([...m.slice(0, 3)], [200, 30, 4]);
+  }
+});
+test('PSD rovinati: errore chiaro, mai un blocco', async () => {
+  const base = file(true); await assert.rejects(readPsd(new Uint8Array(50)), e => e.psd); for (let k = 0; k < 200; k++) { const c = base.slice(0, k % 3 ? base.length : base.length * k / 200 | 0); for (let j = 0; j < 3; j++) if (c.length) c[(Math.imul(k * 7 + j, 2654435761) >>> 0) % Math.min(c.length, k % 2 ? 1500 : 1e9)] = k * 31 + j * 77; try { const r = await readPsd(c); for (const l of r.layers) await l.pixels(); } catch (e) { assert.ok(e.psd, e.stack); } }
+});
