@@ -111,5 +111,5 @@ export function writePsd({ w, h, ppi = 72, guides, clear, merged, layers }) {
     });
     for (const { L, W, H, C, S } of slots) C.forEach((c, i) => { const s = o.n; if (c === -2) { const m = L.mask; o.u16(m.w && m.h ? 1 : 0); if (m.w && m.h) rows(o, m.data, m.w, m.h, 0, 1); } else if (!W || !H) o.u16(0); else { o.u16(1); rows(o, L.rgba, W, H, c < 0 ? 3 : c, 4); } o.v.setUint32(S[i], o.n - s); });
   }, 4); o.u32(0); });
-  o.u16(1); const n = clear ? 4 : 3, c = o.room(n * h * 2); for (let k = 0; k < n; k++) for (let y = 0; y < h; y++) o.v.setUint16(c + (k * h + y) * 2, pack(o, merged, y * w * 4 + k, w, 4)); return o.done();
+  o.u16(1); const n = clear ? 4 : 3, c = o.room(n * h * 2); for (let k = 0; k < n; k++) for (let y = 0; y < h; y++) { const m = pack(o, merged, y * w * 4 + k, w, 4); /* prima si scrive la riga: la memoria puo' cambiare posto */ o.v.setUint16(c + (k * h + y) * 2, m); } return o.done();
 }
