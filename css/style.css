@@ -218,7 +218,10 @@ dialog::backdrop{opacity:0;transition:opacity .2s,display .2s allow-discrete,ove
 details::details-content{height:0;overflow:clip;transition:height .28s var(--out),content-visibility .28s allow-discrete}details[open]::details-content{height:auto}
 aside{transform-origin:0 50%}#p-cover{transform-origin:100% 0}#add-m,#lib-m{transform-origin:100% 0}.pop{transform-origin:0 100%}.fold::after{transition:transform .22s var(--out)}
 #hint span{animation:sale .26s var(--out)}#go-in>*{animation:sale .42s var(--out)}#ch-in article{animation:sale .34s var(--out)}#ch-in .ghost:not(.seen){animation:glow 1.8s linear infinite}
-[data-motion=less] *,[data-motion=less] *::before,[data-motion=less] *::after,[data-motion=less] ::backdrop{animation-name:none!important;transition-property:opacity,background-color,display,overlay!important;transition-behavior:allow-discrete!important;transition-duration:.15s!important}[data-motion=less] #hint span{animation:in .15s!important}
+[data-motion=less] *,[data-motion=less] *::before,[data-motion=less] *::after,[data-motion=less] ::backdrop{animation-name:none!important;transition-property:opacity,background-color!important;transition-duration:.15s!important}
+/* solo cio' che sfuma resta un attimo prima di sparire: per tutto il resto (sezioni di un pannello) il contenuto vecchio restava sopra al nuovo */
+[data-motion=less] :is(aside,#old-card,#p-cover,#left .ask,.menu,.pop,#tip,#st-ed,#lib-m,#area-box,#toast,#tray,#ch-tray,#zoom,#editor,#zbar,#nbar,#cal,#v3-bar,#cv-modes,#dock,#zones,#inkmap,#neimap,#tags,#inktags,#cv-key,#cmp,#start,#home,#studio,#work,#chat,#ch-down,#still,#cursor,#z-box,#o-box,#more-box,#over,#ch-att,#sweep,.drop,dialog),[data-motion=less] dialog::backdrop{transition-property:opacity,background-color,display,overlay!important;transition-behavior:allow-discrete!important}
+[data-motion=less] #hint span{animation:in .15s!important}
 [data-motion=less] :is([hidden],dialog:not([open])){transform:none!important}[data-motion=less] #edit.off{scale:1}
 [data-motion=off] *,[data-motion=off] *::before,[data-motion=off] *::after,[data-motion=off] ::backdrop{animation:none!important;transition:none!important}
 button,.file,summary,label{touch-action:manipulation}

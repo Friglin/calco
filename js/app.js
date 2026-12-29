@@ -20,6 +20,7 @@ import { initStudio } from './studio.js';
 import { initChat } from './chat.js';
 import { initLibrary } from './library.js';
 import { areaEdge, labelEdges, toPath } from './edges.js';
+import { placeTags } from './tags.js';
 import { ring, paths } from './frame.js';
 import { initSky, tilt } from './sky.js';
 import { SPRING, toast, calm, moto, leave, fly, sheet as paperFx, thumbs, fill, logo } from './motion.js';
@@ -107,7 +108,7 @@ function listZones() { // elenco per il pannello: zone in ordine di grandezza, c
   const [w, h] = g.grid; ph.kind = G.sweep(ph.kind, ph.gm, w, h); const { at, list } = G.zones(ph.kind, ph.gm, w, h), tot = list.reduce((a, z) => a + z.area, 0), lato = new Float64Array(list.length + 1); ph.at = at; if (ph.left) for (let i = 0; i < at.length; i++) lato[at[i]] += ph.left[i];
   ph.zones = list.filter(z => z.area > tot * .004).map(z => { const part = G.KINDS[z.k]; let side = ''; if (ph.left && /spalla|braccio|mano|coscia|polpaccio|piede/.test(part)) { const v = lato[z.id] / z.area; side = v > .7 ? 's' : v < .3 ? 'd' : ''; } return { ...z, part, side, share: z.area / tot }; }).sort((a, b) => b.area - a.area);
 }
-const zoneName = z => PARTS[z.part][0] + (z.side ? (/o$/.test(PARTS[z.part][0]) && z.part !== 'mano' ? { s: ' sinistro', d: ' destro' } : { s: ' sinistra', d: ' destra' })[z.side] : '');
+const zoneName = z => PARTS[z.part][0] + (z.side ? (/(o|piede)$/i.test(PARTS[z.part][0]) && z.part !== 'mano' ? { s: ' sinistro', d: ' destro' } : { s: ' sinistra', d: ' destra' })[z.side] : '');
 /** La zona piu' grande da' la scala e i valori di partenza dei cursori. */
 function mainPart() { const by = {}; for (const z of ph.zones) by[z.part] = (by[z.part] || 0) + z.area; const k = Object.entries(by).sort((a, b) => b[1] - a[1])[0]?.[0]; if (k) S.part = k; }
 /** Toglie dalla pelle una zona intera dell'elenco. */
@@ -206,13 +207,15 @@ function paint() {
 }
 /** Porta l'inquadratura a v con un movimento breve; ogni altro gesto lo interrompe. */
 let glide = 0; function moveView(v, ms = 200) { const a = { ...S.view }, t0 = performance.now(), me = ++glide; if (calm.matches || !a.s) { S.view = v; return draw(); } let last = null; const f = () => { if (me !== glide || (last && S.view !== last)) return; const t = Math.min(1, (performance.now() - t0) / ms), k = 1 - (1 - t) ** 3, s = a.s * (v.s / a.s) ** k, q = Math.abs(v.s - a.s) < 1e-6 ? k : (s - a.s) / (v.s - a.s); S.view = last = { s, x: a.x + (v.x - a.x) * q, y: a.y + (v.y - a.y) * q }; paint(); if (t < 1) requestAnimationFrame(f); }; f(); }
+/** Telefono: quanto copre dal basso il pannello aperto. Alla foto resta comunque un terzo della finestra. */
+const sheet = () => $('side').hidden ? 0 : Math.min(stage.clientHeight * .6, stage.clientHeight - $('left').offsetTop - $('side').offsetTop + 10);
 /** Foto intera e piu' grande possibile: di solito viene da un telefono, quindi verticale, e occupa tutta l'altezza fra le due colonne di comandi. */
-function fitBox(W, H) { const w = stage.clientWidth || innerWidth, q = stage.clientHeight || innerHeight, m = w < 760, t = m ? 64 : 0, h = q - t - (m ? 148 : 0), s = Math.min((m ? w : Math.max(w - 272, w * .7)) / W, h / H); return { s, x: m ? (w - W * s) / 2 : shiftX(w, W * s), y: t + (h - H * s) / 2 }; }
+function fitBox(W, H) { const w = stage.clientWidth || innerWidth, q = stage.clientHeight || innerHeight, m = w < 760, t = m ? 64 : 0, h = q - t - (m ? Math.max(148, sheet()) : 0), s = Math.min((m ? w : Math.max(w - 272, w * .7)) / W, h / H); return { s, x: m ? (w - W * s) / 2 : shiftX(w, W * s), y: t + (h - H * s) / 2 }; }
 /** Foto al centro, scostata quanto basta per lasciare posto al pannello aperto e alla scheda del tatuaggio. */
 function shiftX(w, W) { const L = now === 'cover' ? 24 : S.side ? 468 : 128, E = w - (now === 'cover' ? 384 : 172), mid = (w - W) / 2; if (now === 'cover') return Math.max(Math.min(L, E - W), Math.min((L + E - W) / 2, Math.max(L, E - 316 - W))); const x = Math.min(mid, Math.max(L, E - 316 - W)); return S.side ? Math.max(x, Math.min(L, E - W)) : x; }
 let fitted = null; function fitView() { if (!ph) return; glide++; S.view = fitBox(ph.W, ph.H); fitted = { ...S.view }; draw(); }
 /** Si apre o si chiude un pannello: la foto fa posto, ma solo se non e' stata spostata a mano. */
-function refit() { const f = fitted, v = S.view; if (ph && !S.v3 && !S.tool && f && Math.abs(v.s / f.s - 1) < 1e-3 && Math.abs(v.y - f.y) < 1 && Math.abs(v.x - f.x) < 1) fitAll(); }
+function refit(any) { const f = fitted, v = S.view; if (ph && !S.v3 && (any || !S.tool) && f && Math.abs(v.s / f.s - 1) < 1e-3 && Math.abs(v.y - f.y) < 1 && Math.abs(v.x - f.x) < 1) fitAll(); }
 const small = () => stage.clientWidth < 760;
 const fitAll = () => { if (S.v3) return cam.view(); if (!ph) return; const a = { ...S.view }; fitView(); const v = S.view; S.view = a; moveView(v); };
 const zoomBtn = k => { if (S.v3 || !ph) return ph && zoom(k); const a = { ...S.view }; zoom(k); const v = S.view; S.view = a; moveView(v, 160); };
@@ -298,7 +301,9 @@ function placeZones() {
   const c = $('zones'), on = (S.zones || S.tool === 'zone') && !S.v3 && !S.before && S.tool !== 'mask' && ph.zones; c.hidden = $('tags').hidden = !on; if (!on || (act && act.t === 'zone' && c.for === ph)) return; const [w, h] = g.grid;
   if (ph.drawn !== ph.kind || c.for !== ph) { ph.drawn = ph.kind; c.key = ''; c.paths = [...labelEdges(ph.kind, ph.gm, w, h)].map(([k, l]) => [HUE[G.KINDS[k]], toPath(l, w, h, ph.W, ph.H)]); }
   onPhoto(c, x => { x.save(); x.clip(skinPath()); x.globalAlpha = .46; for (const [hue, p] of c.paths) { x.fillStyle = hue; x.fill(p); } x.globalAlpha = 1; x.strokeStyle = 'rgba(255,255,255,.92)'; x.lineWidth = 2 / S.view.s; for (const [, p] of c.paths) x.stroke(p); x.restore(); x.strokeStyle = 'rgba(255,255,255,.4)'; x.lineWidth = 1.25 / S.view.s; x.stroke(skinPath()); });
-  const T = $('tags'); while (T.children.length < ph.zones.length) T.append(document.createElement('span')); const put = []; [...T.children].forEach((e, i) => { const z = ph.zones[i]; e.hidden = !z; if (!z) return; e.textContent = stage.clientWidth < 520 ? PARTS[z.part][0] : zoneName(z); let [x, y] = toScreen((z.x + .5) / w, (z.y + .5) / h); const W = e.textContent.length * 7.5 + 16; if (x > 0 && x < stage.clientWidth) x = Math.max(W / 2 + 4, Math.min(stage.clientWidth - W / 2 - 4, x)); for (let t = 0; t < 6 && put.some(q => Math.abs(q[0] - x) < (q[2] + W) / 2 && Math.abs(q[1] - y) < 26); t++) y += 27; put.push([x, y, W]); e.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`; });
+  const T = $('tags'); while (T.children.length < ph.zones.length) T.append(document.createElement('span')); const E = [...T.children], brief = stage.clientWidth < 520, big = !!T.closest('.big'), m = small(); E.forEach((e, i) => { const z = ph.zones[i]; if (z) { const n = brief ? PARTS[z.part][0] : zoneName(z); if (e.textContent !== n || e.big !== big) { e.textContent = n; e.big = big; e.w = 0; } } else e.hidden = true; });
+  const P = placeTags(ph.zones.map((z, i) => { const e = E[i], [x, y] = toScreen((z.x + .5) / w, (z.y + .5) / h); if (!e.w) { e.hidden = false; e.w = e.offsetWidth; e.h = e.offsetHeight; } return { x, y, w: e.w || 90, h: e.h || 26, share: z.share }; }), { l: !m && !$('side').hidden ? $('left').offsetLeft + $('side').offsetLeft + $('side').offsetWidth + 4 : 4, t: m ? 64 : 4, r: stage.clientWidth - 4, b: stage.clientHeight - (m ? Math.max(62, sheet()) : 4) });
+  P.forEach((p, i) => { E[i].hidden = !p; if (p) E[i].style.transform = `translate(${p[0]}px,${p[1]}px) translate(-50%,-50%)`; });
 }
 /** Coordinate sul disegno (cm) del punto sotto il cursore; oltre il bordo della pelle prosegue in piano. */
 function under(l, p) {
@@ -454,7 +459,7 @@ function panelArea() {
 }
 const TABS = { pelle: 'Pelle', zone: 'Zone del corpo', tat: 'Tatuaggi presenti', nei: 'Nei', misure: 'Misure', vers: 'Versioni' };
 /** Pannello accanto ai comandi di sinistra. Aprendolo la foto mostra subito quello di cui parla. */
-function panelOpen(t) { const on = !!t && !(S.side && S.tab === t); if (S.tool) tool(S.tool); S.side = on; if (on) S.tab = t; S.zones = on && t === 'zone'; cover.marks(on && t === 'tat'); if (on && t !== 'vers' && t !== 'misure') { S.v3 = false; S.split = 0; } cardKey = ''; ui(); draw(); if (!small()) refit(); }
+function panelOpen(t) { const on = !!t && !(S.side && S.tab === t); if (S.tool) tool(S.tool); S.side = on; if (on) S.tab = t; S.zones = on && t === 'zone'; cover.marks(on && t === 'tat'); if (on && t !== 'vers' && t !== 'misure') { S.v3 = false; S.split = 0; } cardKey = ''; ui(); draw(); refit(); }
 const tabs = $('dock').querySelectorAll('[data-t]'); for (const b of tabs) b.onclick = () => panelOpen(b.dataset.t); $('side-x').onclick = () => panelOpen(''); $('dock-fig').innerHTML = figure('');
 $('more-b').onclick = () => { S.more = !S.more; ui(); draw(); };
 let shown = ''; function ui() {
@@ -469,7 +474,7 @@ let shown = ''; function ui() {
   const key = S.layers.map(l => l.art + ':' + arts.get(l.art).cut).join() + '|' + S.sel; if (key !== shown) { shown = key; $('placed').replaceChildren(...S.layers.map((l, i) => { const b = document.createElement('button'); b.append(thumb(arts.get(l.art).canvas)); b.setAttribute('aria-label', 'Seleziona tatuaggio ' + (i + 1)); b.setAttribute('aria-pressed', i === S.sel); b.onclick = () => { S.sel = i; S.rest = false; ui(); draw(); }; const d = document.createElement('div'), x = document.createElement('button'); x.className = 'x'; x.textContent = '×'; x.title = 'Rimuovi dalla pelle'; x.setAttribute('aria-label', 'Rimuovi tatuaggio ' + (i + 1)); x.onclick = () => drop(i); d.append(b, x); return d; })); }
 }
 let calThen = null; const HINTS = { ruler: 'Misura col metro un tratto di pelle vicino al tatuaggio, poi trascina la stessa linea sulla foto.', mask: '', zone: 'Colora la pelle con la zona scelta, o passa a Togli per escluderla.', ink: 'Passa sulle parti di tatuaggio che mancano, anche se sono nere piene. Poi premi Fatto.', neo: 'Passa sopra al neo, o cerchialo: il bordo preciso lo trovo io.' };
-function tool(t) { if (!ph) return hint('Carica prima la foto del cliente.'); const was = S.tool; calThen = null; S.tool = S.tool === t ? '' : t; if (small()) S.side = false; if (S.v3 && S.tool) S.v3 = false; hint(S.tool ? HINTS[S.tool] : '', S.tool !== 'zone'); if (S.tool !== 'ruler') { $('ruler').setAttribute('hidden', ''); $('cal').hidden = true; S.line = null; } if (was === 'mask' && S.tool !== 'mask') { if (mh.length) { ph.back = null; ph.mask = G.tidyMask(ph.mask, ph.w, ph.h); ph.hand = !reread; volume(); S.layers.forEach(keepOnSkin); } else R.setMask(ph.soft, ph.w, ph.h); } if (S.tool === 'mask') { mh.length = 0; lastWand = null; seen = null; } if (S.tool === 'neo') { S.add = true; nei.start(); } if (S.tool === 'zone' || S.tool === 'ink') { zh.length = 0; S.zk = S.part; S.add = true; whole = { mask: ph.mask, gm: ph.gm, path: ph.skinOf === ph.mask ? ph.skinP : null }; } if (was === 'zone' && S.tool !== 'zone' && zh.length) fixParts(); if (was === 'ink' && S.tool !== 'ink' && zh.length) { const me = ph; zh.length = 0; setTimeout(() => { hint('Aggiorno il tatuaggio…', true); requestAnimationFrame(() => setTimeout(inkDone, 20, me)); }); } editor(); ui(); draw(); }
+function tool(t) { if (!ph) return hint('Carica prima la foto del cliente.'); const was = S.tool; calThen = null; S.tool = S.tool === t ? '' : t; if (small() && S.side) { S.side = false; queueMicrotask(() => refit(true)); } if (S.v3 && S.tool) S.v3 = false; hint(S.tool ? HINTS[S.tool] : '', S.tool !== 'zone'); if (S.tool !== 'ruler') { $('ruler').setAttribute('hidden', ''); $('cal').hidden = true; S.line = null; } if (was === 'mask' && S.tool !== 'mask') { if (mh.length) { ph.back = null; ph.mask = G.tidyMask(ph.mask, ph.w, ph.h); ph.hand = !reread; volume(); S.layers.forEach(keepOnSkin); } else R.setMask(ph.soft, ph.w, ph.h); } if (S.tool === 'mask') { mh.length = 0; lastWand = null; seen = null; } if (S.tool === 'neo') { S.add = true; nei.start(); } if (S.tool === 'zone' || S.tool === 'ink') { zh.length = 0; S.zk = S.part; S.add = true; whole = { mask: ph.mask, gm: ph.gm, path: ph.skinOf === ph.mask ? ph.skinP : null }; } if (was === 'zone' && S.tool !== 'zone' && zh.length) fixParts(); if (was === 'ink' && S.tool !== 'ink' && zh.length) { const me = ph; zh.length = 0; setTimeout(() => { hint('Aggiorno il tatuaggio…', true); requestAnimationFrame(() => setTimeout(inkDone, 20, me)); }); } editor(); ui(); draw(); }
 for (const t of ['ruler', 'mask']) $('t-' + t).onclick = () => tool(t);
 /** Lunghezza in celle fra due punti della foto: camminando sulla pelle, come un metro da sarta, o dritta come un righello. */
 function between(a, b, flat) {
