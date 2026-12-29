@@ -18,3 +18,13 @@ test('più punti insieme, e una linea tolta', () => { const g = W.regrid(flat(),
 test('il pezzo di una griglia coincide con la griglia intera', () => {
   const N = W.styled('arc', .5, [[0, 0], [400, 0], [400, 300], [0, 300]]), P = W.piece(N, .1, .3, .62, .9); let m = 0; for (let i = 0; i <= 20; i++) for (let j = 0; j <= 20; j++) { const u = i / 20, v = j / 20, a = W.at(P, u, v), b = W.at(N, .1 + u * .52, .3 + v * .6); m = Math.max(m, Math.hypot(a[0] - b[0], a[1] - b[1])); } assert.ok(m < 1e-6, String(m)); assert.equal(P.u[0], 0); assert.equal(P.u.at(-1), 1);
 });
+test('bendSome: i punti scelti si allargano e girano con le maniglie, gli altri restano', () => {
+  const W0 = W; { const W = W0.fromFn((u, v) => [u * 300, v * 300], [0, 1 / 3, 2 / 3, 1], [0, 1 / 3, 2 / 3, 1]), C = 10, L = [33, 36], n = W0.bendSome(W, L, (x, y) => [150 + (x - 150) * 2, y]); for (const i of L) { assert.ok(Math.abs(n.p[i][0] - (150 + (W.p[i][0] - 150) * 2)) < 1e-9); assert.ok(Math.abs((n.p[i + 1][0] - n.p[i][0]) - 2 * (W.p[i + 1][0] - W.p[i][0])) < 1e-9); }
+  const near = new Set(L.flatMap(i => [-1, 0, 1].flatMap(a => [-1, 0, 1].map(b => i + a + b * C)))); W.p.forEach((p, i) => { if (!near.has(i)) assert.deepEqual(n.p[i], p); }); }
+});
+test('maniglie staccate: split se ne accorge, smooth le rimette in linea', () => {
+  const N = W.fromFn((u, v) => [u * 300, v * 300], [0, 1 / 3, 2 / 3, 1], [0, 1 / 3, 2 / 3, 1]), i = 33; assert.equal(W.split(N, i), false); assert.equal(W.anchorOf(N, i + 1), i); assert.equal(W.anchorOf(N, i - 10), i);
+  const L = W.drag(N, i + 1, 0, 30); assert.equal(W.split(L, i), false); const S = W.drag(N, i + 1, 0, 30, true); assert.equal(W.split(S, i), true); assert.deepEqual(S.p[i - 1], N.p[i - 1]);
+  const T = W.smooth(S, i); assert.equal(W.split(T, i), false); assert.deepEqual(T.p[i], N.p[i]); assert.ok(Math.abs(T.p[i + 1][1] - N.p[i][1] - 15) < 1e-9); T.p.forEach((q, k) => { if (![i - 1, i + 1].some(h => [h - 10, h, h + 10].includes(k))) assert.deepEqual(q, S.p[k]); });
+  for (const k in W.STYLES) { const n = W.styled(k, .5, [[0, 0], [300, 0], [300, 300], [0, 300]]), C = W.cols(n); n.p.forEach((_, j) => { if (W.kind(n, j) === 'a') assert.equal(W.split(n, j), false, k + ' ' + j % C); }); }
+});
