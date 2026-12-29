@@ -7,7 +7,7 @@ import { body, rear, camera } from './view3d.js';
 import { sheets, layout, printerFix } from './print.js';
 import { stencil } from './stencil.js';
 import { pdf } from './report.js';
-import { aiBody, aiLook, warm } from './body-ai.js';
+import { aiBody, aiLook, each, warm } from './body-ai.js';
 import { calc } from './calc.js';
 import { figure, short, ORDER } from './figure.js';
 import { SAMPLES, clean, canvas } from './designs.js';
@@ -36,7 +36,7 @@ let R; const S = { layers: [], sel: -1, age: 1, part: 'avambraccio', depth: 1, r
 const g = { grid: [1, 1], perCm: 1, skin: [.4, .25, .18] };
 let ph = null, nid = 1; const arts = new Map(); // disegni caricati: id -> {src, cut, canvas, tex}
 const sel = () => S.layers[S.sel];
-let hintT; const hint = (t, keep, act) => { clearTimeout(hintT); const e = $('hint'); if (!t) for (const s of [...e.children]) leave(s, { to: 'translateY(10px)' }); else e.replaceChildren(); if (t) { const s = document.createElement('span'); s.textContent = t; if (act) { const b = document.createElement('button'); b.textContent = act[0]; b.onclick = () => { hint(''); act[1](); }; s.append(b); } e.append(s); if (!keep) hintT = setTimeout(() => hint(''), act ? 9000 : 5000); } }; // act: [testo, azione]
+let hintT; const hint = (t, keep, act) => { clearTimeout(hintT); const e = $('hint'); if (t && keep && !act && e.children.length === 1 && e.textContent === t && !e.firstChild.inert) return; if (!t) for (const s of [...e.children]) leave(s, { to: 'translateY(10px)' }); else e.replaceChildren(); if (t) { const s = document.createElement('span'); s.textContent = t; if (act) { const b = document.createElement('button'); b.textContent = act[0]; b.onclick = () => { hint(''); act[1](); }; s.append(b); } e.append(s); if (!keep) hintT = setTimeout(() => hint(''), act ? 9000 : 5000); } }; // act: [testo, azione]
 
 /* ---------- foto e scansione ---------- */
 async function loadImage(src) { const im = new Image(); im.src = src; await im.decode(); return im; }
@@ -68,15 +68,17 @@ async function rescan(what) {
   const was = { mask: me.mask, kind: me.kind, gm: me.gm, fixed: me.fixed, hand: me.hand, fam: me.fam, face: me.face, sure: me.sure, how: me.how, back: me.back }, at = S.layers.map(l => [l, l.x, l.y]); if (zones) { me.fixed = false; me.fam = me.demo ? 'braccio' : null; me.face = null; } if (skin) me.hand = false; me.back = null; me.keep = true; me.busy = true; me.scan = ''; ui(); sweep(true);
   try { await Promise.all([aiScan(what === 'zones' && me.hand), new Promise(r => setTimeout(r, calm.matches ? 0 : 900))]); } finally { me.busy = false; sweep(false); } if (ph !== me) return; ui(); draw(); closer(me); hint(what === 'skin' ? 'Pelle riletta dalla foto.' : what === 'zones' ? 'Zone rilette dalla foto.' : 'Pelle e zone rilette dalla foto.', false, ['Annulla', () => { if (ph !== me || me.busy) return; Object.assign(me, was); me.known = was.gm; volume(); listZones(); for (const [l, x, y] of at) { l.x = x; l.y = y; l.dirty = true; } ui(); draw(); }]);
 }
-/** Una luce che attraversa la foto mentre la si legge. */
-function sweep(on) { const e = $('sweep'); if (on && ph) { const v = S.view; Object.assign(e.style, { left: v.x + 'px', top: v.y + 'px', width: ph.W * v.s + 'px', height: ph.H * v.s + 'px' }); } e.hidden = !on; }
+/** Una luce che attraversa la foto mentre la si legge. Sta sulla foto anche se intanto la si sposta o la si ingrandisce. */
+function sweep(on) { sweeping = on; placeSweep(); }
+let sweeping = false; function placeSweep() { const e = $('sweep'), on = sweeping && !!ph && !S.v3; if (on) { const v = S.view; Object.assign(e.style, { left: v.x + 'px', top: v.y + 'px', width: ph.W * v.s + 'px', height: ph.H * v.s + 'px' }); } if (e.hidden === on) e.hidden = !on; }
 const colorScan = () => G.segment(ph.lab, ph.w, ph.h, ...G.autoSeed(ph.lab, ph.w, ph.h));
 /** Rete neurale sul dispositivo: pelle, zone, volume e scala in un colpo solo. Se manca o non vede pelle resta il metodo a colori, con la zona scelta a mano. */
+const READING = 'Analizzo la foto…';
 async function aiScan(keepSkin) {
-  const me = ph; hint('Leggo la foto…', true); me.scan = 'Riconosco le parti del corpo…'; ui();
+  const me = ph; hint(READING, true); me.scan = READING; ui();
   try {
-    const o = await aiLook(me.sg, me.work, p => { if (ph === me && p < 1) hint(`Preparo l'AI, solo la prima volta: ${Math.round(p * 100)}%`, true); }, (i, n) => { if (ph === me) hint(`Riconosco le parti del corpo, passaggio ${i} di ${n}…`, true); }, () => ph === me); if (ph !== me) return;
-    hint('Leggo la foto…', true); const was = me.mask, q = await calc('scan', { lab: me.lab, even: me.even, w: me.w, h: me.h, gw: g.grid[0], gh: g.grid[1], o, keep: keepSkin || S.tool === 'mask' ? was : null }, [...new Set(Object.values(o).map(v => v && v.d && v.d.buffer).filter(Boolean))]); if (ph !== me) return;
+    const o = await aiLook(me.sg, me.work, p => { if (ph === me && p < 1) hint(`Preparo l'AI, solo la prima volta: ${Math.round(p * 100)}%`, true); else if (ph === me) hint(READING, true); }, () => ph === me); if (ph !== me) return;
+    hint(READING, true); const was = me.mask, q = await calc('scan', { lab: me.lab, even: me.even, w: me.w, h: me.h, gw: g.grid[0], gh: g.grid[1], o, keep: keepSkin || S.tool === 'mask' ? was : null }, [...new Set(Object.values(o).map(v => v && v.d && v.d.buffer).filter(Boolean))]); if (ph !== me) return;
     me.net = q.net; me.D = q.D; me.scan = ''; const f = q.found && me.mask === was; if (me.mask === was) { me.mask = q.mask; me.pre = q; }
     if (f || me.mask !== q.mask) { me.how = 'Pelle riconosciuta con l\'AI, sul dispositivo.'; } else me.how = 'L\'AI non ha trovato pelle: uso il colore.';
     volume(); if (me.was && !S.cm) { const k = me.was / g.perCm; S.layers.forEach(l => { l.w *= k; l.h *= k; }); } me.was = 0; // la scala stimata e' cambiata: il tatuaggio resta grande uguale sulla foto, cambia il numero dei centimetri
@@ -87,7 +89,7 @@ async function aiScan(keepSkin) {
 /** Secondo sguardo, a foto gia' pronta: mani e piedi piccoli si rileggono ingranditi e la loro forma sostituisce quella vista da lontano; sui pezzi di pelle piccoli si cercano i tatuaggi che da lontano sfuggono. */
 async function closer(me) {
   if (!me.net || !me.kind) return; const [w, h] = g.grid, net = me.net, L = [...B.closeups(me.kind, me.gm, w, h), ...(net.ink ? B.pieces(me.gm, w, h) : [])]; if (!L.length) return; let geo = net.geo, ink = net.ink;
-  try { for (const q of L) { const c = canvas(Math.round(q.w * me.W), Math.round(q.h * me.H)); c.getContext('2d').drawImage(me.work, -q.x * me.W, -q.y * me.H); const o = await aiBody(c); if (ph !== me || me.net !== net) return; if (q.on) geo = B.graft(geo, o.geo, q, w, h); if (ink) ink = B.graftInk(ink, o, q); } } catch (x) { return console.warn('Secondo sguardo saltato', x); }
+  try { const O = await each(L, q => { if (ph !== me || me.net !== net) return null; const c = canvas(Math.round(q.w * me.W), Math.round(q.h * me.H)); c.getContext('2d').drawImage(me.work, -q.x * me.W, -q.y * me.H); return aiBody(c); }); if (ph !== me || me.net !== net) return; for (const [i, q] of L.entries()) { const o = O[i]; if (q.on) geo = B.graft(geo, o.geo, q, w, h); if (ink) ink = B.graftInk(ink, o, q); } } catch (x) { return console.warn('Secondo sguardo saltato', x); }
   me.net = { ...net, geo, ...(ink ? { ink } : {}) }; if (S.tool) return; if (geo !== net.geo) volume(); S.layers.forEach(l => { l.dirty = true; }); ui(); draw();
 }
 /** Zone scelte nella scheda del progetto: le altre passano alla piu' vicina fra quelle. */
@@ -157,13 +159,21 @@ const showForm = () => {
 };
 const gridNow = () => S.grid ? 1 : peek * .7, holeNow = l => !l ? 0 : S.grid ? .55 : 1;
 let fast = false, fastT = 0; const settle = () => { clearTimeout(fastT); if (fast) { fast = false; S.layers.forEach(l => { if (l.grid === ph.lo.grid) l.dirty = true; }); draw(); } }, quick = ms => { fast = true; clearTimeout(fastT); if (ms) fastT = setTimeout(settle, ms); };
+/** Quanto inchiostro lascia passare ogni cella: netto dove il corpo finisce o la foto ha un bordo, sfumato dove la pelle continua in un'altra area e il disegno verrebbe tagliato a meta'. */
+function shade(l, P, me, M, w, h, k) {
+  const on = Uint8Array.from(l.off, (v, i) => v || l.uv[i * 2] !== l.uv[i * 2] ? 0 : 1), E = ph.net?.edge, H = k > 1 ? ph.lo.v : ph.vol, A = arts.get(l.art), cut = Z.rim(on, P.map(v => v === me ? 1 : 0), w, h); if (!cut) return Z.fade(on, P, w, h);
+  const c = Math.cos(l.rot), s = Math.sin(l.rot), f = l.flip ? -1 : 1, q = g.perCm; if (A && !A.low) { const t = canvas(48, 48), x = t.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(A.canvas, 0, 0, 48, 48); A.low = G.blur(Float32Array.from({ length: 2304 }, ((d) => (_, i) => d[i * 4 + 3] / 255)(x.getImageData(0, 0, 48, 48).data)), 48, 48, 2, 2); }
+  const open = new Float32Array(w * h); for (const i of cut) { const u = l.uv[i * 2] / q, v = l.uv[i * 2 + 1] / q; if (u !== u) continue; const X = Math.floor((f * (c * u + s * v) / l.w + .5) * 48), Y = Math.floor(((c * v - s * u) / l.h + .5) * 48); if (X < 0 || Y < 0 || X > 47 || Y > 47) continue;
+    const x = i % w, y = (i / w) | 0, e = E ? E.d[Math.min(E.h - 1, y * E.h / h | 0) * E.w + Math.min(E.w - 1, x * E.w / w | 0)] / 32 : 1; let j = 0; for (const o of [x ? i - 1 : i, x < w - 1 ? i + 1 : i, y ? i - w : i, y < h - 1 ? i + w : i]) if (P[o] === me) j = Math.max(j, Math.abs(H[o] - H[i])); open[i] = Math.min(1, (A ? A.low[Y * 48 + X] : 1) * 4) * (1 - .5 * Math.min(1, Math.max(0, (e - 4) / 5))) * (1 - Math.min(1, Math.max(0, (j - 2) / 2))); }
+  return Z.fade(on, P, w, h, Math.max(2, Math.min(w / 30, 1.2 * q / k)), open, cut);
+}
 function wrap(l) {
   keepOnSkin(l); // il centro sta sempre nella sua area
   // mentre si trascina basta mezza risoluzione; al rilascio si ricalcola fine
   const lo = fast && ph.lo, [w, h] = l.grid = lo ? lo.grid : g.grid, k = lo ? 2 : 1, need = Math.hypot(l.w, l.h) / 2 * g.perCm * 1.12 * (S.reach || 1) + 14;
   const P = lo ? lo.m : ph.parts, me = ph.parts[cellAt(l.x, l.y)], e = areaOf(l), M = e && (lo ? e.lo ||= lo.pick(areaMask(e)) : areaMask(e)); // il tatuaggio resta sulla parte del corpo toccata
   l.uv = G.tattooMap(lo ? lo.v : ph.vol, P.map((v, i) => v === me && (!M || M[i]) ? 1 : 0), w, h, l.x * w - .5, l.y * h - .5, gridOn() ? 1e4 : need / k, Math.min(Math.hypot(l.w, l.h) * .3 * g.perCm, g.grid[0] / 3) / k, { w: l.w * (S.reach || 1) * g.perCm / k, h: l.h * (S.reach || 1) * g.perCm / k, rot: l.rot }); if (lo) for (let i = 0; i < l.uv.length; i++) l.uv[i] *= 2;
-  l.reach = gridOn() ? 1e4 : need; l.off = P.map((v, i) => v !== me || M && !M[i] ? 1 : 0); l.uvT = R.uvTexture(l.uv, w, h, l.uvT, P.map((v, i) => v && l.off[i])); l.dirty = false;
+  l.reach = gridOn() ? 1e4 : need; l.off = P.map((v, i) => v !== me || M && !M[i] ? 1 : 0); l.uvT = R.uvTexture(l.uv, w, h, l.uvT, shade(l, P, me, M, w, h, k)); l.dirty = false;
 }
 
 /* ---------- tatuaggi ---------- */
@@ -182,7 +192,7 @@ let cover = null, studio = null, chat = null, shelf = null, raf = 0; const draw 
 const dpr = () => Math.min(2, devicePixelRatio || 1);
 function paint() {
   raf = 0; const D = dpr(), W = Math.round(stage.clientWidth * D), H = Math.round(stage.clientHeight * D); if (view.width !== W || view.height !== H) { view.width = W; view.height = H; }
-  if (!ph) { R.clear(BG); for (const n of ['handles', 'zones', 'tags']) $(n).hidden = true; placeBar(null); placeArea(); $('veil').classList.remove('on'); $('frame').setAttribute('hidden', ''); return; }
+  if (!ph) { R.clear(BG); for (const n of ['handles', 'zones', 'tags']) $(n).hidden = true; placeBar(null); placeArea(); $('veil').classList.remove('on'); $('frame').setAttribute('hidden', ''); placeSweep(); return; }
   for (const l of S.layers) { layerTex(l); if (l.dirty || (gridOn() && l.reach < 1e4 && l === sel()) || l.reach < Math.hypot(l.w, l.h) / 2 * g.perCm) wrap(l); }
   { let more = false; for (const l of S.layers) if (l.born) { l.fade = Math.min(1, Math.max(0, (performance.now() - l.born) / 240)); if (l.dry) { const q = AGES[S.age][1], k = Math.min(1, Math.max(0, (performance.now() - l.dry) / 700)), e = k * k * (3 - 2 * k); l.look = { ...q, sten: 1 + ((q.sten || 0) - 1) * e }; if (k < 1) more = true; else { l.dry = 0; delete l.look; } } if (l.fade < 1) more = true; else if (!l.dry) l.born = 0; } if (more) draw(); } // un disegno appena messo appare in un quarto di secondo
   const t = S.before || S.tool === 'mask' || S.tool === 'ink' ? R.photo : R.compose(S.layers, g, AGES[S.age][1]).tex, bg = BG, l = sel();
@@ -190,7 +200,7 @@ function paint() {
   if (S.v3) { if (!ph.mesh) { ph.mesh = true; R.setMesh(body(ph, ...g.grid), ...g.grid); R.setRear(rear(ph, ...g.grid), ...g.grid); } const more = cam.step(performance.now()); R.draw3d(S.clay && !S.layers.length ? R.photo : t, cam.c, q, g, { clay: S.clay, grid: gridNow(), hole: holeNow(l), box: l && act && act.t === 'move' }); if (more) draw(); }
   else R.draw(t, { x: S.view.x * D, y: S.view.y * D, s: S.view.s * D }, q, g, { bg, grid: S.before ? 0 : gridNow(), hole: holeNow(l), tint: S.tool === 'mask' || (S.side && S.tab === 'pelle' && now === 'edit' && !S.before) });
   { const on = S.split && !S.v3 && !S.tool && !S.zones && !S.before && S.layers.length; $('cmp').hidden = !on; if (on) { const X = S.split * stage.clientWidth; R.draw(R.photo, { x: S.view.x * D, y: S.view.y * D, s: S.view.s * D }, null, g, { cut: X * D }); $('cmp').style.transform = `translateX(${X}px)`; $('cmp').setAttribute('aria-valuenow', Math.round(S.split * 100)); } }
-  placeArea(); placeHandle(); placeZones(); placeVeil(); if (S.tool === 'ruler' && S.line) drawRuler(...S.line); cover?.tick();
+  placeArea(); placeHandle(); placeZones(); placeVeil(); placeSweep(); if (S.tool === 'ruler' && S.line) drawRuler(...S.line); cover?.tick();
 }
 /** Porta l'inquadratura a v con un movimento breve; ogni altro gesto lo interrompe. */
 let glide = 0; function moveView(v, ms = 200) { const a = { ...S.view }, t0 = performance.now(), me = ++glide; if (calm.matches || !a.s) { S.view = v; return draw(); } let last = null; const f = () => { if (me !== glide || (last && S.view !== last)) return; const t = Math.min(1, (performance.now() - t0) / ms), k = 1 - (1 - t) ** 3, s = a.s * (v.s / a.s) ** k, q = Math.abs(v.s - a.s) < 1e-6 ? k : (s - a.s) / (v.s - a.s); S.view = last = { s, x: a.x + (v.x - a.x) * q, y: a.y + (v.y - a.y) * q }; paint(); if (t < 1) requestAnimationFrame(f); }; f(); }

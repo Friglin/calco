@@ -1,7 +1,7 @@
 // Aree del corpo su cui un tatuaggio puo' stare: petto e addome, un braccio, una gamba... Funzioni pure.
 // Un disegno resta nella sua area: dal busto non passa sulle braccia, neanche se nella foto si toccano.
 // home = zone dove puo' stare il centro del disegno (quello che dice il nome dell'area); zones = fin dove il disegno puo' arrivare: da petto a spalla la pelle e' una.
-import { KINDS, zones } from './geometry.js';
+import { KINDS, zones, blur } from './geometry.js';
 
 const FAM = { schiena: 'busto', petto: 'busto', addome: 'busto', fianco: 'busto', braccio: 'braccio', avambraccio: 'braccio', mano: 'braccio', coscia: 'gamba', polpaccio: 'gamba', piede: 'gamba', testa: 'testa', collo: 'testa', spalla: 'spalla' };
 export const ALL = 'tutto';
@@ -85,4 +85,19 @@ export function snap(on, mask, w, h, r, { L, A, B }, ew, eh, H = null) {
   for (const i of band) if (near[i] >= r) put(i, 0, on[i]); const kept = new Set(dist.keys()); if (![...kept].some(i => on[i]) || ![...kept].some(i => !on[i])) return on;
   for (let k = 0; k <= top; k++) { const q = Q.get(k); if (!q) continue; for (let t = 0; t < q.length; t += 2) { const i = q[t], d = q[t + 1]; if (d > dist.get(i)) continue; for (const j of nb(i)) if (j >= 0 && j < n && cost.has(j)) put(j, d + cost.get(j), out[i]); } }
   for (const i of band) if (!dist.has(i)) out[i] = on[i]; return out; // pezzi piu' sottili della fascia restano com'erano
+}
+
+/** Celle di on che confinano con altra pelle della stessa parte del corpo (same). */
+export function rim(on, same, w, h) {
+  const L = []; for (let i = 0; i < on.length; i++) if (on[i]) { const x = i % w; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < on.length && same[j] && !on[j]) { L.push(i); break; } } return L.length ? L : null;
+}
+/**
+ * Quanto inchiostro lascia passare ogni cella (0..1). on: area del disegno, skin: pelle. Il confine viene liscio invece che a quadretti.
+ * open (0..1, sulle celle cut del bordo): dove la pelle continua il disegno sfuma verso il confine, in circa 2r celle, senza mai superarlo.
+ */
+export function fade(on, skin, w, h, r = 0, open = null, cut = null) {
+  const n = w * h, S = Float32Array.from(skin, v => v ? 1 : 0), O = Float32Array.from(on), step = (a, b, v) => { v = Math.min(1, Math.max(0, (v - a) / (b - a))); return v * v * (3 - 2 * v); }, out = new Float32Array(n).fill(1), a = blur(O, w, h, 3, 2), b = blur(S, w, h, 3, 2);
+  for (let i = 0; i < n; i++) if (b[i] > 1e-4) out[i] = step(.32, .68, a[i] / b[i]); if (!open || !cut) return out;
+  r = Math.round(r); const C = blur(O, w, h, r, 2), D = blur(S, w, h, r, 2), W = new Float32Array(n), V = new Float32Array(n); for (const i of cut) { W[i] = 1; V[i] = open[i]; } const p = blur(W, w, h, r, 2), q = blur(V, w, h, r, 2);
+  for (let i = 0; i < n; i++) if (p[i] > 1e-5 && D[i] > 1e-4) { const k = Math.min(1, q[i] / p[i]); out[i] *= 1 - k + k * step(.5, .97, C[i] / D[i]); } return out;
 }

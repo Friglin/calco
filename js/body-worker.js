@@ -11,14 +11,20 @@ async function take(url, tell) {
     } catch (e) { if (turn > 2 || !stop.signal.aborted) throw e; } finally { clearTimeout(timer); }
   }
 }
-async function load(tell) {
-  const ort = await import(base + 'ort.wasm.min.mjs'), total = 32768071 + 11815498 + 12623834; ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = { mjs: base + 'ort-wasm-simd-threaded.mjs', wasm: base + 'ort-wasm-simd-threaded.wasm' }; let a = 0, c = 0, e = 0; const up = () => tell(Math.min(1, (a + c + e) / total));
-  const [net, wasm, bones] = await Promise.all([take(base + 'body-model.wasm', v => { a = v; up(); }), take(base + 'ort-wasm-simd-threaded.wasm', v => { c = v; up(); }), take(base + 'pose-model.wasm', v => { e = v; up(); }).catch(() => { e = 12623834; up(); return null; })]); // la rete e' un .onnx: l'estensione serve solo al server
-  ort.env.wasm.wasmBinary = wasm.buffer; const open = b => ort.InferenceSession.create(b, { executionProviders: ['wasm'] }), s = await open(net); return { ort, s, bones: bones && await open(bones).catch(() => null) }; // senza scheletro si legge lo stesso, solo con meno aiuto sulle braccia
+/** Con piu' processori (sito servito isolato, vedi tools/site/sw.js) la rete va due o tre volte piu' veloce; se non partono si ricomincia con uno. */
+const CORES = self.crossOriginIsolated ? Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - (navigator.hardwareConcurrency > 4 ? 2 : 1))) : 1;
+async function load(tell, lite) { // lite: motore in piu', legge solo i riquadri e non serve lo scheletro
+  const total = 32768071 + 11815498 + 12623834; let a = 0, c = 0, e = 0; const up = () => tell(Math.min(1, (a + c + e) / total));
+  const [net, wasm, bones] = await Promise.all([take(base + 'body-model.wasm', v => { a = v; up(); }), take(base + 'ort-wasm-simd-threaded.wasm', v => { c = v; up(); }), lite ? null : take(base + 'pose-model.wasm', v => { e = v; up(); }).catch(() => { e = 12623834; up(); return null; })]); // la rete e' un .onnx: l'estensione serve solo al server
+  const go = async cores => {
+    const ort = await import(base + 'ort.wasm.min.mjs' + (cores < CORES ? '?uno' : '')); Object.assign(ort.env.wasm, { numThreads: cores, initTimeout: cores > 1 ? 10000 : 0, wasmBinary: wasm.buffer, wasmPaths: { mjs: base + 'ort-wasm-simd-threaded.mjs', wasm: base + 'ort-wasm-simd-threaded.wasm' } });
+    const open = b => ort.InferenceSession.create(b, { executionProviders: ['wasm'] }), s = await open(net); return { ort, s, bones: bones && await open(bones).catch(() => null) };
+  };
+  return CORES > 1 ? go(CORES).catch(x => { console.warn('Un processore solo', x); return go(1); }) : go(1); // senza scheletro si legge lo stesso, solo con meno aiuto sulle braccia
 }
 let last = Promise.resolve();
-let who = 0, done = 0; const prepare = () => ready ||= load(p => { done = p; if (who) postMessage({ id: who, progress: p }); }).catch(e => { ready = null; throw e; }); // l'avanzamento va alla foto che sta aspettando
-onmessage = ({ data: { id, px, w, h, warm, pose } }) => { if (warm) return void prepare().catch(() => {}); who = id; last = last.then(async () => {
+let who = 0, done = 0; const prepare = lite => ready ||= load(p => { done = p; if (who) postMessage({ id: who, progress: p }); }, lite).catch(e => { ready = null; throw e; }); // l'avanzamento va alla foto che sta aspettando
+onmessage = ({ data: { id, px, w, h, warm, lite, pose } }) => { if (warm) return void prepare(lite).catch(() => {}); who = id; last = last.then(async () => {
   try {
     if (ready && done < 1) postMessage({ id, progress: done }); prepare(); const { ort, s, bones } = await ready;
     if (pose) { if (!bones) return void postMessage({ id, pose: null }); const a = new Int32Array(w * h * 3); for (let i = 0; i < w * h; i++) for (let c = 0; c < 3; c++) a[i * 3 + c] = px[i * 4 + c]; const r = await bones.run({ input: new ort.Tensor('int32', a, [1, h, w, 3]) }); return void postMessage({ id, pose: Array.from(r.output_0.data) }); }
