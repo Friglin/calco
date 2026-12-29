@@ -570,6 +570,7 @@ async function exportPhoto() {
   const c = R.export(S.layers.filter(l => l.uvT), g, AGES[S.age][1]), b = await new Promise(r => c.toBlob(r, 'image/jpeg', .95)); draw(); if (await download(api.fileName() + '.jpg', b)) hint(`Immagine pronta, ${c.width} × ${c.height} pixel.`);
 }
 const ro = new ResizeObserver(() => { if (ph) fitView(); }); ro.observe(stage);
+{ let t = 0, h = 0; new ResizeObserver(() => { const n = $('side').offsetHeight; if (!small() || !n || n === h) return; h = n; clearTimeout(t); t = setTimeout(refit, 230, true); }).observe($('side')); } // telefono: il pannello cresce quando arriva un elenco, la foto gli fa posto
 
 /* ---------- stencil ---------- */
 let demo = [];

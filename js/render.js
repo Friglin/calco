@@ -122,6 +122,9 @@ const BACKF = `#version 300 es
 precision highp float; in vec2 v; out vec4 o; uniform float uK;
 void main(){ vec2 d=v-vec2(.5,.42); vec3 c=mix(vec3(.215,.215,.225),vec3(.078,.078,.086),smoothstep(.0,.72,length(d*vec2(uK,1.)))); c+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/255.; o=vec4(c,1.); }`; // un filo di grana: niente gradini nella sfumatura
 
+const ids = new WeakMap(); let last = 0; const idOf = t => { if (!t) return 0; if (!ids.has(t)) ids.set(t, ++last); return ids.get(t); };
+/** Tutto quello da cui dipende la foto tatuata: versione delle texture (rev), quali sono e i valori di ogni disegno. */
+export const composeKey = (R, photo, layers, g, look) => [R.rev, idOf(photo), idOf(R.maskT), idOf(R.keepT), g.perCm, ...g.skin, ...layers.flatMap(l => { const q = l.look || look; return [idOf(l.uvT), idOf(l.tex), ...l.grid || [], l.rot, l.w, l.h, l.flip ? 1 : 0, l.skip ? 1 : 0, l.opacity, l.fade ?? 1, l.lit || 0, l.dim || 0, q.age, q.fresh, q.spread, q.sten || 0]; })].join();
 export class Renderer {
   constructor(canvas) {
     const gl = this.gl = canvas.getContext('webgl2', { antialias: true, alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true });
@@ -144,7 +147,7 @@ export class Renderer {
     const u = {}; for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const n = gl.getActiveUniform(p, i).name; u[n] = gl.getUniformLocation(p, n); }
     return { p, u };
   }
-  tex(src, { mip = false, premul = false } = {}) {
+  tex(src, { mip = false, premul = false } = {}) { this.rev = (this.rev || 0) + 1;
     const gl = this.gl, t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, premul); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, src); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     this.par(mip); if (mip) { gl.generateMipmap(gl.TEXTURE_2D); if (this.aniso) gl.texParameterf(gl.TEXTURE_2D, this.aniso.TEXTURE_MAX_ANISOTROPY_EXT, 8); }
@@ -155,29 +158,29 @@ export class Renderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   }
   del(t) { if (t) this.gl.deleteTexture(t); }
-  setPhoto(full, work) { // canvas a piena risoluzione e di lavoro
+  setPhoto(full, work) { this.rev = (this.rev || 0) + 1; // canvas a piena risoluzione e di lavoro
     this.setAlt(null);
     this.del(this.photoFull); this.del(this.photo); this.photo = this.tex(work, { mip: true }); this.photoFull = full === work ? null : this.tex(full, { mip: true });
     this.work = [work.width, work.height]; this.full = [full.width, full.height]; this.fbo = this.targets(...this.work, this.fbo);
   }
   /** Foto al posto dell'originale (stessa misura di lavoro), per esempio con il vecchio tatuaggio schiarito; null per tornare all'originale. */
   setAlt(c) { this.del(this.alt); this.alt = c ? this.tex(c, { mip: true }) : null; }
-  targets(w, h, old) {
+  targets(w, h, old) { this.rev = (this.rev || 0) + 1;
     const gl = this.gl; if (old) for (const o of old) { gl.deleteTexture(o.t); gl.deleteFramebuffer(o.f); }
     return [0, 1].map(() => {
       const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, gl.RGBA8, w, h); this.par(true);
       const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); return { t, f };
     });
   }
-  setMask(m, w, h) {
+  setMask(m, w, h) { this.rev = (this.rev || 0) + 1;
     const gl = this.gl, d = new Uint8Array(w * h * 4); for (let i = 0; i < w * h; i++) d[i * 4] = m[i] * 255;
     this.maskW = w; this.del(this.maskT); this.maskT = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.maskT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, d); this.par(false);
   }
   /** Solo un pezzo della maschera (x, y, w, h): mentre si passa il pennello non si rimanda tutta. */
-  patchMask(d, x, y, w, h) { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.maskT); gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, d); }
+  patchMask(d, x, y, w, h) { this.rev = (this.rev || 0) + 1; const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.maskT); gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, d); }
   /** Zona dei tatuaggi gia' presenti da lasciare libera (0..1), o null. */
-  setKeep(m, w, h) { const gl = this.gl; this.del(this.keepT); this.keepT = null; if (!m) return; const d = new Uint8Array(w * h * 4); for (let i = 0; i < w * h; i++) d[i * 4] = m[i] * 255; this.keepT = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.keepT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, d); this.par(false); }
-  uvTexture(uv, w, h, old, ink = null) { // ink: quanto inchiostro passa in ogni cella (0..1), vedi fade in area.js
+  setKeep(m, w, h) { this.rev = (this.rev || 0) + 1; const gl = this.gl; this.del(this.keepT); this.keepT = null; if (!m) return; const d = new Uint8Array(w * h * 4); for (let i = 0; i < w * h; i++) d[i * 4] = m[i] * 255; this.keepT = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.keepT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, d); this.par(false); }
+  uvTexture(uv, w, h, old, ink = null) { this.rev = (this.rev || 0) + 1; // ink: quanto inchiostro passa in ogni cella (0..1), vedi fade in area.js
     const gl = this.gl, d = new Float32Array(w * h * 4); for (let i = 0; i < w * h; i++) if (uv[i * 2] === uv[i * 2]) { d[i * 4] = uv[i * 2]; d[i * 4 + 1] = uv[i * 2 + 1]; d[i * 4 + 2] = 1; }
     for (let i = 0; i < w * h; i++) d[i * 4 + 3] = ink ? ink[i] : 1;
     const t = old || gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, d);
@@ -199,9 +202,11 @@ export class Renderer {
     const gl = this.gl; gl.uniform2f(P.u.uGrid, ...(l ? l.grid : [1, 1]));
     gl.uniform4f(P.u.uXf, l ? Math.cos(l.rot) : 1, l ? Math.sin(l.rot) : 0, l ? g.perCm : 1, 0); gl.uniform2f(P.u.uSize, l ? l.w : 1, l ? l.h : 1); gl.uniform1f(P.u.uFlip, l && l.flip ? -1 : 1);
   }
-  /** Applica tutti i tatuaggi. Ritorna la texture risultante. */
+  /** Applica tutti i tatuaggi. Ritorna la texture risultante. Se dall'ultima volta non e' cambiato niente (si sposta solo la vista) vale quella gia' pronta: rifarla a ogni fotogramma rallentava le animazioni. */
   compose(layers, g, look, full = false) {
     const gl = this.gl, big = full && this.photoFull && !this.alt, photo = big ? this.photoFull : this.alt || this.photo, [w, h] = big ? this.full : this.work, fb = big ? this.targets(w, h) : this.fbo;
+    const key = full ? '' : composeKey(this, photo, layers, g, look); if (key && this.done?.key === key) return this.done.out;
+    if (full) this.done = null; // l'esportazione puo' usare gli stessi riquadri
     let src = photo, dst = null, k = 0; gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.quad); gl.viewport(0, 0, w, h);
     for (const l of layers) {
       if (!l.uvT || !l.tex) continue; dst = fb[k & 1]; k++; gl.bindFramebuffer(gl.FRAMEBUFFER, dst.f);
@@ -210,7 +215,7 @@ export class Renderer {
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); src = dst.t;
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); if (!full && dst) { gl.bindTexture(gl.TEXTURE_2D, src); gl.generateMipmap(gl.TEXTURE_2D); }
-    return { tex: src, w, h, fb: big ? fb : null, dst };
+    const out = { tex: src, w, h, fb: big ? fb : null, dst }; if (key) this.done = { key, out }; return out;
   }
   clear(bg) { const gl = this.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.canvas.width, this.canvas.height); gl.clearColor(...(bg || [0, 0, 0]), bg ? 1 : 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); }
   /** view: {x,y,s} in pixel del canvas: angolo in alto a sinistra e scala rispetto alla foto di lavoro. */

@@ -1,29 +1,33 @@
-// Movimento e aspetto: quanto si anima l'interfaccia, vetro dei pannelli, testo grande. Ogni animazione spiega un passaggio e si puo' spegnere.
+// Movimento e aspetto: animazioni, vetro dei pannelli, testo grande. Le animazioni sono complete su ogni dispositivo: se il computer fatica si alleggerisce quello che costa (vetro, sfondo), mai il movimento. Si possono solo spegnere a mano.
 const page = typeof document !== 'undefined', none = { matches: false, addEventListener() {} }; // nelle prove automatiche non c'e' una pagina
-const KEY = 'pt-aspetto', root = page ? document.documentElement : null, sys = page ? matchMedia('(prefers-reduced-motion: reduce)') : none, clear = page ? matchMedia('(prefers-reduced-transparency: reduce)') : none;
+const KEY = 'pt-aspetto', root = page ? document.documentElement : null, clear = page ? matchMedia('(prefers-reduced-transparency: reduce)') : none;
 export const look = { moto: '', foglio: true, vetro: true, grande: false };
-try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); if (['full', 'less', 'off'].includes(s.moto)) look.moto = s.moto; for (const k of ['foglio', 'vetro', 'grande']) if (typeof s[k] === 'boolean') look[k] = s[k]; } catch { /* facoltativo */ }
-/** Senza una scelta dell'utente vale quella del dispositivo. */
-export const moto = () => look.moto || (sys.matches ? 'less' : 'full');
-/** Il dispositivo chiede meno movimento e l'utente non ha ancora scelto. */
-export const asks = () => !look.moto && sys.matches;
+try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); if (s.moto === 'off') look.moto = 'off'; for (const k of ['foglio', 'vetro', 'grande']) if (typeof s[k] === 'boolean') look[k] = s[k]; } catch { /* facoltativo */ }
+/** Complete ovunque, anche dove il dispositivo chiede meno movimento: scelta di Gianmarco. Spente solo se lo decide chi usa l'app. */
+export const moto = () => look.moto === 'off' ? 'off' : 'full';
 export const calm = { get matches() { return moto() !== 'full'; } };
-export function apply() { if (!page) return; root.dataset.motion = moto(); root.classList.toggle('solid', !look.vetro || clear.matches); root.classList.toggle('big', look.grande); dispatchEvent(new Event('calco-look')); }
+export function apply() { if (!page) return; root.dataset.motion = moto(); root.classList.toggle('solid', !look.vetro || clear.matches || root.dataset.lite > 1); root.classList.toggle('big', look.grande); dispatchEvent(new Event('calco-look')); }
 export function set(k, v) { look[k] = v; try { localStorage.setItem(KEY, JSON.stringify(look)); } catch { /* facoltativo */ } apply(); }
-sys.addEventListener('change', apply); clear.addEventListener('change', apply); apply();
+clear.addEventListener('change', apply); apply();
+/** Quanto alleggerire, dai tempi dei fotogrammi (ms) visti durante le animazioni. Il primo non conta e vale quello di mezzo: un calcolo lungo ogni tanto non e' un computer lento. */
+export function heavy(gaps) { const g = gaps.slice(1).sort((a, b) => a - b); return g.length >= 5 && g[g.length >> 1] > 26; }
+if (page) { // tre animazioni lente di fila: prima il vetro sfoca meno, poi diventa pieno. Il movimento resta uguale.
+  let on = false, bad = 0, lite = 0; const watch = () => { if (on || lite > 1 || moto() === 'off' || document.hidden) return; on = true; const g = [], t0 = performance.now(); let was = t0; const f = () => { const n = performance.now(); g.push(n - was); was = n; if (n - t0 < 320 || g.length < 8 && n - t0 < 1200) return requestAnimationFrame(f); on = false; bad = heavy(g) ? bad + 1 : 0; if (bad > 2) { bad = 0; root.dataset.lite = ++lite; apply(); } }; requestAnimationFrame(f); };
+  for (const k of ['transitionstart', 'animationstart']) document.addEventListener(k, e => { if (e.propertyName !== 'background-color' && e.propertyName !== 'color') watch(); }, { capture: true, passive: true });
+}
 
 export const SPRING = 'linear(0,.12 5%,.36 12%,.62 21%,.80 31%,.905 42%,.96 54%,.985 67%,.997 82%,1)', OUT = 'cubic-bezier(.23,1,.32,1)';
-/** Caselle da correggere: un piccolo scossone. Con il movimento ridotto e' piu' corto, spento non c'e'. */
-export function shake(l) { const m = moto(); if (m === 'off') return; const d = m === 'less' ? 6 : 8; for (const e of l) { e.shaking?.cancel(); e.shaking = e.animate([0, -d, d, -d * .7, d * .7, -d * .35, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: m === 'less' ? 320 : 420, easing: 'ease-in-out' }); } }
-/** Il segno di Calco si anima quando ci passa sopra il mouse: due fogli che si montano, il ricalco che si stacca e si riappoggia, un giro. A caso, mai la stessa di fila; piu' piccole con il movimento ridotto. */
+/** Caselle da correggere: un piccolo scossone. Con le animazioni spente non c'e'. */
+export function shake(l) { if (calm.matches) return; const d = 8; for (const e of l) { e.shaking?.cancel(); e.shaking = e.animate([0, -d, d, -d * .7, d * .7, -d * .35, 0].map(x => ({ transform: `translateX(${x}px)` })), { duration: 420, easing: 'ease-in-out' }); } }
+/** Il segno di Calco si anima quando ci passa sopra il mouse: due fogli che si montano, il ricalco che si stacca e si riappoggia, un giro. A caso, mai la stessa di fila. */
 export function logo(b) {
   const v = b.querySelector('svg'), [w, c, x] = v.children; let last = -1, busy = false;
   b.addEventListener('pointerenter', async e => {
-    const m = moto(); if (e.pointerType !== 'mouse' || busy || m === 'off') return; busy = true; const k = m === 'less' ? .5 : 1, n = last < 0 ? 0 : (last + 1 + Math.floor(Math.random() * 2)) % 3; last = n;
-    const go = (t, f, duration, easing = SPRING) => t.animate(f, { duration, easing }), at = (dx, dy, r = 0, s = 1) => `translate(${dx * k}px,${dy * k}px) rotate(${r * k}deg) scale(${1 + (s - 1) * k})`, still = at(0, 0);
+    if (e.pointerType !== 'mouse' || busy || calm.matches) return; busy = true; const n = last < 0 ? 0 : (last + 1 + Math.floor(Math.random() * 2)) % 3; last = n;
+    const go = (t, f, duration, easing = SPRING) => t.animate(f, { duration, easing }), at = (dx, dy, r = 0, s = 1) => `translate(${dx}px,${dy}px) rotate(${r}deg) scale(${s})`, still = at(0, 0);
     const l = n === 0 ? [go(w, [{ transform: at(-11, -7, -50, .7), opacity: 0 }, { transform: still, opacity: 1 }], 760), go(c, [{ transform: at(11, 7, 50, .7), opacity: 0 }, { transform: still, opacity: 1 }], 760), go(x, [{ opacity: 0 }, { opacity: 0, offset: .45 }, { opacity: 1 }], 760, 'ease-out')]
       : n === 1 ? [go(c, [{ transform: still }, { transform: at(6, 6, 14, 1.06), offset: .38 }, { transform: at(-.8, -.8, 0, .97), offset: .72 }, { transform: still }], 820, 'ease-in-out'), go(w, [{ transform: still }, { transform: at(-2, -2, -5), offset: .38 }, { transform: still, offset: .72 }, { transform: still }], 820, 'ease-in-out'), go(x, [{ opacity: 1 }, { opacity: 0, offset: .16 }, { opacity: 0, offset: .6 }, { opacity: 1, offset: .74 }, { opacity: 1 }], 820, 'linear')]
-        : [go(v, [{ transform: 'rotate(0)' }, { transform: `rotate(${360 * (k < 1 ? .25 : 1)}deg)`, offset: k < 1 ? .5 : 1 }, ...(k < 1 ? [{ transform: 'rotate(0)' }] : [])], 900, k < 1 ? 'ease-in-out' : SPRING)];
+        : [go(v, [{ transform: 'rotate(0)' }, { transform: 'rotate(360deg)' }], 900)];
     await Promise.allSettled(l.map(a => a.finished)); busy = false;
   });
 }
@@ -50,14 +54,14 @@ export function sheet(host, art, box) {
 }
 /** Toglie un elemento dalla pagina dopo averlo fatto uscire. fold: chi sta sotto si richiude sul posto vuoto. */
 export async function leave(e, { fold = false, to = 'scale(.94)' } = {}) {
-  if (!e?.isConnected || e.leaving) return; e.leaving = true; e.style.pointerEvents = 'none'; const m = moto(); if (m === 'off' || !e.animate) return e.remove(); const quiet = m === 'less', h = e.offsetHeight, w = e.offsetWidth, s = getComputedStyle(e);
-  const a = [e.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: quiet ? 'none' : to }], { duration: 160, easing: 'ease-out', fill: 'forwards' })]; if (fold && !quiet) { e.style.overflow = 'clip'; const k = fold === 'x' ? ['width', w, 'marginRight'] : ['height', h, 'marginBottom']; a.push(e.animate([{ [k[0]]: k[1] + 'px', [k[2]]: s[k[2]] }, { [k[0]]: '0px', [k[2]]: '0px' }], { duration: 240, delay: 60, easing: OUT, fill: 'both' })); }
+  if (!e?.isConnected || e.leaving) return; e.leaving = true; e.style.pointerEvents = 'none'; if (calm.matches || !e.animate) return e.remove(); const h = e.offsetHeight, w = e.offsetWidth, s = getComputedStyle(e);
+  const a = [e.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: to }], { duration: 160, easing: 'ease-out', fill: 'forwards' })]; if (fold) { e.style.overflow = 'clip'; const k = fold === 'x' ? ['width', w, 'marginRight'] : ['height', h, 'marginBottom']; a.push(e.animate([{ [k[0]]: k[1] + 'px', [k[2]]: s[k[2]] }, { [k[0]]: '0px', [k[2]]: '0px' }], { duration: 240, delay: 60, easing: OUT, fill: 'both' })); }
   await Promise.all(a.map(q => q.finished)).catch(() => {}); e.remove();
 }
 /** Avviso che scende dall'alto e se ne va da solo. pic: immagine (URL); act: [testo, azione]; busy: resta finche' non arriva il prossimo. */
 export function toast(text, { pic = '', act = null, ms = 0, busy = false } = {}) {
   const e = document.getElementById('toast'); clearTimeout(toast.t); const gone = () => { e.hidden = true; toast.q = setTimeout(() => { try { e.hidePopover(); } catch { /* gia' chiuso */ } }, 260); }; if (!text) return gone(); const s = document.createElement('span'), l = []; s.textContent = text; if (busy) l.push(Object.assign(document.createElement('i'), { className: 'spin' })); if (pic) l.push(Object.assign(new Image(), { src: pic, alt: '' })); l.push(s);
-  if (act) l.push(Object.assign(document.createElement('button'), { textContent: act[0], onclick: () => { toast(''); act[1](); } })); const again = !e.hidden; e.replaceChildren(...l); clearTimeout(toast.q); try { e.popover = 'manual'; if (e.matches(':popover-open')) e.hidePopover(); e.showPopover(); } catch { /* resta sotto le finestre */ } e.hidden = false; if (again && moto() === 'full') e.animate([{ scale: .96 }, { scale: 1 }], { duration: 300, easing: SPRING }); if (!busy) toast.t = setTimeout(hide, ms || (act ? 7000 : 3600)); function hide() { if (e.matches(':hover,:focus-within')) toast.t = setTimeout(hide, 1200); else gone(); }
+  if (act) l.push(Object.assign(document.createElement('button'), { textContent: act[0], onclick: () => { toast(''); act[1](); } })); const again = !e.hidden; e.replaceChildren(...l); clearTimeout(toast.q); try { e.popover = 'manual'; if (e.matches(':popover-open')) e.hidePopover(); e.showPopover(); } catch { /* resta sotto le finestre */ } e.hidden = false; if (again && !calm.matches) e.animate([{ scale: .96 }, { scale: 1 }], { duration: 300, easing: SPRING }); if (!busy) toast.t = setTimeout(hide, ms || (act ? 7000 : 3600)); function hide() { if (e.matches(':hover,:focus-within')) toast.t = setTimeout(hide, 1200); else gone(); }
 }
 /** La parte bianca dei cursori arriva fino al valore. */
 export const fill = root => { for (const e of root.querySelectorAll('input[type=range]')) e.style.setProperty('--p', (e.value - e.min) / (e.max - e.min) * 100 + '%'); };
