@@ -115,12 +115,13 @@ export function wire(dark, w, h, ax, ay, bx, by, pad = 24) {
 }
 
 /* ---------- pennelli che cambiano i pixel ---------- */
+// Contrasta resta fra i toni dei vicini: i bordi si fanno netti senza aloni, anche ripassando.
 /** Un colpo di sfoca, contrasta, scherma, brucia o spugna su un riquadro w x h centrato in (cx, cy). k(x, y): forza 0..1. */
 export function dab(d, w, h, kind, k, v) {
   const s = /blur|sharp/.test(kind) ? Uint8ClampedArray.from(d) : null;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const f = k(x, y) * v; if (f <= .002) continue; const i = (y * w + x) * 4;
-    if (s) { const m = [0, 0, 0, 0]; let n = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const X = x + a, Y = y + b; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const j = (Y * w + X) * 4, q = s[j + 3]; for (let c = 0; c < 3; c++) m[c] += s[j + c] * q; m[3] += q; n++; } const A = m[3] / n, a0 = s[i + 3], sg = kind === 'blur' ? 1 : -1.2, a1 = clamp(a0 + sg * (A - a0) * f); for (let c = 0; c < 3; c++) { const q = m[3] ? m[c] / m[3] : 0; if (a1 > .5) d[i + c] = a0 ? clamp(s[i + c] + sg * (q - s[i + c]) * f) : q; } d[i + 3] = a1; continue; }
+    if (s) { const m = [0, 0, 0, 0], lo = [255, 255, 255, 255], hi = [0, 0, 0, 0], keep = kind === 'sharp'; let n = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const X = x + a, Y = y + b; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const j = (Y * w + X) * 4, q = s[j + 3]; for (let c = 0; c < 3; c++) m[c] += s[j + c] * q; m[3] += q; n++; if (keep) for (let c = q ? 0 : 3; c < 4; c++) { const t = s[j + c]; if (t < lo[c]) lo[c] = t; if (t > hi[c]) hi[c] = t; } } const A = m[3] / n, a0 = s[i + 3], sg = kind === 'blur' ? 1 : -1.2, fit = (t, c) => keep ? Math.min(hi[c], Math.max(lo[c], t)) : clamp(t), a1 = fit(a0 + sg * (A - a0) * f, 3); for (let c = 0; c < 3; c++) { const q = m[3] ? m[c] / m[3] : 0; if (a1 > .5) d[i + c] = a0 ? fit(s[i + c] + sg * (q - s[i + c]) * f, c) : q; } d[i + 3] = a1; continue; }
     const a = d[i + 3]; if (!a) continue; if (kind === 'dodge' || kind === 'burn') { const l = lum(d[i], d[i + 1], d[i + 2]) / 255; if (kind === 'dodge') { if (l < .3) d[i + 3] = a * (1 - f * .5); for (let c = 0; c < 3; c++) d[i + c] += (255 - d[i + c]) * f * .4 * Math.min(1, .15 + 2 * l); } else { for (let c = 0; c < 3; c++) d[i + c] *= 1 - f * .5; if (a < 255 && l < .5) d[i + 3] = a + (255 - a) * f * .5; } } else { const q = lum(d[i], d[i + 1], d[i + 2]), m = kind === 'desat' ? 1 - f : 1 + f; for (let c = 0; c < 3; c++) d[i + c] = q + (d[i + c] - q) * m; }
   } return d;
 }
