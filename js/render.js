@@ -22,7 +22,7 @@ const INK = `#version 300 es
 precision highp float; precision highp sampler2D;
 in vec2 v; out vec4 o;
 uniform sampler2D uPhoto,uBase,uMask,uTat,uKeep;
-uniform vec3 uSkin; uniform float uOpacity,uAge,uFresh,uSpread,uSkip,uSten;
+uniform vec3 uSkin; uniform float uOpacity,uAge,uFresh,uSpread,uSkip,uSten; uniform vec2 uOver;
 ${UVLIB}
 vec3 lin(vec3 c){ return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(.04045,c)); }
 vec3 srgb(vec3 c){ c=clamp(c,0.,1.); return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c)); }
@@ -37,6 +37,8 @@ void main(){
   // il pigmento si allarga un poco nel derma: media su un disco misurato in cm
   vec2 rad=uSpread/uSize; vec4 k=tat(t,dx,dy)*1.5; float W=1.5;
   for(int i=0;i<12;i++){ float a=float(i)*2.39996, r=sqrt((float(i)+.5)/12.); k+=tat(t+rad*r*vec2(cos(a),sin(a)),dx,dy); W+=1.; }
+  // «Fondi se» sulla foto: la pelle piu' chiara o piu' scura del solito torna sopra il disegno, con un passaggio graduale
+  if(uOver.x+uOver.y>0.){ float T=lum(src), M=lum(srgb(uSkin)), hi=M+mix(.3,-.06,uOver.x), lo=M-mix(.3,-.06,uOver.y); m*=(1.-smoothstep(hi,hi+.18,T)*step(.001,uOver.x))*(1.-(1.-smoothstep(lo-.18,lo,T))*step(.001,uOver.y)); }
   k/=W; { float d=1.-pow(1.-min(k.a,1.),1.5); k*=d/max(k.a,1e-4); } // densita' ottica
   vec3 S=lin(src), low=lin(textureLod(uBase,v,4.).rgb);
   float a=k.a*uOpacity*m; vec3 c=k.a>.002?lin(clamp(k.rgb/k.a,0.,1.)):vec3(0.);
@@ -193,7 +195,7 @@ export class Renderer {
     for (const l of layers) {
       if (!l.uvT || !l.tex) continue; dst = fb[k & 1]; k++; gl.bindFramebuffer(gl.FRAMEBUFFER, dst.f);
       this.bind(this.ink, [['uPhoto', src], ['uBase', photo], ['uMask', this.maskT], ['uTat', l.tex], ['uUV', l.uvT], ['uKeep', this.keepT || this.empty]]); gl.uniform1f(this.ink.u.uSkip, l.skip && this.keepT ? 1 : 0); this.xf(this.ink, l, g); const u = this.ink.u;
-      gl.uniform4f(u.uView, 2, 2, -1, -1); gl.uniform3f(u.uSkin, ...g.skin); gl.uniform1f(u.uOpacity, l.opacity * (l.fade ?? 1)); const q = l.look || look; gl.uniform1f(u.uAge, q.age); gl.uniform1f(u.uFresh, q.fresh); gl.uniform1f(u.uSpread, q.spread); gl.uniform1f(u.uSten, q.sten || 0);
+      gl.uniform4f(u.uView, 2, 2, -1, -1); gl.uniform3f(u.uSkin, ...g.skin); gl.uniform1f(u.uOpacity, l.opacity * (l.fade ?? 1)); gl.uniform2f(u.uOver, l.lit || 0, l.dim || 0); const q = l.look || look; gl.uniform1f(u.uAge, q.age); gl.uniform1f(u.uFresh, q.fresh); gl.uniform1f(u.uSpread, q.spread); gl.uniform1f(u.uSten, q.sten || 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); src = dst.t;
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); if (!full && dst) { gl.bindTexture(gl.TEXTURE_2D, src); gl.generateMipmap(gl.TEXTURE_2D); }
