@@ -6,7 +6,7 @@ test('PSD: andata e ritorno uguale', async () => {
   for (const clear of [true, false]) {
     const u = file(clear), r = await readPsd(u); assert.ok(isPsd(u)); assert.deepEqual([r.w, r.h, r.layers.length, r.guides], [90, 60, L.length, { x: [50], y: [20.5, 7] }]); assert.ok(Math.abs(r.ppi - 254) < .01);
     for (const [i, a] of L.entries()) { const b = r.layers[i]; assert.deepEqual([b.kind, b.name, b.mode, b.lock, b.on, b.clip], [a.kind, a.name, a.mode || 'source-over', a.lock || '', a.on !== false, !!a.clip]); assert.ok(Math.abs(b.op - (a.op ?? 1)) < .003); if (a.rgba) assert.deepEqual(await b.pixels(), a.rgba); if (a.mask) { assert.deepEqual(await b.mask.data(), a.mask.data); assert.equal(b.mask.def, 0); } if (a.adj) assert.deepEqual(b.adj, a.adj); if (a.bif) assert.deepEqual(b.bif, a.bif); }
-    const m = await r.merged(); assert.equal(m.length, 90 * 60 * 4); if (!clear) assert.deepEqual([...m.slice(0, 3)], [200, 30, 4]);
+    const m = await r.merged(); assert.equal(m.length, 90 * 60 * 4); if (!clear) assert.deepEqual(m, px(90, 60, 4).map((v, i) => i % 4 === 3 ? 255 : v)); else assert.deepEqual(m.filter((_, i) => i % 4 === 3), px(90, 60, 4).filter((_, i) => i % 4 === 3));
   }
 });
 test('PSD rovinati: errore chiaro, mai un blocco', async () => {
