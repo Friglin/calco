@@ -21,6 +21,8 @@ function build(J, u, v) {
 export const fromFn = (f, u = [0, 1], v = [0, 1]) => { const e = 1e-3, d = (a, b, k) => [(a[0] - b[0]) / k, (a[1] - b[1]) / k]; return build((s, t) => [f(s, t), d(f(s + e, t), f(s - e, t), 2 * e), d(f(s, t + e), f(s, t - e), 2 * e), d(d(f(s + e, t + e), f(s - e, t + e), 2 * e), d(f(s + e, t - e), f(s - e, t - e), 2 * e), 2 * e)], u, v); };
 /** Cambia i tagli. Se quelli vecchi restano, la superficie e' identica. */
 export const regrid = (W, u, v) => build((s, t, um, vm) => jet(W, s, t, um, vm), u, v);
+/** Il pezzo di griglia fra u0..u1 e v0..v1, come griglia intera: la superficie e' identica. */
+export function piece(W, u0, v0, u1, v1) { const K = (k, a, b) => [a, ...k.filter(t => t > a + 1e-6 && t < b - 1e-6), b], n = regrid(W, K(W.u, u0, u1), K(W.v, v0, v1)); return { u: n.u.map(t => (t - u0) / (u1 - u0)), v: n.v.map(t => (t - v0) / (v1 - v0)), p: n.p }; }
 export const evenly = n => Array.from({ length: n + 1 }, (_, i) => i / n);
 export const cut = (K, t) => K.some(k => Math.abs(k - t) < .02) ? K : [...K, t].sort((a, b) => a - b);
 export const map = (W, f) => ({ u: W.u, v: W.v, p: W.p.map(q => f(q[0], q[1])) });
