@@ -28,11 +28,13 @@ export function pages(d) {
   text(z, 'Cosa consiglia l\'analisi', M, Y, 25, 600); Y += 42; for (const t of d.tips) { if (Y > H - 230) break; box(z, M, Y - 14, 11, 11, 6, V); Y = para(z, t, M + 30, Y, 21, 400, W - 2 * M - 30) + 12; }
   para(z, 'Simulazione calcolata da una sola foto: luce, gonfiore e cicatrici possono cambiare il risultato. La decisione finale resta al tatuatore, con la pelle davanti.', M, H - 108, 17, 400, W - 2 * M - 180, SOFT); return [a, b];
 }
-/** Pagine -> Blob PDF (A4, immagini JPEG). */
-export async function pdf(list, title = 'Report') {
+/** Pagine -> Blob PDF (immagini JPEG). mm: misura del foglio. Una pagina ripetuta nella lista occupa posto una volta sola. */
+export async function pdf(list, title = 'Report', mm = [210, 297]) {
   const enc = new TextEncoder(), out = [], at = []; let n = 0; const put = b => { b = typeof b === 'string' ? enc.encode(b) : b; out.push(b); n += b.length; }, obj = (i, s) => { at[i] = n; put(`${i} 0 obj\n${s}\nendobj\n`); }, hex = '<FEFF' + [...title].map(c => c.codePointAt(0) > 0xffff ? '' : c.charCodeAt(0).toString(16).padStart(4, '0')).join('') + '>';
-  put('%PDF-1.4\n'); put(Uint8Array.of(37, 200, 201, 202, 203, 10)); obj(1, '<</Type/Catalog/Pages 2 0 R/ViewerPreferences<</PrintScaling/None>>>>'); obj(2, `<</Type/Pages/Count ${list.length}/Kids[${list.map((_, i) => `${4 + i * 3} 0 R`).join(' ')}]>>`); obj(3, `<</Title${hex}>>`);
-  for (const [i, c] of list.entries()) { const j = new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/jpeg', .92))).arrayBuffer()), k = 4 + i * 3, s = 'q 595.28 0 0 841.89 0 0 cm /I Do Q'; obj(k, `<</Type/Page/Parent 2 0 R/MediaBox[0 0 595.28 841.89]/Resources<</XObject<</I ${k + 2} 0 R>>>>/Contents ${k + 1} 0 R>>`); obj(k + 1, `<</Length ${s.length}>>\nstream\n${s}\nendstream`);
-    at[k + 2] = n; put(`${k + 2} 0 obj\n<</Type/XObject/Subtype/Image/Width ${c.width}/Height ${c.height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${j.length}>>\nstream\n`); put(j); put('\nendstream\nendobj\n'); }
+  const [W, H] = mm.map(v => (v * 72 / 25.4).toFixed(2)), one = [...new Set(list)], img = c => 4 + one.indexOf(c) * 2, page = i => 4 + one.length * 2 + i;
+  put('%PDF-1.4\n'); put(Uint8Array.of(37, 200, 201, 202, 203, 10)); obj(1, '<</Type/Catalog/Pages 2 0 R/ViewerPreferences<</PrintScaling/None>>>>'); obj(2, `<</Type/Pages/Count ${list.length}/Kids[${list.map((_, i) => `${page(i)} 0 R`).join(' ')}]>>`); obj(3, `<</Title${hex}>>`);
+  for (const c of one) { const j = new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/jpeg', .92))).arrayBuffer()), k = img(c), s = `q ${W} 0 0 ${H} 0 0 cm /I Do Q`; obj(k + 1, `<</Length ${s.length}>>\nstream\n${s}\nendstream`);
+    at[k] = n; put(`${k} 0 obj\n<</Type/XObject/Subtype/Image/Width ${c.width}/Height ${c.height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${j.length}>>\nstream\n`); put(j); put('\nendstream\nendobj\n'); }
+  for (const [i, c] of list.entries()) obj(page(i), `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Resources<</XObject<</I ${img(c)} 0 R>>>>/Contents ${img(c) + 1} 0 R>>`);
   const x = n; put(`xref\n0 ${at.length}\n0000000000 65535 f \n` + at.slice(1).map(v => String(v).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<</Size ${at.length}/Root 1 0 R/Info 3 0 R>>\nstartxref\n${x}\n%%EOF`); return new Blob(out, { type: 'application/pdf' });
 }
