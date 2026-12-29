@@ -15,6 +15,8 @@ const ops = {
   /** Uscite della rete -> pelle, rilievo e celle. keep: pelle da non cambiare. */
   scan({ lab, even, w, h, gw, gh, o, keep }) { const found = keep || A.skinOf({ lab, even, w, h }, o), net = B.pack(B.solidInk(o, lab, w, h)), D = G.bilinear(o.dep.d, o.dep.w, o.dep.h, gw, gh), mask = found || colorSkin(lab, w, h), cells = cellsOf(mask, net, D, w, h, gw, gh); return { found: !!found, mask, net: { ...net, edge: B.creases(lab, w, h, cells.gm, gw, gh), geo: { ...net.geo, d: copy(net.geo.d) }, tok: { ...net.tok, d: copy(net.tok.d) } }, D, soft: G.blur(mask, w, h, 1, 2), cells }; },
   cells({ mask, net, D, w, h, gw, gh }) { return { soft: G.blur(mask, w, h, 1, 2), cells: cellsOf(mask, net, D, w, h, gw, gh) }; },
+  /** Il neo dentro una zona segnata a mano. */
+  mole(a) { return N.define(a); },
   /** Possibili nei. perCm: celle per centimetro. */
   moles({ px, w, h, gw, gh, gm, kind, ink, perCm }) { return N.find({ px, w, h, gw, gh, perCm: perCm * w / gw, cells: N.where({ gm, kind, gw, gh, perCm, head: G.KINDS.indexOf('testa'), ink: ink ? G.bilinear(Float32Array.from(ink.d, v => v / 255), ink.w, ink.h, gw, gh) : null }) }); },
   /** Tatuaggi gia' presenti. */

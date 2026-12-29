@@ -6,6 +6,7 @@ export function contour(f, w, h) {
   const W = w + 2, at = (x, y) => x < 0 || y < 0 || x >= w || y >= h ? -1e-3 : f[y * w + x] || -1e-6, go = new Map(), pts = new Map();
   const cut = (x, y, X, Y) => { const k = ((y + 1) * W + x + 1) * 2 + (x === X ? 1 : 0); if (!pts.has(k)) { const a = at(x, y), b = at(X, Y), t = a / (a - b); pts.set(k, [x + (X - x) * t + .5, y + (Y - y) * t + .5]); } return k; };
   for (let y = -1; y < h; y++) for (let x = -1; x < w; x++) {
+    if (x >= 0 && y >= 0 && x < w - 1 && y < h - 1) { const i = y * w + x, on = f[i] > 0; if (on === f[i + 1] > 0 && on === f[i + w] > 0 && on === f[i + w + 1] > 0) continue; } // tutto dentro o tutto fuori: qui il bordo non passa
     const a = at(x, y), b = at(x + 1, y), c = at(x + 1, y + 1), d = at(x, y + 1), k = (a > 0 ? 8 : 0) | (b > 0 ? 4 : 0) | (c > 0 ? 2 : 0) | (d > 0 ? 1 : 0); if (!k || k === 15) continue;
     const T = () => cut(x, y, x + 1, y), R = () => cut(x + 1, y, x + 1, y + 1), B = () => cut(x, y + 1, x + 1, y + 1), L = () => cut(x, y, x, y + 1), on = a + b + c + d > 0;
     const S = k === 1 ? [[B, L]] : k === 2 ? [[R, B]] : k === 3 ? [[R, L]] : k === 4 ? [[T, R]] : k === 6 ? [[T, B]] : k === 7 ? [[T, L]] : k === 8 ? [[L, T]] : k === 9 ? [[B, T]] : k === 11 ? [[R, T]] : k === 12 ? [[L, R]] : k === 13 ? [[B, R]] : k === 14 ? [[L, B]] : k === 5 ? (on ? [[T, L], [B, R]] : [[T, R], [B, L]]) : on ? [[L, B], [R, T]] : [[L, T], [R, B]];
