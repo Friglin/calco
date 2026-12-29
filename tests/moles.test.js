@@ -1,0 +1,13 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { define } from '../js/moles.js';
+/** Pelle con una luce che cambia, un po' di grana e i nei indicati: [x, y, raggio, quanto scuro]. */
+function skin(w, h, spots, { hair = [], shade = .5, grain = 3 } = {}) {
+  let s = 7; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647 - .5, px = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let k = 1 - shade * x / w; for (const [X, Y, r, d] of spots) k *= 1 - d / (1 + Math.exp((Math.hypot(x + .5 - X, y + .5 - Y) - r) * 1.6)); for (const [a, b] of hair) if (Math.abs(y - a - b * x) < 1) k *= .5; px.set([215 * k + rnd() * grain, 160 * k + rnd() * grain, 130 * k + rnd() * grain, 255], (y * w + x) * 4); } return px;
+}
+const disc = (w, h, X, Y, r) => Uint8Array.from({ length: w * h }, (_, i) => Math.hypot(i % w + .5 - X, ((i / w) | 0) + .5 - Y) <= r ? 1 : 0), near = (a, b, e) => assert.ok(Math.abs(a - b) <= e, `${a} invece di ${b}`);
+test('segno grossolano: trova il neo e la sua misura vera, anche fuori centro', () => { const px = skin(120, 120, [[56, 64, 8, .6]]); for (const [x, y, r] of [[60, 60, 24], [50, 66, 14], [64, 60, 34]]) { const L = define({ px, w: 120, h: 120, region: disc(120, 120, x, y, r) }); assert.equal(L.length, 1); near(L[0].x, 56, 1.2); near(L[0].y, 64, 1.2); near(L[0].long, 16, 2.5); assert.ok(L[0].loop.length > 8); } });
+test('un pennello piu\' stretto del neo lo prende quasi tutto', () => { const px = skin(120, 120, [[60, 60, 10, .55]]), [m] = define({ px, w: 120, h: 120, region: disc(120, 120, 60, 60, 8) }); assert.ok(m); assert.ok(m.long > 15); });
+test('pelle liscia, ombra e pelo: non inventa nei', () => { assert.deepEqual(define({ px: skin(120, 120, []), w: 120, h: 120, region: disc(120, 120, 60, 60, 25) }), []); assert.deepEqual(define({ px: skin(120, 120, [], { hair: [[40, .3]] }), w: 120, h: 120, region: disc(120, 120, 60, 58, 25) }), []); });
+test('un neo con un pelo sopra resta un neo solo', () => { const L = define({ px: skin(120, 120, [[60, 58, 8, .6]], { hair: [[40, .3]] }), w: 120, h: 120, region: disc(120, 120, 60, 60, 24) }); assert.equal(L.length, 1); near(L[0].long, 16, 4); });
+test('due nei simili nella stessa passata si segnano entrambi', () => { const L = define({ px: skin(160, 120, [[60, 60, 6, .5], [95, 62, 6, .5]]), w: 160, h: 120, region: disc(160, 120, 78, 60, 34) }); assert.equal(L.length, 2); });
+test('neo chiaro su pelle scura e in ombra', () => { const px = skin(120, 120, [[70, 60, 7, .25]], { shade: .7 }).map((v, i) => i % 4 === 3 ? 255 : v * .45), L = define({ px, w: 120, h: 120, region: disc(120, 120, 66, 60, 20) }); assert.equal(L.length, 1); near(L[0].x, 70, 1.5); });
