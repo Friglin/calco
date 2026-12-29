@@ -76,11 +76,13 @@ void main(){
 
 const SHOW = `#version 300 es
 precision highp float; precision highp sampler2D;
-in vec2 v; out vec4 o; uniform sampler2D uImg,uMask; uniform float uGridOn,uHole,uBox,uTint;
+in vec2 v; out vec4 o; uniform sampler2D uImg,uMask; uniform float uGridOn,uHole,uBox,uTint,uLine;
 ${UVLIB}
 void main(){
   vec3 c=texture(uImg,v).rgb; vec3 s=skinUV(v); float m=smoothstep(.35,.75,texture(uMask,v).r);
-  if(uTint>0.){ float r=texture(uMask,v).r*2.,W=2.; vec2 px=1./vec2(textureSize(uMask,0)); for(int i=0;i<16;i++){ float a=float(i)*2.39996,k=.7+float(i)*.3; float q=exp(-k*k/9.); r+=texture(uMask,v+vec2(cos(a),sin(a))*k*px).r*q; W+=q; } r/=W; m=smoothstep(-.7,.7,(r-.5)/max(fwidth(r),1e-4)); float e=abs(r-.5)/max(fwidth(r),1e-4); c=mix(mix(c,vec3(dot(c,vec3(.33))),.75)*.38,c,m); c=mix(c,vec3(.62,.5,1.),(1.-smoothstep(1.,2.2,e))*step(.02,fwidth(r))); }
+  if(uTint>0.){ // uTint: pixel della maschera per ogni pixel dello schermo. La pendenza si ricava dagli stessi campioni, non da fwidth, che lavora a blocchetti di 2 x 2 e da lontano faceva un bordo a quadretti
+    float K=max(1.,uTint*1.2),r=0.,W=0.,Q=0.; vec2 px=K/vec2(textureSize(uMask,0)),G=vec2(0.); for(int i=0;i<24;i++){ float a=float(i)*2.39996,k=.35+sqrt(float(i))*1.05,q=exp(-k*k/9.); vec2 d=vec2(cos(a),sin(a))*k; float t=texture(uMask,v+d*px).r; r+=t*q; G+=d*(t-.5)*q; Q+=k*k*q*.5; W+=q; } r/=W; G/=Q;
+    float s=length(G),e=(r-.5)/max(s,1e-4)*K/uTint; m=smoothstep(-.7,.7,e); c=mix(mix(c,vec3(dot(c,vec3(.33))),.75)*.38,c,m); c=mix(c,vec3(.62,.5,1.),(1.-smoothstep(uLine-.6,uLine+.6,abs(e)))*smoothstep(.01,.03,s)); }
   if(s.z>0.){
     vec2 q=s.xy/uXf.z, w=fwidth(q);
     if(uGridOn>0.){ vec2 d=abs(fract(q+.5)-.5)/max(w,1e-5); float l=1.-smoothstep(.4,1.3,min(d.x,d.y)); vec2 e=abs(q)/max(w,1e-5); float ax=1.-smoothstep(.8,1.8,min(e.x,e.y));
@@ -169,7 +171,7 @@ export class Renderer {
   }
   setMask(m, w, h) {
     const gl = this.gl, d = new Uint8Array(w * h * 4); for (let i = 0; i < w * h; i++) d[i * 4] = m[i] * 255;
-    this.del(this.maskT); this.maskT = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.maskT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, d); this.par(false);
+    this.maskW = w; this.del(this.maskT); this.maskT = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.maskT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, d); this.par(false);
   }
   /** Zona dei tatuaggi gia' presenti da lasciare libera (0..1), o null. */
   setKeep(m, w, h) { const gl = this.gl; this.del(this.keepT); this.keepT = null; if (!m) return; const d = new Uint8Array(w * h * 4); for (let i = 0; i < w * h; i++) d[i * 4] = m[i] * 255; this.keepT = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.keepT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, d); this.par(false); }
@@ -215,7 +217,7 @@ export class Renderer {
     const gl = this.gl, W = this.canvas.width, H = this.canvas.height; if (o.cut === undefined) this.clear(o.bg); else { gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 0, Math.max(0, Math.round(o.cut)), H); } gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.quad);
     this.bind(this.show, [['uImg', tex], ['uMask', this.maskT], ['uUV', sel ? sel.uvT : this.empty]]); this.xf(this.show, sel, g); const u = this.show.u;
     gl.uniform4f(u.uView, 2 * view.s * this.work[0] / W, -2 * view.s * this.work[1] / H, 2 * view.x / W - 1, 1 - 2 * view.y / H);
-    gl.uniform1f(u.uGridOn, +o.grid || 0); gl.uniform1f(u.uHole, o.hole || 0); gl.uniform1f(u.uBox, o.box ? 1 : 0); gl.uniform1f(u.uTint, o.tint ? 1 : 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.disable(gl.SCISSOR_TEST);
+    gl.uniform1f(u.uGridOn, +o.grid || 0); gl.uniform1f(u.uHole, o.hole || 0); gl.uniform1f(u.uBox, o.box ? 1 : 0); gl.uniform1f(u.uTint, o.tint ? this.maskW / (this.work[0] * view.s) : 0); gl.uniform1f(u.uLine, 1.1 * Math.min(2, globalThis.devicePixelRatio || 1)); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.disable(gl.SCISSOR_TEST);
   }
   /** c: { rx, ry, z, x, y, pop }: angoli, zoom, spostamento in quote dello schermo, 0 = foto piatta e 1 = volume pieno. */
   /** Pixel per cella; il corpo si centra e riempie la vista man mano che esce dalla foto (pop). */
