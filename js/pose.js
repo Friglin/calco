@@ -40,13 +40,5 @@ export function skeleton(Q, F, mask, H, w, h) {
     if (arm && arm.fore && near < 2.2) { const a = seg(x, y, arm.s, arm.e)[0], b = seg(x, y, arm.e, arm.r)[0], k = Math.min(1, Math.abs(a - b) / (.25 * arm.ru)) * .95; move(i, b < a ? 2 : 1, [b < a ? 1 : 2], k); }
     if (hd < 1.3 && ht > .05 && (Q[3][i] > .4 * tot(i) || seg(x, y, ha.e, ha.r)[1] > .85)) { const k = hd < .8 ? .95 : .95 * (1.3 - hd) / .5; move(i, 3, [1, 2, 4, 5, 6, 12, 7, 8, 9], k); }
   }
-  neckOf(Q, F, mask, w, h, tot); return parts;
-}
-/** Collo: fra il mento e la base delle spalle. Solo di fronte, dove il viso da' la misura della testa. */
-function neckOf(Q, F, mask, w, h, tot) {
-  const { p, ok, neck, sw } = F; if (!ok(0, 1, 2)) return; const e = [(p[1][0] + p[2][0]) / 2, (p[1][1] + p[2][1]) / 2], gap = far(p[1], p[2]), up = far(e, neck); if (gap < .16 * up || up < 10 || sw < 2.2 * gap) return; // di profilo gli occhi si toccano
-  const ex = (p[1][0] - p[2][0]) / gap, ey = (p[1][1] - p[2][1]) / gap, nx = p[0][0] - e[0], ny = p[0][1] - e[1]; let X = -ey, Y = ex; if (X * nx + Y * ny < 0) { X = -X; Y = -Y; } // X, Y: verso il mento, a squadra con gli occhi
-  if (Math.abs(nx * ex + ny * ey) > .3 * gap || ((neck[0] - e[0]) * X + (neck[1] - e[1]) * Y) / up < .88) return; // testa girata o piegata: decide la rete da sola
-  const chin = Math.max(1.75 * gap, 2.6 * (nx * X + ny * Y)), base = chin + .62 * (up - chin), half = 1.2 * Math.max(gap, chin / 1.75); if (base - chin < 3) return;
-  const soft = v => Math.min(1, Math.max(0, .5 + v / 3)); for (let i = 0; i < Q[0].length; i++) { if (!mask[i]) continue; const x = i % w - e[0], y = (i / w | 0) - e[1], d = x * X + y * Y, o = Math.abs(x * Y - y * X); if (o > half * 1.15 || d < 0 || d > base + 3 || Q[1][i] + Q[2][i] + Q[3][i] > .5 * tot(i)) continue; const jaw = chin - .55 * gap * (o / half) ** 2, k = Math.min(soft(d - jaw), soft(base - .45 * gap * (o / half) ** 2 - d)) * .92; for (const c of [0, 4, 5, 11]) { const v = Q[c][i] * k; Q[c][i] -= v; Q[10][i] += v; } if (d < jaw - 2 && o < half) { const v = Q[10][i] * .9; Q[10][i] -= v; Q[0][i] += v; } }
+  return parts;
 }
