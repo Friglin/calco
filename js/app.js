@@ -52,7 +52,7 @@ async function setPhoto(im, ai, saved) {
   const full = fit(im, Math.min(R.max, 4096)), work = Math.max(full.width, full.height) <= WORK ? full : fit(full, WORK), sg = fit(work, SEG), w = sg.width, h = sg.height;
   if (!ph) still(work);
   const px = sg.getContext('2d').getImageData(0, 0, w, h).data, k = Math.min(1, Math.sqrt(GRID * GRID * .75 / (w * h))), grid = [Math.round(w * k), Math.round(h * k)]; // stessa quantita' di celle per foto quadrate e panoramiche
-  const old = saved && saved.scan, ok = old && old.w === w && old.h === h && old.kind.length === grid[0] * grid[1] && old.mask.length === Math.ceil(w * h / 8), net = ok && old.v === 22 && old.net || undefined, D = ok && old.D && old.D.length === old.kind.length ? old.D : undefined;
+  const old = saved && saved.scan, ok = old && old.w === w && old.h === h && old.kind.length === grid[0] * grid[1] && old.mask.length === Math.ceil(w * h / 8), net = ok && old.v === 23 && old.net || undefined, D = ok && old.D && old.D.length === old.kind.length ? old.D : undefined;
   const q = await calc('photo', { px, w, h, gw: grid[0], gh: grid[1], net, D, mask: ok ? Uint8Array.from({ length: w * h }, (_, i) => old.mask[i >> 3] >> (i & 7) & 1) : null }); if (turn !== turnPhoto) return { done: Promise.resolve(), gone: true };
   R.setPhoto(full, work); ph = { W: work.width, H: work.height, w, h, lab: q.lab, px, sg, work, even: q.even, mask: q.mask }; if (net) ph.net = net; if (D) ph.D = D; ph.pre = { ...q, net: ph.net, D: ph.D };
   g.grid = grid; S.cm = null; $('ruler').setAttribute('hidden', ''); $('cal').hidden = true;
@@ -643,7 +643,7 @@ const api = {
   work: () => ({ layers: layersOut(), age: S.age, sel: S.sel, params: { part: S.part, depth: S.depth, rel: S.rel, cm: S.cm } }),
   arts: () => [...arts].map(([id, a]) => ({ id, cut: a.cut, name: a.name || '', blob: a.blob, ...(a.sample === undefined ? {} : { sample: a.sample }) })),
   photo: async () => ph ? ph.blob ||= await (await fetch('samples/braccio.jpg')).blob() : null,
-  scan: () => { if (!ph || ph.busy) return null; const b = new Uint8Array(Math.ceil(ph.mask.length / 8)); ph.mask.forEach((v, i) => { if (v) b[i >> 3] |= 1 << (i & 7); }); return { w: ph.w, h: ph.h, mask: b, kind: ph.kind, D: ph.D || null, net: ph.net || null, v: 22, fixed: !!ph.fixed, hand: !!ph.hand, sure: ph.sure, how: ph.how, want: S.want, paint: ph.paint || null, nei: ph.nei || null, fam: ph.fam || null, face: ph.face || null }; },
+  scan: () => { if (!ph || ph.busy) return null; const b = new Uint8Array(Math.ceil(ph.mask.length / 8)); ph.mask.forEach((v, i) => { if (v) b[i >> 3] |= 1 << (i & 7); }); return { w: ph.w, h: ph.h, mask: b, kind: ph.kind, D: ph.D || null, net: ph.net || null, v: 23, fixed: !!ph.fixed, hand: !!ph.hand, sure: ph.sure, how: ph.how, want: S.want, paint: ph.paint || null, nei: ph.nei || null, fam: ph.fam || null, face: ph.face || null }; },
   found: () => ph && ph.zones ? ph.zones.slice(0, 1).map(z => PARTS[z.part][0]).join() : '',
   thumb: async (m = 480) => { if (!ph) return null; for (const l of S.layers) { layerTex(l); if (l.dirty || !l.uvT) wrap(l); } const c = R.export(S.layers, g, AGES[S.age][1], false), k = Math.min(1, m / Math.max(c.width, c.height)), t = canvas(c.width * k, c.height * k), x = t.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, t.width, t.height); draw(); return new Promise(r => t.toBlob(r, 'image/jpeg', .82)); },
   apply: w => { mark(); restore(JSON.stringify({ sel: Math.min(w.sel, w.layers.length - 1), age: w.age, l: w.layers })); },

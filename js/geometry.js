@@ -305,6 +305,27 @@ function seamless(m, base, { L, A, B }, w, h) {
 }
 
 /**
+ * Lo spazio stretto fra braccio e busto, o fra le gambe: la rete ci vede lo sfondo, ma lisciare il bordo e chiudere i buchi lo ricoprono di pelle.
+ * Qui si riapre dove la rete e' convinta (bg oltre .5, senza tatuaggio) e c'e' pelle da due parti opposte; da li' si allarga ai vicini
+ * che hanno il colore di quello sfondo e non della pelle accanto. Sul contorno esterno non cambia niente. Cambia m.
+ */
+export function gaps(m, { bg, ink, skin }, { L, A, B }, w, h) {
+  const n = w * h, far = Math.max(w, h) * .12, b = new Uint8Array(n), hit = new Uint8Array(n); let some = false;
+  for (let i = 0; i < n; i++) if (m[i] && bg[i] > .5 && !(ink && ink[i] > .3)) { b[i] = 1; some = true; } if (!some) return m;
+  const scan = (lines, len, step, line) => { for (let l = 0; l < lines; l++) { let from = -1; for (let k = 0; k < len; k++) { const i = l * line + k * step; if (!m[i] || b[i]) continue; if (from >= 0 && k - from > 1 && k - from <= far) for (let q = from + 1; q < k; q++) { const j = l * line + q * step; if (b[j]) hit[j] = 1; } from = k; } } };
+  scan(h, w, 1, w); scan(w, h, w, 1);
+  const { at, list } = zones(new Uint8Array(n), hit, w, h), big = new Uint8Array(list.length + 1); for (const z of list) if (z.area > .00008 * n) big[z.id] = 1; // le briciole restano pelle
+  const reach = Math.round(Math.max(w, h) * .04), mid = v => { v.sort((a, b) => a - b); return v[v.length >> 1]; }, cut = new Uint8Array(n);
+  for (const z of list) { if (!big[z.id]) continue; let l = w, r = 0, t = h, d = 0, edge = []; for (let i = 0; i < n; i++) if (at[i] === z.id) { const x = i % w, y = i / w | 0; if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > d) d = y; cut[i] = 1; edge.push(i); }
+    const S = [[], [], []], G = [[], [], []]; for (let y = Math.max(0, t - reach); y <= Math.min(h - 1, d + reach); y++) for (let x = Math.max(0, l - reach); x <= Math.min(w - 1, r + reach); x++) { const i = y * w + x, to = at[i] === z.id ? G : m[i] && !at[i] && skin[i] > .95 ? S : null; if (to) { to[0].push(L[i]); to[1].push(A[i]); to[2].push(B[i]); } }
+    if (S[0].length < 50 || !edge.some(i => { for (let y = -2; y < 3; y++) for (let x = -2; x < 3; x++) if (at[i + y * w + x] !== z.id) return false; return true; })) continue; // una striscia sottile e' solo un bordo impreciso: non si allarga
+    const g = G.map(mid), v = S.map((q, k) => mid(q) - g[k]), len = v[0] * v[0] + v[1] * v[1] + v[2] * v[2]; if (len < 100) continue; // sfondo dello stesso colore della pelle: non si indovina
+    for (let k = 0; k < reach && edge.length; k++) { const next = []; for (const i of edge) { const x = i % w; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) { if (j < 0 || j >= n || !m[j] || cut[j] || (ink && ink[j] > .3)) continue; const a = L[j] - g[0], b = A[j] - g[1], c = B[j] - g[2], q = (a * v[0] + b * v[1] + c * v[2]) / len; if (q > (skin[j] > .97 ? .15 : .45) || a * a + b * b + c * c - q * q * len > .5 * len) continue; cut[j] = 1; next.push(j); } } edge = next; }
+  }
+  for (let i = 0; i < n; i++) if (cut[i]) m[i] = 0; return m;
+}
+
+/**
  * Unisce la rete neurale (probabilita' di sfondo, capelli, pelle) con il colore.
  * La rete a volte prende la pelle nuda per vestiti: li' decide il colore di quel cliente.
  * Ritorna null se la rete non ha visto abbastanza pelle.
@@ -322,7 +343,7 @@ export function fuse(lab, even, w, h, ai) {
   grow(false); const base = Uint8Array.from(m); grow(true); seamless(m, base, even, w, h);
   const not = ai.bg.map((v, i) => ai.ink && ai.ink[i] > .3 ? 0 : 1 - ai.skin[i]);
   const sure = ai.skin.map((v, i) => v > .7 ? 1 : ai.ink ? ai.ink[i] : 0); // dove la rete e' convinta che sia pelle il lato in ombra resta, anche se e' grigio
-  return cleanMask(trimEdge(cleanMask(m, w, h, not), even, mu, w, h, sure), w, h, not);
+  return gaps(cleanMask(trimEdge(cleanMask(m, w, h, not), even, mu, w, h, sure), w, h, not), ai, even, w, h);
 }
 
 /**
