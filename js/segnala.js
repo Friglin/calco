@@ -2,7 +2,7 @@
 // Le foto nella schermata si vedono in chiaro, perche' spesso sono la causa del problema; nomi e caselle sono coperti. Chi invia vede prima l'immagine e puo' toglierla. Parte solo premendo Invia.
 const $ = id => document.getElementById(id), el = (t, o = {}, ...c) => { const e = Object.assign(document.createElement(t), o); e.append(...c); return e; };
 /** Dove arrivano dal sito. Vuoto: la linguetta non c'e'. Su claude.ai vanno nell'archivio dell'artefatto. */
-export const POST = '';
+export const POST = 'https://jhszqtispjoolveowmhe.supabase.co/functions/v1/segnala';
 const NAMES = '#proj,#go-list,#h-grid,#s-head,#s-known,#memo,#ask,#pick-list,#report,#ch-side,#ch-log,#ch-t,#versions'; // qui possono esserci nomi di clienti o testi loro
 const SIDE = 1280, FAT = 220000; // lato e peso massimi dell'immagine: l'archivio di claude.ai tiene 256 KB a segnalazione
 const NIL = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', DB = 'pt-segnala', ls = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); return true; } catch { return false; } } };
