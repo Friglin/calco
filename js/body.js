@@ -36,7 +36,7 @@ export function skinMaps(o, w, h) {
 }
 
 /** Quello che serve per rifare zone, volume e scala senza ripassare la rete: poco piu' di mezzo MB, si salva nel progetto. */
-export const pack = o => ({ seg: { ...o.seg, d: Uint8Array.from(soft(o.seg.d, 16, o.seg.w * o.seg.h), v => Math.round(v * 255)) }, geo: o.geo, tok: o.tok, ...(o.pose ? { pose: o.pose } : {}), ...(o.side ? { side: { ...o.side, d: Int8Array.from(o.side.d, v => Math.max(-127, Math.min(127, Math.round(v * 16)))) } } : {}), ...(o.fin && o.fin.d.length >= 5 * o.fin.w * o.fin.h ? { ink: { w: o.fin.w, h: o.fin.h, d: Uint8Array.from(map(o.fin.d, 4, o.fin.w, o.fin.h), v => Math.round(255 / (1 + Math.exp(-v)))) } } : {}) });
+export const pack = o => ({ seg: { ...o.seg, d: Uint8Array.from(soft(o.seg.d, 16, o.seg.w * o.seg.h), v => Math.round(v * 255)) }, geo: o.geo, tok: o.tok, ...(o.pose ? { pose: o.pose } : {}), ...(o.back ? { back: o.back } : {}), ...(o.side ? { side: { ...o.side, d: Int8Array.from(o.side.d, v => Math.max(-127, Math.min(127, Math.round(v * 16)))) } } : {}), ...(o.fin && o.fin.d.length >= 5 * o.fin.w * o.fin.h ? { ink: { w: o.fin.w, h: o.fin.h, d: Uint8Array.from(map(o.fin.d, 4, o.fin.w, o.fin.h), v => Math.round(255 / (1 + Math.exp(-v)))) } } : {}) });
 const probs = seg => seg.d instanceof Uint8Array ? Float32Array.from(seg.d, v => v / 255) : soft(seg.d, 16, seg.w * seg.h);
 export const headMap = (o, w, h) => G.bilinear(map(probs(o.seg), 3, o.seg.w, o.seg.h), o.seg.w, o.seg.h, w, h);
 
@@ -70,17 +70,18 @@ function follow(Q, edge, mask, w, h, pull = 12) {
 const FAMS = { braccio: ['braccio', 'avambraccio', 'mano'], gamba: ['coscia', 'polpaccio', 'piede'] }, CF = Object.fromEntries(Object.entries(FAMS).map(([k, v]) => [k, v.map(q => ORDER.indexOf(G.KINDS.indexOf(q)))]));
 /** Oltre questa quota di pelle contesa fra braccio e gamba conviene avvisare che i nomi vanno controllati: su 272 foto vere prende 11 errori su 12 e disturba una volta su cento nelle foto normali. */
 export const ASK = .12;
-/** La rete dice a parte se il corpo e' di fronte o di spalle: quando ne e' sicura (oltre FACE), per ogni persona la schiena vista di fronte passa a petto e addome, e viceversa. Quando non lo e', ritorna true se la persona principale mostra soprattutto il busto (conviene avvisare). face: 'davanti' o 'dietro', la risposta data nei progetti salvati prima, vale solo per chi e' incerto. Cambia P. */
-const FACE = 3.5, [BACK, CHEST] = ['schiena', 'petto'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)));
+/** Davanti o di spalle: lo dice a parte la rete, una persona alla volta (o.back, un conto semplice sugli strati profondi, + = di spalle; tre decimi della vecchia risposta di o.tok). La schiena vista di fronte passa a petto e addome, e viceversa, anche quando la rete e' poco sicura: meglio un verso solo che un busto a pezze. Se la vecchia risposta e' sicura (oltre FACE), per smentirla serve piu' di SHY. Ritorna true se sono incerte tutte e due per la persona principale e si vede soprattutto il busto (conviene avvisare). Senza o.back, nelle letture vecchie, si decide solo oltre FACE. face: 'davanti' o 'dietro', la risposta data nei progetti salvati prima, vale solo per chi e' incerto. Cambia P. */
+const FACE = 3.5, SHY = 1, [BACK, CHEST] = ['schiena', 'petto'].map(k => ORDER.indexOf(G.KINDS.indexOf(k)));
 function facing(o, P, mask, w, h, face) {
-  const n = w * h, F = G.bilinear(map(o.tok.d, 2, o.tok.w, o.tok.h), o.tok.w, o.tok.h, w, h), { at, list } = G.zones(new Uint8Array(n), mask, w, h), S = new Float32Array(list.length + 1), T = new Float32Array(list.length + 1), C = new Float32Array(list.length + 1), B = new Float32Array(list.length + 1);
-  for (let i = 0; i < n; i++) if (mask[i]) { const t = P[BACK][i] + P[CHEST][i] + P[BELLY][i]; S[at[i]] += F[i] * t; T[at[i]] += t; C[at[i]] += P[CHEST][i]; B[at[i]] += P[BELLY][i]; }
+  const n = w * h, old = G.bilinear(map(o.tok.d, 2, o.tok.w, o.tok.h), o.tok.w, o.tok.h, w, h), K = o.back && G.bilinear(Float32Array.from(o.back.d), o.back.w, o.back.h, w, h), least = K ? 0 : FACE, { at, list } = G.zones(new Uint8Array(n), mask, w, h), S = new Float32Array(list.length + 1), N = new Float32Array(list.length + 1), T = new Float32Array(list.length + 1), C = new Float32Array(list.length + 1), B = new Float32Array(list.length + 1);
+  for (let i = 0; i < n; i++) if (mask[i]) { const t = P[BACK][i] + P[CHEST][i] + P[BELLY][i]; S[at[i]] += old[i] * t; if (K) N[at[i]] += K[i] * t; T[at[i]] += t; C[at[i]] += P[CHEST][i]; B[at[i]] += P[BELLY][i]; }
   let top = 0, all = 0; for (let i = 0; i < n; i++) all += mask[i]; T.forEach((v, i) => { if (v > T[top]) top = i; });
-  const f = S.map((v, i) => T[i] > 20 ? v / T[i] : 0), unsure = T[top] > Math.max(20, .2 * all) && Math.abs(f[top]) <= FACE; if (face) f.forEach((v, i) => { if (T[i] > 20 && Math.abs(v) <= FACE) f[i] = face === 'davanti' ? 2 * FACE : -2 * FACE; }); if (!f.some(v => Math.abs(v) > FACE)) return unsure;
+  const shy = S.map(() => 1), f = S.map((s, i) => { if (T[i] <= 20) return 0; const v = s / T[i], was = Math.abs(v) > FACE, x = K ? .3 * v - N[i] / T[i] : v; shy[i] = +!(was || K && Math.abs(x) > SHY); return was && Math.abs(x) <= SHY ? v : x; });
+  const unsure = T[top] > Math.max(20, .2 * all) && !!shy[top]; if (face) f.forEach((v, i) => { if (T[i] > 20 && shy[i]) f[i] = face === 'davanti' ? 2 * FACE : -2 * FACE; }); if (!f.some(v => Math.abs(v) > least)) return unsure;
   const r = Math.max(2, Math.round(Math.max(w, h) / 12)), [c, b] = [CHEST, BELLY].map(k => G.blur(P[k].map((v, i) => mask[i] ? v : 0), w, h, r, 2)); // dove la rete vedeva solo schiena decidono i dintorni, poi tutta la persona
   for (let i = 0; i < n; i++) { if (!mask[i]) continue; const v = f[at[i]];
-    if (v > FACE) { const z = .03 / (C[at[i]] + B[at[i]] + 1e-6), x = P[CHEST][i] + .05 * c[i] + z * C[at[i]] + 1e-6, y = P[BELLY][i] + .05 * b[i] + z * B[at[i]] + 1e-6, q = x / (x + y); P[CHEST][i] += P[BACK][i] * q; P[BELLY][i] += P[BACK][i] * (1 - q); P[BACK][i] = 0; }
-    else if (v < -FACE) { P[BACK][i] += P[CHEST][i] + P[BELLY][i]; P[CHEST][i] = P[BELLY][i] = 0; } }
+    if (v > least) { const z = .03 / (C[at[i]] + B[at[i]] + 1e-6), x = P[CHEST][i] + .05 * c[i] + z * C[at[i]] + 1e-6, y = P[BELLY][i] + .05 * b[i] + z * B[at[i]] + 1e-6, q = x / (x + y); P[CHEST][i] += P[BACK][i] * q; P[BELLY][i] += P[BACK][i] * (1 - q); P[BACK][i] = 0; }
+    else if (v < -least) { P[BACK][i] += P[CHEST][i] + P[BELLY][i]; P[CHEST][i] = P[BELLY][i] = 0; } }
   return unsure;
 }
 /** Fianco: dentro il busto lo decide un pezzo della rete fatto apposta (o.side, addestrato su foto vere segnate a mano), perche' le zone colorano petto, pancia e schiena fino al contorno. Si chiama per ultimo e non esce dal busto: braccia, spalle, gambe e collo restano come sono. Cambia kind. */
