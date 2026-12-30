@@ -1,6 +1,6 @@
 // «Segnala un problema»: chi prova Calco scrive cosa non va, qui si aggiungono versione e dispositivo. Non parte niente da solo e non si allega nessuna foto.
 /** Indirizzo pubblico del modulo che raccoglie le segnalazioni. Vuoto: resta solo Condividi o Copia. */
-export const FORM = '';
+export const FORM = 'https://jazzy-litter-03d.notion.site/44649ec6940a818f957bf396641bff96?pvs=105';
 export const HOW = [['alta', 'Mi ferma'], ['media', 'Mi rallenta'], ['bassa', 'Con calma']];
 /** Dispositivo in parole: 'iPhone, Safari', 'Windows, Chrome'. touch: punti di tocco, perche' un iPad si presenta come un Mac. */
 export function device(ua = '', touch = 0) {
