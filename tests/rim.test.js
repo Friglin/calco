@@ -18,3 +18,12 @@ test('sfondo dello stesso colore della pelle: resta quello che dice la rete', ()
   assert.ok(wrong(r, arm) < 450, String(wrong(r, arm)));
 });
 test('maschera vuota o piena: non cambia', () => { const lab = photo(() => SKIN), ai = { skin: none(), ink: none() }; assert.equal(snap(new Uint8Array(w * h), ai, lab, w, h).some(v => v), false); assert.equal(snap(new Uint8Array(w * h).fill(1), { skin: none().fill(1), ink: none() }, lab, w, h).every(v => v === 1), true); });
+test('lo spazio stretto fra braccio e busto resta aperto anche se il suo colore somiglia alla pelle', () => {
+  const slot = (x, y) => y > 20 && x > 82 && x < 90, body = (x, y) => y > 20 && x > 62 && x < 110 && !slot(x, y), lab = photo((x, y) => body(x, y) ? SKIN : slot(x, y) ? [222, 178, 140] : null, [40, 70, 160]), m = Uint8Array.from(map((x, y) => body(x, y) ? 1 : 0)), filled = r => { let n = 0; for (let y = 40; y < 190; y++) for (let x = 84; x < 89; x++) n += r[y * w + x]; return n; };
+  const ai = { skin: map((x, y) => body(x, y) ? .95 : .15), ink: none(), cloth: none(), face: none() }, bg = map((x, y) => body(x, y) ? .03 : .85);
+  assert.ok(filled(snap(m, ai, lab, w, h)) > 300, 'senza sfondo'); assert.equal(filled(snap(m, { ...ai, bg }, lab, w, h)), 0);
+});
+test('un dito che la rete taglia in due resta intero: ha il colore della pelle', () => {
+  const cut = (x, y) => x > 90 && x < 110 && y > 66 && y < 72, lab = photo((x, y) => hand(x, y) && SKIN), m = Uint8Array.from(map((x, y) => hand(x, y) && !cut(x, y) ? 1 : 0));
+  const r = snap(m, { skin: map((x, y) => cut(x, y) ? .4 : hand(x, y) ? .95 : .05), ink: none(), cloth: none(), face: none(), bg: map((x, y) => cut(x, y) ? .6 : hand(x, y) ? .03 : .95) }, lab, w, h); let n = 0; for (let y = 67; y < 72; y++) for (let x = 93; x < 108; x++) n += r[y * w + x]; assert.equal(n, 75);
+});

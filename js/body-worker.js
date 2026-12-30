@@ -14,7 +14,7 @@ async function take(url, tell) {
 /** Con piu' processori (sito servito isolato, vedi tools/site/sw.js) la rete va due o tre volte piu' veloce; se non partono si ricomincia con uno. */
 const CORES = self.crossOriginIsolated ? Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - (navigator.hardwareConcurrency > 4 ? 2 : 1))) : 1;
 async function load(tell, lite) { // lite: motore in piu', legge solo i riquadri e non serve lo scheletro
-  const total = 33164735 + 11815498 + 12623834; let a = 0, c = 0, e = 0; const up = () => tell(Math.min(1, (a + c + e) / total));
+  const total = 33963309 + 11815498 + 12623834; let a = 0, c = 0, e = 0; const up = () => tell(Math.min(1, (a + c + e) / total));
   const [net, wasm, bones] = await Promise.all([take(base + 'body-model.wasm', v => { a = v; up(); }), take(base + 'ort-wasm-simd-threaded.wasm', v => { c = v; up(); }), lite ? null : take(base + 'pose-model.wasm', v => { e = v; up(); }).catch(() => { e = 12623834; up(); return null; })]); // la rete e' un .onnx: l'estensione serve solo al server
   const go = async cores => {
     const ort = await import(base + 'ort.wasm.min.mjs' + (cores < CORES ? '?uno' : '')); Object.assign(ort.env.wasm, { numThreads: cores, initTimeout: cores > 1 ? 10000 : 0, wasmBinary: wasm.buffer, wasmPaths: { mjs: base + 'ort-wasm-simd-threaded.mjs', wasm: base + 'ort-wasm-simd-threaded.wasm' } });

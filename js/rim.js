@@ -3,9 +3,10 @@ import * as G from './geometry.js';
 
 /**
  * band: larghezza della fascia incerta (parte del lato lungo); g, look: quadretti di colore e quanto lontano si guardano; sig, wl, col, cap: peso dei colori;
- * net: peso della rete; edge, tie: quanto un bordo della foto separa e quanto due punti uguali stanno insieme; alien, like, wide, puff: vedi strangers.
+ * span, sure, own, core, firm: vedi slits; net: peso della rete; edge, tie: quanto un bordo della foto separa e quanto due punti uguali stanno insieme; alien, like, wide, puff: vedi strangers.
  */
-export const RIM = { band: .011, g: 8, look: 4, sig: 5, wl: .5, net: .5, col: 1, cap: 4, edge: 6, tie: 14, turns: 40, rounds: 2, doubt: .3, wide: 11, alien: 260, like: 120, puff: 3 };
+export const RIM = { band: .011, g: 8, look: 4, sig: 5, wl: .5, net: .5, col: 1, cap: 4, edge: 6, tie: 14, turns: 40, rounds: 2, doubt: .3, wide: 11,
+  span: .06, sure: .5, own: 150, core: 2, firm: .7, alien: 260, like: 120, puff: 3 };
 
 /** Passi (8 vicini) dai punti dove on vale v, fino a most; 255 piu' lontano. */
 function reach(on, v, w, h, most) {
@@ -21,6 +22,19 @@ function swatches(on, lab, w, h, g) {
   for (let y = 0, i = 0; y < h; y++) { const row = (y / g | 0) * W; for (let x = 0; x < w; x++, i++) if (on[i]) { const j = row + (x / g | 0); k[j]++; l[j] += L[i]; a[j] += A[i]; b[j] += B[i]; } }
   for (let j = 0; j < W * H; j++) { if (k[j]) { l[j] /= k[j]; a[j] /= k[j]; b[j] /= k[j]; } k[j] = k[j] >= g * g * .2 ? 1 : 0; }
   return { W, H, k, c };
+}
+/**
+ * Fuori sicuro in uno spazio stretto: la rete ci vede lo sfondo, c'e' pelle o stoffa da due parti opposte (braccio e busto, braccio e pantaloncino, due dita)
+ * e il colore non e' quello della pelle li' vicino. Un dito che la rete taglia ha il colore della pelle e resta da decidere.
+ * span: spazio piu' largo (parte del lato lungo); sure: quanto la rete ci vede lo sfondo; own: quanto il colore e' lontano dalla pelle; core: solo i punti ben dentro;
+ * firm: da qui in su basta la rete. F: colori della pelle sicura.
+ */
+function slits(m, { bg, ink, cloth }, out, F, [L, A, B], w, h, o) {
+  const n = w * h, hit = new Uint8Array(n), far = Math.max(w, h) * o.span, g = o.g, r = o.look, { W, H } = F;
+  const unlike = i => { const x = (i % w) / g | 0, y = (i / w | 0) / g | 0; let k = 0; for (let a = Math.max(0, y - r); a <= Math.min(H - 1, y + r); a++) for (let b = Math.max(0, x - r); b <= Math.min(W - 1, x + r); b++) { const e = a * W + b; if (!F.k[e]) continue; k++; if (o.wl * (L[i] - F.c[0][e]) ** 2 + 2 * (A[i] - F.c[1][e]) ** 2 + 2 * (B[i] - F.c[2][e]) ** 2 < o.own) return false; } return k > 0; };
+  const see = i => { if (!hit[i]) hit[i] = !m[i] && bg[i] > o.sure && out[i] > 1 && !(ink && ink[i] > .3) && unlike(i) ? 1 : 2; };
+  const scan = (lines, len, step, line) => { for (let l = 0; l < lines; l++) { let from = -1; for (let k = 0; k < len; k++) { const i = l * line + k * step; if (!m[i] && !(cloth && cloth[i] > .5)) continue; if (from >= 0 && k - from > 1 && k - from <= far) for (let q = from + 1; q < k; q++) see(l * line + q * step); from = k; } } };
+  scan(h, w, 1, w); scan(w, h, w, 1); const core = new Uint8Array(n), e = o.core; for (let i = 0; i < n; i++) { if (hit[i] !== 1) continue; const x = i % w; let ok = 1; for (let a = -e; a <= e && ok; a++) for (let b = -e; b <= e; b++) { const j = i + a * w + b; if (x + b < 0 || x + b >= w || j < 0 || j >= n) continue; if (hit[j] !== 1) { ok = 0; break; } } core[i] = ok; } for (let i = 0; i < n; i++) if (hit[i] && !m[i] && bg[i] > o.firm && out[i] > 2 && !(ink && ink[i] > .3)) core[i] = 1; return core;
 }
 const mid = v => { v.sort((a, b) => a - b); return v[v.length >> 1]; };
 
@@ -48,9 +62,11 @@ export function snap(m, ai, { L, A, B }, w, h, o = RIM) {
 function once(m, ai, lab, w, h, o) {
   const n = w * h, [L, A, B] = lab, { ink, skin } = ai, g = o.g, R = Math.max(3, Math.round(Math.max(w, h) * o.band)), inn = reach(m, 0, w, h, R), out = reach(m, 1, w, h, R), odd = strangers(m, inn, out, ai, lab, w, h, o, R);
   const S = new Uint8Array(n), N = new Uint8Array(n), id = new Int32Array(n).fill(-1), list = new Int32Array(n); let z = 0;
-  for (const par of [0, 1]) for (let y = 0; y < h; y++) for (let x = (y + par) & 1, i = y * w + x; x < w; x += 2, i += 2) { if (m[i] && inn[i] > R && !(odd && odd[i] <= o.puff) && (skin[i] > o.doubt || (ink && ink[i] > .3))) S[i] = 1; else if (!m[i] && out[i] > R) N[i] = 1; else { id[i] = z; list[z++] = i; } } // prima le caselle bianche, poi le nere
+  for (let i = 0; i < n; i++) if (m[i] && inn[i] > R && !(odd && odd[i] <= o.puff) && (skin[i] > o.doubt || (ink && ink[i] > .3))) S[i] = 1;
+  const F = swatches(ink ? S.map((v, i) => v && ink[i] <= .3 ? 1 : 0) : S, lab, w, h, g), slit = ai.bg ? slits(m, ai, out, F, lab, w, h, o) : null;
+  for (const par of [0, 1]) for (let y = 0; y < h; y++) for (let x = (y + par) & 1, i = y * w + x; x < w; x += 2, i += 2) { if (S[i]) continue; if (!m[i] && (out[i] > R || (slit && slit[i] === 1))) N[i] = 1; else { id[i] = z; list[z++] = i; } } // prima le caselle bianche, poi le nere
   if (!z) return m;
-  const F = swatches(ink ? S.map((v, i) => v && ink[i] <= .3 ? 1 : 0) : S, lab, w, h, g), K = swatches(N, lab, w, h, g), { W, H } = F, q = o.look, near = new Array(W * H), s2 = 2 * o.sig * o.sig;
+  const K = swatches(N, lab, w, h, g), { W, H } = F, q = o.look, near = new Array(W * H), s2 = 2 * o.sig * o.sig;
   const around = j => { const X = j % W, Y = j / W | 0, f = [], k = []; for (let a = Math.max(0, Y - q); a <= Math.min(H - 1, Y + q); a++) for (let b = Math.max(0, X - q); b <= Math.min(W - 1, X + q); b++) { const d = (a - Y) ** 2 + (b - X) ** 2; if (d > q * q + 1) continue; const e = a * W + b, far = 1 + d / (q * q) * .5; if (F.k[e]) f.push(F.c[0][e], F.c[1][e], F.c[2][e], far); if (K.k[e]) k.push(K.c[0][e], K.c[1][e], K.c[2][e], far); } return near[j] = [f, k]; };
   const best = (c, l, a, b) => { let d = 1e9; for (let e = 0; e < c.length; e += 4) { const x = l - c[e], y = a - c[e + 1], t = b - c[e + 2], v = (o.wl * x * x + 2 * y * y + 2 * t * t) * c[e + 3]; if (v < d) d = v; } return d; };
   const x = new Float32Array(z), t = new Float32Array(z), u = new Float32Array(z), J = new Int32Array(z * 4), C = new Float32Array(z * 4), e2 = 2 / (o.edge * o.edge), T = new Float32Array(z);
