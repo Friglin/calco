@@ -172,6 +172,15 @@ export function looks(o, W, H) {
   if (a * c < .8 * W * H) add(l, t, a, c); const lo = Math.min(a, c), L = Math.max(a, c); if (a * c > .45 * W * H || L < 1.35 * lo) return out; // le finestre servono solo alle persone lontane: da vicino tolgono contesto e basta
   const q = Math.max(1.1 * lo, L / 2.2), n = Math.min(3, Math.max(2, Math.ceil((L - .2 * q) / (.8 * q)))); for (let i = 0; i < n; i++) { const e = (L - q) * i / (n - 1); if (c >= a) add(l, t + e, a, q); else add(l + e, t, q, c); } return out;
 }
+/** Un altro sguardo sul busto di chi e' piccolo nella foto (piu' persone, figura intera): spalle, collo e schiena da vicino si distinguono molto meglio. seen: i riquadri gia' scelti da looks. Stesso formato di looks. */
+export function busts(o, W, H, seen = [], most = 2) {
+  const { w, h } = o.seg, n = w * h, P = soft(o.seg.d, 16, n), on = new Uint8Array(n); for (let i = 0; i < n; i++) { let t = 0; for (const c of [7, 8, 9, 13, 14, 15]) t += P[c * n + i]; on[i] = +(t > .5); }
+  const near = G.blur(Float32Array.from(on), w, h, Math.max(1, Math.round(Math.max(w, h) / 90)), 2).map(v => +(v > .12)), { at, list } = G.zones(new Uint8Array(n), Uint8Array.from(near), w, h), box = new Map(list.map(z => [z.id, [w, h, 0, 0, 0]])); // le spalline e il costume non spezzano il busto
+  for (let i = 0; i < n; i++) if (on[i]) { const b = box.get(at[i]); if (!b) continue; const x = i % w, y = i / w | 0; b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x + 1); b[3] = Math.max(b[3], y + 1); b[4]++; }
+  return [...box.values()].filter(b => b[4] > .004 * n).sort((a, b) => b[4] - a[4]).slice(0, most).map(([l, t, r, b]) => {
+    const u = (r - l) / w * W, v = (b - t) / h * H, d = Math.max(u, v), cx = (l + r) / 2 / w * W, cy = (t + b) / 2 / h * H, X = Math.max(.7 * u, .55 * d), x0 = Math.max(0, cx - X), x1 = Math.min(W, cx + X), y0 = Math.max(0, cy - Math.max(.8 * v, .55 * d)), y1 = Math.min(H, cy + Math.max(.8 * v, .55 * d)); return { x: x0 / W, y: y0 / H, w: (x1 - x0) / W, h: (y1 - y0) / H };
+  }).filter(q => Math.min(q.w * W, q.h * H) > 40 && q.w * q.h < .5 * Math.min(1, ...seen.filter(s => s.x <= q.x + .02 && s.y <= q.y + .02 && s.x + s.w >= q.x + q.w - .02 && s.y + s.h >= q.y + q.h - .02).map(s => s.w * s.h)));
+}
 /** Unisce alle zone della foto intera quelle lette nei riquadri: near = [{ q, seg }], keep = quanto contano i riquadri. Verso i bordi di un riquadro, dove manca il contesto, conta di meno. Ritorna la nuova mappa. */
 export function graftSeg(seg, near, keep = .6) {
   const { w, h } = seg, n = w * h, P = soft(seg.d, 16, n), A = new Float32Array(n), C = new Float32Array(16 * n);
