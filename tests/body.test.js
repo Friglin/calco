@@ -64,6 +64,12 @@ test('verso incerto: lo segnala, e la risposta vale; se la rete e\' sicura o il 
   assert.deepEqual(run(half, 1, 'davanti').slice(1), ['addome', 'addome']); assert.deepEqual(run(half, 1, 'dietro').slice(1), ['schiena', 'schiena']); assert.deepEqual(run(half, 6, 'dietro').slice(1), ['addome', 'addome']);
 });
 
+test('davanti o di spalle: decide il pezzo nuovo anche contro la vecchia risposta, un busto solo non resta a pezze', () => {
+  const run = (back, f = 6) => { const o = net(x => x < 80 ? 'schiena' : 'addome'); o.tok.d.fill(f, 600, 900); o.back = { w: 12, h: 9, d: new Float32Array(108).fill(back) }; return [o, pack(o)].map(q => { const r = kindsOf(q, all, w, h); return [r.turn, ...new Set(r.kind)].map(v => typeof v === 'number' ? KINDS[v] : v); }); };
+  for (const r of run(5)) assert.deepEqual(r, [false, 'schiena']); for (const r of run(-5, -6)) { assert.equal(r[0], false); assert.ok(!r.includes('schiena')); } for (const r of run(.8, 0)) assert.deepEqual(r, [true, 'schiena']);
+  for (const r of run(2.5)) assert.ok(r[0] === false && !r.includes('schiena')); // la vecchia e' sicura (davanti) e la nuova la smentisce appena: resta davanti
+});
+
 test('secondo sguardo: sceglie mani e piedi piccoli, non quelli che riempiono la foto', () => {
   const K = f => Uint8Array.from({ length: n }, (_, i) => KINDS.indexOf(f(i % w, i / w | 0))), small = closeups(K((x, y) => x > 120 && y > 80 ? 'mano' : 'addome'), all, w, h);
   assert.equal(small.length, 1); const q = small[0]; assert.ok(q.x > .5 && q.x < .75 && q.y > .3 && q.y < .67 && q.x + q.w > .99, JSON.stringify([q.x, q.y, q.w, q.h]));
