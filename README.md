@@ -3,7 +3,7 @@
 Il software per studi di tatuaggi: mostra un tatuaggio sulla foto di un cliente seguendo volume e centimetri reali della pelle.
 Gira tutto nel browser: nessun server, la foto non lascia il dispositivo.
 
-    pip install onnx && sh tools/fetch_ai.sh   # una volta: prepara la rete in vendor/ (circa 57 MB, non nel repo)
+    pip install onnx && sh tools/fetch_ai.sh   # una volta: prepara la rete in vendor/ (circa 56 MB, non nel repo)
     npm start     # poi apri http://localhost:8080
     npm test      # precisione della geometria
 
