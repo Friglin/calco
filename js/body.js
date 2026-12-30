@@ -103,7 +103,7 @@ export function kindsOf(o, mask, w, h, fam = null, face = null) {
   const turn = facing(o, P, mask, w, h, face);
   // solo fra celle di pelle: lo sfondo non deve pesare sul bordo
   const den = G.blur(mask, w, h, r, 2), Q = P.map(p => { const f = G.blur(p.map((v, i) => mask[i] ? v + 1e-4 : 0), w, h, r, 2); return f; });
-  const g = o.geo && o.geo.w * o.geo.h, H = g && G.bilinear(o.geo.d.subarray(3 * g, 4 * g), o.geo.w, o.geo.h, w, h), F = o.pose && frameOf(o.pose, w, h, mask); if (F) skeleton(Q, F, mask, H, w, h); // braccia davanti al corpo, gomito e collo: li decide lo scheletro, dove e' sicuro
+  const g = o.geo && o.geo.w * o.geo.h, H = g && G.bilinear(o.geo.d.subarray(3 * g, 4 * g), o.geo.w, o.geo.h, w, h), F = o.pose && frameOf(o.pose, w, h, mask); if (F) skeleton(Q, F, mask, H, w, h); // braccia davanti al corpo e gomito: li decide lo scheletro, dove e' sicuro
   if (o.edge) follow(Q, o.edge, mask, w, h);
   if (!o.side) for (let i = 0; i < n; i++) if (mask[i]) { const a = Q[BACK][i], b = Q[CHEST][i] + Q[BELLY][i], m = Math.min(a, b); if (m < .25 * (a + b)) continue; Q[SIDE][i] += 2 * m; Q[BACK][i] -= m; Q[CHEST][i] *= 1 - m / b; Q[BELLY][i] *= 1 - m / b; } // davanti e dietro si contendono lo stesso punto: si sta guardando il fianco
   for (let i = 0; i < n; i++) { let k = 0, t = 0; for (let c = 0; c < 13; c++) { const v = Q[c][i]; t += v; if (v > Q[k][i]) k = c; } kind[i] = k; if (mask[i]) { all++; good += Q[k][i] / Math.max(t, 1e-6); } }
