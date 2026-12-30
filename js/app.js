@@ -25,7 +25,7 @@ import { placeTags } from './tags.js';
 import { ring, paths } from './frame.js';
 import { initSky, tilt } from './sky.js';
 import { SPRING, toast, calm, moto, leave, fly, sheet as paperFx, thumbs, fill, logo } from './motion.js';
-import { initSettings } from './settings.js'; import { initSegnala } from './segnala.js';
+import { initSettings } from './settings.js'; import { initSegnala } from './segnala.js'; import { initSheet } from './sheet.js';
 
 const $ = id => document.getElementById(id), view = $('view'), stage = $('stage');
 const BG = null, GRID = 384, SEG = 1024, WORK = 1800, WT = 40; // WT: tolleranza consigliata della bacchetta
@@ -207,16 +207,17 @@ function paint() {
   placeArea(); placeHandle(); placeZones(); placeVeil(); placeSweep(); if (S.tool === 'ruler' && S.line) drawRuler(...S.line); cover?.tick(); nei?.tick();
 }
 /** Porta l'inquadratura a v con un movimento breve; ogni altro gesto lo interrompe. */
-let glide = 0; function moveView(v, ms = 200) { const a = { ...S.view }, t0 = performance.now(), me = ++glide; if (calm.matches || !a.s) { S.view = v; return draw(); } let last = null; const f = () => { if (me !== glide || (last && S.view !== last)) return; const t = Math.min(1, (performance.now() - t0) / ms), k = 1 - (1 - t) ** 3, s = a.s * (v.s / a.s) ** k, q = Math.abs(v.s - a.s) < 1e-6 ? k : (s - a.s) / (v.s - a.s); S.view = last = { s, x: a.x + (v.x - a.x) * q, y: a.y + (v.y - a.y) * q }; paint(); if (t < 1) requestAnimationFrame(f); }; f(); }
-/** Telefono: quanto copre dal basso il pannello aperto. Alla foto resta comunque un terzo della finestra. */
-const sheet = () => $('side').hidden ? 0 : Math.min(stage.clientHeight * .6, stage.clientHeight - $('left').offsetTop - $('side').offsetTop + 10);
+let glide = 0, ride = null; function moveView(v, ms = 200) { const a = { ...S.view }, t0 = performance.now(), me = ++glide; if (calm.matches || !a.s) { S.view = v; return draw(); } let last = null; ride = { to: v, at: S.view }; const f = () => { if (me !== glide || (last && S.view !== last)) return; const t = Math.min(1, (performance.now() - t0) / ms), k = 1 - (1 - t) ** 3, s = a.s * (v.s / a.s) ** k, q = Math.abs(v.s - a.s) < 1e-6 ? k : (s - a.s) / (v.s - a.s); S.view = last = ride.at = { s, x: a.x + (v.x - a.x) * q, y: a.y + (v.y - a.y) * q }; paint(); if (t < 1) requestAnimationFrame(f); }; f(); }
+/** Telefono: quanto copre dal basso il pannello aperto (o quello del cover-up, con il vassoio sopra). Oltre l'altezza di partenza il pannello scivola sulla foto, che resta grande. */
+const below = cap => { const q = now === 'cover' ? cvBox : sideBox; if (!q || !small()) return 0; let h = q.size(); if (!h) return 0; if (cap) h = Math.min(h, q.mid()); return h + (now === 'cover' ? Math.max(0, $('tray').offsetHeight - 20) : $('dock').offsetHeight); };
+const sheet = () => { const h = below(true); return h && Math.min(stage.clientHeight * .7, h + 10); };
 /** Foto intera e piu' grande possibile: di solito viene da un telefono, quindi verticale, e occupa tutta l'altezza fra le due colonne di comandi. */
-function fitBox(W, H) { const w = stage.clientWidth || innerWidth, q = stage.clientHeight || innerHeight, m = w < 760, t = m ? 64 : 0, h = q - t - (m ? Math.max(148, sheet()) : 0), s = Math.min((m ? w : Math.max(w - 272, w * .7)) / W, h / H); return { s, x: m ? (w - W * s) / 2 : shiftX(w, W * s), y: t + (h - H * s) / 2 }; }
+function fitBox(W, H) { const w = stage.clientWidth || innerWidth, q = stage.clientHeight || innerHeight, m = w < 760, t = m ? 64 : 0, h = q - t - (m ? sheet() || 148 : 0), s = Math.min((m ? w : Math.max(w - 272, w * .7)) / W, h / H); return { s, x: m ? (w - W * s) / 2 : shiftX(w, W * s), y: t + (h - H * s) / 2 }; }
 /** Foto al centro, scostata quanto basta per lasciare posto al pannello aperto e alla scheda del tatuaggio. */
 function shiftX(w, W) { const L = now === 'cover' ? 24 : S.side ? 468 : 128, E = w - (now === 'cover' ? 384 : 172), mid = (w - W) / 2; if (now === 'cover') return Math.max(Math.min(L, E - W), Math.min((L + E - W) / 2, Math.max(L, E - 316 - W))); const x = Math.min(mid, Math.max(L, E - 316 - W)); return S.side ? Math.max(x, Math.min(L, E - W)) : x; }
 let fitted = null; function fitView() { if (!ph) return; glide++; S.view = fitBox(ph.W, ph.H); fitted = { ...S.view }; draw(); }
 /** Si apre o si chiude un pannello: la foto fa posto, ma solo se non e' stata spostata a mano. */
-function refit(any) { const f = fitted, v = S.view; if (ph && !S.v3 && (any || !S.tool) && f && Math.abs(v.s / f.s - 1) < 1e-3 && Math.abs(v.y - f.y) < 1 && Math.abs(v.x - f.x) < 1) fitAll(); }
+function refit(any, live) { const f = fitted, v = ride?.at === S.view ? ride.to : S.view; if (ph && !S.v3 && (any || !S.tool) && f && Math.abs(v.s / f.s - 1) < 1e-3 && Math.abs(v.y - f.y) < 1 && Math.abs(v.x - f.x) < 1) live ? fitView() : fitAll(); }
 const small = () => stage.clientWidth < 760;
 const fitAll = () => { if (S.v3) return cam.view(); if (!ph) return; const a = { ...S.view }; fitView(); const v = S.view; S.view = a; moveView(v); };
 const zoomBtn = k => { if (S.v3 || !ph) return ph && zoom(k); const a = { ...S.view }; zoom(k); const v = S.view; S.view = a; moveView(v, 160); };
@@ -458,7 +459,7 @@ function panelArea() {
 }
 const TABS = { pelle: 'Pelle', zone: 'Zone del corpo', tat: 'Tatuaggi presenti', nei: 'Nei', misure: 'Misure', vers: 'Versioni' };
 /** Pannello accanto ai comandi di sinistra. Aprendolo la foto mostra subito quello di cui parla. */
-function panelOpen(t) { const on = !!t && !(S.side && S.tab === t); if (S.tool) tool(S.tool); S.side = on; if (on) S.tab = t; S.zones = on && t === 'zone'; cover.marks(on && t === 'tat'); if (on && t !== 'vers' && t !== 'misure') { S.v3 = false; S.split = 0; } cardKey = ''; ui(); draw(); refit(); }
+function panelOpen(t) { if (t && S.side && S.tab === t && sideBox.low()) return sideBox.up(); const on = !!t && !(S.side && S.tab === t), was = S.side; if (S.tool) tool(S.tool); S.side = on; if (on) S.tab = t; S.zones = on && t === 'zone'; cover.marks(on && t === 'tat'); if (on && t !== 'vers' && t !== 'misure') { S.v3 = false; S.split = 0; } cardKey = ''; ui(); if (on && !was) sideBox.open(); draw(); refit(); }
 const tabs = $('dock').querySelectorAll('[data-t]'); for (const b of tabs) b.onclick = () => panelOpen(b.dataset.t); $('side-x').onclick = () => panelOpen(''); $('dock-fig').innerHTML = figure('');
 $('more-b').onclick = () => { S.more = !S.more; ui(); draw(); };
 let shown = ''; function ui() {
@@ -469,7 +470,7 @@ let shown = ''; function ui() {
   if (ph) { $('scale-o').textContent = S.cm ? 'Misure reali, prese col metro.' : ph.net ? `Centimetri stimati dalla foto, larga circa ${nf(g.grid[0] / g.perCm, 0)} cm: possono sbagliare del 10-20%. Per misure esatte premi "Misura col metro".` : `Centimetri stimati: suppongo ${PARTS[S.part][0].toLowerCase()} di ${nf(PARTS[S.part][1])} cm di larghezza.`; $('scale-o').classList.toggle('ok', !!S.cm); }
   { const k = S.depth; [...$('shape').children].forEach((b, i) => b.setAttribute('aria-pressed', Math.abs(k - SHAPES[i]) < .03)); }
   for (const id of ['age', 'age2']) for (const b of $(id).children) b.setAttribute('aria-pressed', +b.value === S.age || (id === 'age' && b.value === '1' && S.age > 1 && S.age < 4));   $('grid').checked = S.grid; $('v3d').setAttribute('aria-pressed', S.v3 && !cam.leaving); $('split').setAttribute('aria-pressed', !!S.split); $('v3-bar').hidden = !S.v3 || !ph; $('cv-modes').hidden = now !== 'cover' || S.v3; $('v3-spin').setAttribute('aria-pressed', cam.spinning); $('v3-clay').setAttribute('aria-pressed', S.clay); view.classList.toggle('aim', !!S.tool);
-  fill($('work')); { const a = l && arts.get(l.art); for (const b of $('lib').querySelectorAll('button')) if (b.mine) b.classList.toggle('on', !!a && b.mine(a)); }
+  fill($('work')); sheetVars(); { const a = l && arts.get(l.art); for (const b of $('lib').querySelectorAll('button')) if (b.mine) b.classList.toggle('on', !!a && b.mine(a)); }
   const key = S.layers.map(l => l.art + ':' + arts.get(l.art).cut).join() + '|' + S.sel; if (key !== shown) { shown = key; $('placed').replaceChildren(...S.layers.map((l, i) => { const b = document.createElement('button'); b.append(thumb(arts.get(l.art).canvas)); b.setAttribute('aria-label', 'Seleziona tatuaggio ' + (i + 1)); b.setAttribute('aria-pressed', i === S.sel); b.onclick = () => { S.sel = i; S.rest = false; ui(); draw(); }; const d = document.createElement('div'), x = document.createElement('button'); x.className = 'x'; x.textContent = '×'; x.title = 'Rimuovi dalla pelle'; x.setAttribute('aria-label', 'Rimuovi tatuaggio ' + (i + 1)); x.onclick = () => drop(i); d.append(b, x); return d; })); }
 }
 let calThen = null; const HINTS = { ruler: 'Misura col metro un tratto di pelle vicino al tatuaggio, poi trascina la stessa linea sulla foto.', mask: '', zone: 'Colora la pelle con la zona scelta, o passa a Togli per escluderla.', ink: 'Passa sulle parti di tatuaggio che mancano, anche se sono nere piene. Poi premi Fatto.', neo: 'Passa sopra al neo, o cerchialo: il bordo preciso lo trovo io.' };
@@ -569,7 +570,11 @@ async function exportPhoto() {
   const c = R.export(S.layers.filter(l => l.uvT), g, AGES[S.age][1]), b = await new Promise(r => c.toBlob(r, 'image/jpeg', .95)); draw(); if (await download(api.fileName() + '.jpg', b)) hint(`Immagine pronta, ${c.width} × ${c.height} pixel.`);
 }
 const ro = new ResizeObserver(() => { if (ph) fitView(); }); ro.observe(stage);
-{ let t = 0, h = 0; new ResizeObserver(() => { const n = $('side').offsetHeight; if (!small() || !n || n === h) return; h = n; clearTimeout(t); t = setTimeout(refit, 230, true); }).observe($('side')); } // telefono: il pannello cresce quando arriva un elenco, la foto gli fa posto
+/** Telefono: chi sta sopra al pannello (vassoio del cover-up, avvisi, linguetta delle segnalazioni) sa quanto e' alto. */
+function sheetVars() { const b = document.body.style; b.setProperty('--sheet', (small() ? (now === 'cover' ? cvBox : sideBox).size() : 0) + 'px'); b.setProperty('--low', (now === 'edit' || now === 'cover' ? below() : 0) + 'px'); }
+const roomy = low => () => stage.clientHeight - 64 - low(), moved = live => { sheetVars(); refit(true, live); };
+const sideBox = initSheet($('side'), { on: () => small() && !$('side').hidden, room: roomy(() => $('dock').offsetHeight), change: moved, drop: () => panelOpen('') }), cvBox = initSheet($('p-cover'), { on: () => small() && !$('p-cover').hidden, room: roomy(() => $('tray').offsetHeight), change: moved });
+{ let t = 0, h = 0; const o = new ResizeObserver(() => { const n = $('side').offsetHeight + $('p-cover').offsetHeight; if (!small() || !n || n === h) return; h = n; sheetVars(); clearTimeout(t); t = setTimeout(refit, 230, true); }); o.observe($('side')); o.observe($('p-cover')); } // il pannello cresce quando arriva un elenco, la foto gli fa posto
 
 /* ---------- stencil ---------- */
 let demo = [];
@@ -623,7 +628,7 @@ if (globalThis.visualViewport) visualViewport.addEventListener('resize', () => d
   g.addEventListener('pointerup', e => { if (y === null) return; const d = e.clientY - y, up = c.classList.contains('tall'); y = null; if (Math.abs(d) < 8) tall(!up); else if (d < 0) tall(true); else if (up) tall(false); else { S.rest = true; draw(); } if (!c.classList.contains('tall')) c.scrollTop = 0; }); }
 let now = 'start'; function section(v) {
   if (S.tool && v !== now) tool(''); if (S.v3) cam.grab(); now = v; const b = document.body.classList, job = v === 'edit' || v === 'cover'; for (const k of ['start', 'home', 'studio', 'cover', 'edit']) b.toggle(k, v === k); b.toggle('job', !!ph); $('start').hidden = v !== 'start'; $('home').hidden = v !== 'home'; $('studio').hidden = v !== 'studio'; $('work').hidden = !job; cardKey = ''; sky?.wake(); $('work').classList.toggle('gone', !job && !ph);
-  for (const [i, k] of [['r-home', 'start'], ['r-arch', 'home'], ['r-studio', 'studio']]) v === k ? $(i).setAttribute('aria-current', 'page') : $(i).removeAttribute('aria-current'); phone(); cover?.show(v === 'cover'); chat?.show(v === 'studio'); if (v === 'edit' || v === 'cover') { ui(); if (ph) fitView(); draw(); }
+  for (const [i, k] of [['r-home', 'start'], ['r-arch', 'home'], ['r-studio', 'studio']]) v === k ? $(i).setAttribute('aria-current', 'page') : $(i).removeAttribute('aria-current'); phone(); cover?.show(v === 'cover'); chat?.show(v === 'studio'); if (v === 'edit' || v === 'cover') { ui(); if (v === 'cover' && small()) cvBox.open(); if (ph) fitView(); draw(); } sheetVars();
 }
 
 /* ---------- collegamento con i progetti ---------- */

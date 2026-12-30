@@ -1,0 +1,6 @@
+import test from 'node:test'; import assert from 'node:assert/strict';
+import { stops, land, LOW } from '../js/sheet.js';
+test('pannello da telefono: le tre altezze sono in ordine e lasciano vedere la foto', () => { for (const room of [198, 320, 446, 542, 680, 760]) { const s = stops(room); assert.ok(s.low <= s.mid && s.mid <= s.tall && s.tall <= room, `${room}`); assert.ok(s.mid <= room * .62 + 1, `la foto resta visibile con ${room}`); } assert.equal(stops(542).mid, 217); });
+test('pannello da telefono: senza slancio resta dove lo si lascia', () => { const s = stops(542); assert.equal(land(300, 0, s), 300); assert.equal(land(180, .2, s), 180); assert.equal(land(9999, 0, s), s.tall); });
+test('pannello da telefono: vicino al fondo resta il titolo, piu\' giu\' si chiude', () => { const s = stops(542); assert.equal(land(90, 0, s), LOW); assert.equal(land(60, 0, s), LOW); assert.equal(land(30, 0, s), 0); });
+test('pannello da telefono: con lo slancio va all\'altezza seguente', () => { const s = stops(542); assert.equal(land(120, .9, s), s.mid); assert.equal(land(s.mid, .9, s), s.tall); assert.equal(land(s.mid, -.9, s), s.low); assert.equal(land(400, -.9, s), s.mid); assert.equal(land(s.low, -.9, s), 0); });
