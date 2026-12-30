@@ -109,3 +109,10 @@ test('riconoscere o no il fianco non sposta la parte principale ne\' i centimetr
   const { mainPart, scaleOf } = await import('../js/scan.js'), K = k => KINDS.indexOf(k), o = net(() => 'addome'), gm = all, one = { gm, net: o, kind: new Uint8Array(n).map((_, i) => K(i % w < 90 ? 'addome' : 'mano')) }, two = { ...one, kind: one.kind.map((k, i) => i % w < 40 ? K('fianco') : k) };
   for (let i = 0; i < 300; i++) o.tok.d[i] += (i % 20) / 40; assert.equal(mainPart(one, w, h), 'addome'); assert.equal(mainPart(two, w, h), 'addome'); assert.equal(scaleOf(two, w, h, { part: 'addome' }, 900), scaleOf(one, w, h, { part: 'addome' }, 900));
 });
+test('un altro sguardo sul busto di chi e\' piccolo nella foto, non su chi la riempie gia\'', async () => {
+  const { busts } = await import('../js/body.js'), make = f => { const w = 60, h = 80, d = new Float32Array(16 * w * h); for (let i = 0; i < w * h; i++) d[(f(i % w, i / w | 0) ? 7 : 0) * w * h + i] = 9; return { seg: { w, h, d } }; };
+  const one = (x, y) => x >= 10 && x < 20 && y >= 20 && y < 32, two = (x, y) => one(x, y) || (x >= 40 && x < 49 && y >= 50 && y < 60), Q = busts(make(two), 600, 800); assert.equal(Q.length, 2);
+  for (const q of Q) assert.ok(q.x >= 0 && q.y >= 0 && q.x + q.w <= 1.0001 && q.y + q.h <= 1.0001); assert.ok(Q[0].x < 10 / 60 && Q[0].x + Q[0].w > 20 / 60 && Q[0].y < 20 / 80 && Q[0].y + Q[0].h > 32 / 80); // tutto il busto, con un po' di contorno
+  assert.equal(busts(make((x, y) => one(x, y) && y !== 25), 600, 800).length, 1); // una spallina non lo spezza
+  assert.equal(busts(make(() => true), 600, 800).length, 0); assert.equal(busts(make(() => false), 600, 800).length, 0); assert.equal(busts(make(one), 600, 800, [{ x: .1, y: .2, w: .35, h: .3 }]).length, 0); // gia' visto da vicino
+});

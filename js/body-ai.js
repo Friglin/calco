@@ -1,5 +1,5 @@
 // Una rete sola, in un worker con ONNX Runtime: Depth Anything V2 Small (Apache 2.0) piu' il nostro modulo del corpo, addestrato su corpi 3D (tools/bench).
-import { looks, graftSeg } from './body.js';
+import { looks, busts, graftSeg } from './body.js';
 /* Se la pagina e' isolata il motore usa da solo piu' processori (body-worker.js). Altrimenti ne usa uno: sul computer se ne accende qualcuno in piu' per leggere i riquadri insieme; sul telefono la memoria e' poca e resta uno. */
 const EXTRA = (() => { const n = navigator.hardwareConcurrency || 2, m = navigator.deviceMemory || 8; return self.crossOriginIsolated || matchMedia('(pointer: coarse)').matches || m < 4 || n < 4 ? 0 : n < 8 || m < 8 ? 1 : 2; })(), REST = 60000;
 let crew = [], seq = 0, told = false, restT = 0; const wait = new Map();
@@ -34,7 +34,7 @@ async function aiPose(src) {
 }
 /** Lettura completa: la foto intera (cv), poi il corpo riguardato da vicino per le zone, ritagliato da src, la stessa foto piu' grande. go(): false per smettere. */
 export async function aiLook(cv, src, progress, go = () => true) {
-  const one = aiBody(cv, progress, true), pose = aiPose(src).catch(() => null); helpers(); const o = await one, L = go() ? looks(o, cv.width, cv.height) : [];
-  const near = (await each(L, async q => { if (!go()) return null; const c = document.createElement('canvas'); c.width = Math.round(q.w * src.width); c.height = Math.round(q.h * src.height); c.getContext('2d').drawImage(src, -q.x * src.width, -q.y * src.height); return { q, seg: (await aiBody(c)).seg }; })).filter(Boolean);
-  o.pose = await pose; if (go() && near.length) o.seg = graftSeg(o.seg, near); return o;
+  const one = aiBody(cv, progress, true), pose = aiPose(src).catch(() => null); helpers(); const o = await one, L = go() ? looks(o, cv.width, cv.height) : [], B = go() ? busts(o, cv.width, cv.height, L) : [];
+  const near = (await each([...L, ...B], async q => { if (!go()) return null; const c = document.createElement('canvas'); c.width = Math.round(q.w * src.width); c.height = Math.round(q.h * src.height); c.getContext('2d').drawImage(src, -q.x * src.width, -q.y * src.height); return { q, seg: (await aiBody(c)).seg }; })).filter(Boolean);
+  o.pose = await pose; if (go() && near.length) for (const b of [false, true]) { const n = near.filter(({ q }) => B.includes(q) === b); if (n.length) o.seg = graftSeg(o.seg, n); } return o; // il busto per ultimo: e' lo sguardo piu' vicino
 }
