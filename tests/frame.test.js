@@ -25,3 +25,9 @@ test('mappa: vicino a un gradino di profondita\' il disegno resta un pezzo solo'
   let n = 0; const big = []; for (let i = 0; i < at.length; i++) if (at[i] === 1) { let c = 0; const st = [i]; at[i] = 2; while (st.length) { const q = st.pop(); c++; for (const j of [q - 1, q + 1, q - w, q + w, q - w - 1, q - w + 1, q + w - 1, q + w + 1]) if (at[j] === 1) { at[j] = 2; st.push(j); } } n++; big.push(c); }
   assert.ok(big.filter(c => c > 3).length === 1, `pezzi: ${big}`);
 });
+test('mappa: dove il polso rientra la pelle buona non resta senza disegno', () => {
+  const W = 260, K = 200, M = new Uint8Array(W * K), H = new Float32Array(W * K); for (let y = 0; y < K; y++) for (let x = 0; x < W; x++) { const R = 70 - 26 * Math.exp(-(((x - 130) / 35) ** 2)), t = (y - 100) / R; if (Math.abs(t) < .96) { M[y * W + x] = 1; H[y * W + x] = R * Math.sqrt(1 - t * t); } }
+  const all = tattooMap(H, M, W, K, 175, 100, 300, 60), uv = tattooMap(H, M, W, K, 175, 100, 300, 60, { w: 190, h: 110, rot: 0 }); let n = 0, gone = 0;
+  for (let i = 0; i < W * K; i++) if (Math.abs(all[i * 2]) < 95 && Math.abs(all[i * 2 + 1]) < 55) { n++; if (uv[i * 2] !== uv[i * 2]) gone++; }
+  assert.ok(n > 1e4 && gone < .01 * n, `senza disegno: ${gone} su ${n}`);
+});
