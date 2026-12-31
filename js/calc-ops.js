@@ -7,14 +7,17 @@ import * as N from './moles.js';
 
 const CELLS = ['gm', 'parts', 'thick', 'r', 'pad', 'base', 'net3d'], copy = d => d.slice();
 const cellsOf = (mask, net, D, w, h, gw, gh) => { const p = A.cells({ mask, net, D, w, h }, gw, gh); return Object.fromEntries(CELLS.map(k => [k, p[k]])); };
+/** Zone lette insieme alle celle, se servono: q = { fam, face }. */
+const kindsFor = (q, net, gm, gw, gh) => q && net ? { fam: q.fam, face: q.face, out: B.kindsOf(net, gm, gw, gh, q.fam, q.face) } : null;
 const colorSkin = (lab, w, h) => G.segment(lab, w, h, ...G.autoSeed(lab, w, h));
 const ops = {
   /** Foto appena aperta: colori, pelle (dal colore se non c'e' gia') e celle. */
-  photo({ px, w, h, gw, gh, mask, net, D }) { const lab = G.toLab(px, w * h), even = G.evenChroma(lab, w, h), m = mask || colorSkin(lab, w, h); return { lab, even, mask: m, soft: G.blur(m, w, h, 1, 2), cells: cellsOf(m, net, D, w, h, gw, gh) }; },
+  photo({ px, w, h, gw, gh, mask, net, D, zones }) { const lab = G.toLab(px, w * h), even = G.evenChroma(lab, w, h), m = mask || colorSkin(lab, w, h), cells = cellsOf(m, net, D, w, h, gw, gh); return { lab, even, mask: m, soft: G.blur(m, w, h, 1, 2), cells, kinds: kindsFor(zones, net, cells.gm, gw, gh) }; },
   skin({ lab, w, h }) { return colorSkin(lab, w, h); },
   /** Uscite della rete -> pelle, rilievo e celle. keep: pelle da non cambiare. */
-  scan({ lab, even, w, h, gw, gh, o, keep }) { const found = keep || A.skinOf({ lab, even, w, h }, o), net = B.pack(B.solidInk(o, lab, w, h)), D = G.bilinear(o.dep.d, o.dep.w, o.dep.h, gw, gh), mask = found || colorSkin(lab, w, h), cells = cellsOf(mask, net, D, w, h, gw, gh); return { found: !!found, mask, net: { ...net, edge: B.creases(lab, w, h, cells.gm, gw, gh), geo: { ...net.geo, d: copy(net.geo.d) }, tok: { ...net.tok, d: copy(net.tok.d) } }, D, soft: G.blur(mask, w, h, 1, 2), cells }; },
-  cells({ mask, net, D, w, h, gw, gh }) { return { soft: G.blur(mask, w, h, 1, 2), cells: cellsOf(mask, net, D, w, h, gw, gh) }; },
+  scan({ lab, even, w, h, gw, gh, o, keep, zones }) { const found = keep || A.skinOf({ lab, even, w, h }, o), net = B.pack(B.solidInk(o, lab, w, h)), D = G.bilinear(o.dep.d, o.dep.w, o.dep.h, gw, gh), mask = found || colorSkin(lab, w, h), cells = cellsOf(mask, net, D, w, h, gw, gh); const all = { ...net, edge: B.creases(lab, w, h, cells.gm, gw, gh), geo: { ...net.geo, d: copy(net.geo.d) }, tok: { ...net.tok, d: copy(net.tok.d) } }; return { found: !!found, mask, net: all, kinds: kindsFor(zones, all, cells.gm, gw, gh), D, soft: G.blur(mask, w, h, 1, 2), cells }; },
+  /** Pelle corretta a mano o rilievo riletto: celle e zone nuove. */
+  cells({ mask, net, D, w, h, gw, gh, zones }) { const cells = cellsOf(mask, net, D, w, h, gw, gh); return { soft: G.blur(mask, w, h, 1, 2), cells, kinds: kindsFor(zones, net, cells.gm, gw, gh) }; },
   /** Il neo dentro una zona segnata a mano. */
   mole(a) { return N.define(a); },
   /** Possibili nei. perCm: celle per centimetro. */

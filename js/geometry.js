@@ -15,21 +15,18 @@ export function toLab(rgba, n) {
   return { L, A, B };
 }
 
-/** Sfocatura box separabile, ripetuta: approssima una gaussiana. */
+/** Sfocatura box separabile, ripetuta: approssima una gaussiana. In verticale si scorre per righe, non per colonne: stessi conti, memoria letta in fila. */
 export function blur(src, w, h, r, times = 2) {
-  if (r < 1) return Float32Array.from(src);
-  let a = Float32Array.from(src), b = new Float32Array(w * h);
-  const pass = (s, d, n, m, step, line) => {
-    for (let l = 0; l < m; l++) {
-      const o = l * line; let sum = 0;
-      for (let k = -r; k <= r; k++) sum += s[o + Math.min(n - 1, Math.max(0, k)) * step];
-      for (let i = 0; i < n; i++) {
-        d[o + i * step] = sum / (2 * r + 1);
-        sum += s[o + Math.min(n - 1, i + r + 1) * step] - s[o + Math.max(0, i - r) * step];
-      }
-    }
+  let a = new Float32Array(src); if (r < 1) return a;
+  let b = new Float32Array(w * h); const c = 2 * r + 1, S = new Float64Array(w);
+  const across = (s, d) => {
+    const e = w - 1; for (let y = 0, o = 0; y < h; y++, o += w) { let sum = 0; for (let k = -r; k <= r; k++) sum += s[o + (k < 0 ? 0 : k > e ? e : k)];
+      for (let x = 0; x < w; x++) { d[o + x] = sum / c; const p = x + r + 1, q = x - r; sum += s[o + (p > e ? e : p)] - s[o + (q < 0 ? 0 : q)]; } }
+  }, down = (s, d) => {
+    const e = h - 1; S.fill(0); for (let k = -r; k <= r; k++) { const o = (k < 0 ? 0 : k > e ? e : k) * w; for (let x = 0; x < w; x++) S[x] += s[o + x]; }
+    for (let y = 0; y < h; y++) { const o = y * w, p = Math.min(e, y + r + 1) * w, q = Math.max(0, y - r) * w; for (let x = 0; x < w; x++) { const v = S[x]; d[o + x] = v / c; S[x] = v + (s[p + x] - s[q + x]); } }
   };
-  for (let t = 0; t < times; t++) { pass(a, b, w, h, 1, w); pass(b, a, h, w, w, 1); }
+  for (let t = 0; t < times; t++) { across(a, b); down(b, a); }
   return a;
 }
 
@@ -243,20 +240,20 @@ function unfold(uv, geo, w, h, s) {
 
 /** Prolunga la mappa di qualche cella oltre il bordo, per interpolare pulito sul contorno. */
 export function extend(uv, w, h, steps = 3) {
+  const n = w * h, ok = new Uint8Array(n); let x0 = w, x1 = -1, y0 = h, y1 = -1; for (let i = 0; i < n; i++) if (uv[i * 2] === uv[i * 2]) { ok[i] = 1; const x = i % w, y = (i / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; }
   for (let t = 0; t < steps; t++) {
-    const add = [];
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const i = y * w + x; if (uv[i * 2] === uv[i * 2]) continue;
+    const add = []; x0 = Math.max(0, x0 - 1); y0 = Math.max(0, y0 - 1); x1 = Math.min(w - 1, x1 + 1); y1 = Math.min(h - 1, y1 + 1); // una cella nuova ha sempre una vicina gia' piena
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = y * w + x; if (ok[i]) continue;
       let c = 0, U = 0, V = 0;
-      for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) {
-        const X = x + dx, Y = y + dy, X2 = X + dx, Y2 = Y + dy; if (!dx && !dy || X2 < 0 || Y2 < 0 || X2 >= w || Y2 >= h) continue;
-        const a = (Y * w + X) * 2, b = (Y2 * w + X2) * 2; if (uv[a] !== uv[a] || uv[b] !== uv[b]) continue;
-        c++; U += 2 * uv[a] - uv[b]; V += 2 * uv[a + 1] - uv[b + 1];
-      }
+      for (let dy = -1; dy < 2; dy++) { const Y2 = y + 2 * dy; if (Y2 < 0 || Y2 >= h) continue; for (let dx = -1; dx < 2; dx++) {
+        const p = i + dy * w + dx; if (!ok[p] || !dx && !dy) continue; const X2 = x + 2 * dx; if (X2 < 0 || X2 >= w) continue; const q = p + dy * w + dx; if (!ok[q]) continue;
+        const a = p * 2, b = q * 2; c++; U += 2 * uv[a] - uv[b]; V += 2 * uv[a + 1] - uv[b + 1];
+      } }
       if (c) add.push(i, U / c, V / c);
     }
     if (!add.length) break;
-    for (let k = 0; k < add.length; k += 3) { uv[add[k] * 2] = add[k + 1]; uv[add[k] * 2 + 1] = add[k + 2]; }
+    for (let k = 0; k < add.length; k += 3) { const i = add[k]; uv[i * 2] = add[k + 1]; uv[i * 2 + 1] = add[k + 2]; ok[i] = uv[i * 2] === uv[i * 2] ? 1 : 0; }
   }
   return uv;
 }
@@ -443,8 +440,9 @@ function onePiece(uv, w, h, ax, ay, { w: bw, h: bh, rot }) {
   const n = w * h, c = Math.cos(rot), s = Math.sin(rot), at = new Int32Array(n), m = 3; let k0 = -1, d0 = 1e9;
   for (let i = 0; i < n; i++) { const u = uv[i * 2], v = uv[i * 2 + 1]; if (u !== u || Math.abs(c * u + s * v) > bw / 2 + m || Math.abs(c * v - s * u) > bh / 2 + m) continue; at[i] = -1; const d = (i % w - ax) ** 2 + (((i / w) | 0) - ay) ** 2; if (d < d0) { d0 = d; k0 = i; } }
   if (k0 < 0) return uv; { // prima i doppioni: dove la mappa si ripiega lo stesso punto del disegno cade su due pelli lontane. Resta quella che va d'accordo col resto
-    const B = new Map(), key = (a, b) => a * 8192 + b, far = Math.max(8, w * .03) ** 2, bin = v => Math.floor(v / 2) + 4096, twin = new Map(); for (let i = 0; i < n; i++) if (at[i]) { const k = key(bin(uv[i * 2]), bin(uv[i * 2 + 1])); if (B.has(k)) B.get(k).push(i); else B.set(k, [i]); }
-    for (let i = 0; i < n; i++) if (at[i]) { const x = i % w, y = (i / w) | 0, a = bin(uv[i * 2]), b = bin(uv[i * 2 + 1]), T = []; for (let q = 0; q < 9; q++) for (const j of B.get(key(a + q % 3 - 1, b + ((q / 3) | 0) - 1)) || []) if ((j % w - x) ** 2 + (((j / w) | 0) - y) ** 2 > far && (uv[j * 2] - uv[i * 2]) ** 2 + (uv[j * 2 + 1] - uv[i * 2 + 1]) ** 2 < 4) T.push(j); if (T.length) twin.set(i, T); }
+    const far = Math.max(8, w * .03) ** 2, bin = v => Math.floor(v / 2), twin = new Map(), L = []; let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity; for (let i = 0; i < n; i++) if (at[i]) { L.push(i); const a = bin(uv[i * 2]), b = bin(uv[i * 2 + 1]); if (a < a0) a0 = a; if (a > a1) a1 = a; if (b < b0) b0 = b; if (b > b1) b1 = b; }
+    const W = a1 - a0 + 3, first = new Int32Array(W * (b1 - b0 + 3)).fill(-1), next = new Int32Array(n), home = i => (bin(uv[i * 2 + 1]) - b0 + 1) * W + bin(uv[i * 2]) - a0 + 1; for (const i of L) { const k = home(i); next[i] = first[k]; first[k] = i; } // caselle di 2 x 2 celle, una lista per casella
+    for (const i of L) { const x = i % w, y = (i / w) | 0, k = home(i), U = uv[i * 2], V = uv[i * 2 + 1]; let T = null; for (let q = 0; q < 9; q++) for (let j = first[k + q % 3 - 1 + (((q / 3) | 0) - 1) * W]; j >= 0; j = next[j]) { const X = j % w - x, Y = ((j / w) | 0) - y; if (X * X + Y * Y > far && (uv[j * 2] - U) ** 2 + (uv[j * 2 + 1] - V) ** 2 < 4) (T ||= []).push(j); } if (T) twin.set(i, T); }
     if (twin.size) { const good = [], tol = Math.max(2, w * .012); for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x, a = i * 2; if (!at[i] || twin.has(i) || !at[i - 1] || !at[i + 1] || !at[i - w] || !at[i + w]) continue; const p = (uv[a + 2] - uv[a - 2]) / 2, q = (uv[a + 3] - uv[a - 1]) / 2, u = (uv[a + w * 2] - uv[a - w * 2]) / 2, v = (uv[a + w * 2 + 1] - uv[a - w * 2 + 1]) / 2, d = p * v - q * u; if (d > .6 && d < 2.4 && p * p + q * q + u * u + v * v < 7) good.push(i); }
       const st = Math.max(1, good.length / 160), G = []; for (let k = 0; k < good.length; k += st) G.push(good[k | 0]);
       const bad = new Map(); for (const i of twin.keys()) { const x = i % w, y = (i / w) | 0; let no = Math.hypot(x - ax, y - ay) / (w + h); for (const j of G) if (Math.hypot(x - j % w, y - ((j / w) | 0)) > 1.12 * Math.hypot(uv[i * 2] - uv[j * 2], uv[i * 2 + 1] - uv[j * 2 + 1]) + tol) no++; bad.set(i, no); } // sulla foto due punti non sono mai piu' lontani che sulla pelle

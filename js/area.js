@@ -96,8 +96,14 @@ export function rim(on, same, w, h) {
  * open (0..1, sulle celle cut del bordo): dove la pelle continua il disegno sfuma verso il confine, in circa 2r celle, senza mai superarlo.
  */
 export function fade(on, skin, w, h, r = 0, open = null, cut = null) {
-  const n = w * h, S = Float32Array.from(skin, v => v ? 1 : 0), O = Float32Array.from(on), step = (a, b, v) => { v = Math.min(1, Math.max(0, (v - a) / (b - a))); return v * v * (3 - 2 * v); }, out = new Float32Array(n).fill(1), a = blur(O, w, h, 3, 2), b = blur(S, w, h, 3, 2);
-  for (let i = 0; i < n; i++) if (b[i] > 1e-4) out[i] = step(.32, .68, a[i] / b[i]); if (!open || !cut) return out;
-  r = Math.round(r); const C = blur(O, w, h, r, 2), D = blur(S, w, h, r, 2), W = new Float32Array(n), V = new Float32Array(n); for (const i of cut) { W[i] = 1; V[i] = open[i]; } const p = blur(W, w, h, r, 2), q = blur(V, w, h, r, 2);
-  for (let i = 0; i < n; i++) if (p[i] > 1e-5 && D[i] > 1e-4) { const k = Math.min(1, q[i] / p[i]); out[i] *= 1 - k + k * step(.5, .97, C[i] / D[i]); } return out;
+  const n = w * h, out = new Float32Array(n), step = (a, b, v) => { v = Math.min(1, Math.max(0, (v - a) / (b - a))); return v * v * (3 - 2 * v); }, R = open && cut ? Math.round(r) : 0;
+  const b = around(skin, w, h, 3); for (let i = 0; i < n; i++) if (!(b[i] > 1e-4)) out[i] = 1; // lontano dal disegno resta 0 sulla pelle e 1 fuori
+  // si lavora solo nel riquadro del disegno, largo abbastanza da contenere tutta la sfumatura
+  let x0 = w, x1 = -1, y0 = h, y1 = -1; const see = i => { const x = i % w, y = (i / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }; for (let i = 0; i < n; i++) if (on[i]) see(i); if (R || open) for (const i of cut || []) see(i); if (x1 < 0) return out;
+  const m = 2 * Math.max(3, R) + 2; x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(w - 1, x1 + m); y1 = Math.min(h - 1, y1 + m); const W = x1 - x0 + 1, H = y1 - y0 + 1, O = new Float32Array(W * H), at = i => ((i / w | 0) - y0) * W + i % w - x0; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) O[y * W + x] = on[(y + y0) * w + x + x0];
+  const each = f => { for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) f((y + y0) * w + x + x0, y * W + x); }, a = blur(O, W, H, 3, 2); each((i, j) => { if (b[i] > 1e-4) out[i] = step(.32, .68, a[j] / b[i]); }); if (!open || !cut) return out;
+  const C = blur(O, W, H, R, 2), D = around(skin, w, h, R), A = new Float32Array(W * H), V = new Float32Array(W * H); for (const i of cut) { A[at(i)] = 1; V[at(i)] = open[i]; } const p = blur(A, W, H, R, 2), q = blur(V, W, H, R, 2);
+  each((i, j) => { if (p[j] > 1e-5 && D[i] > 1e-4) { const k = Math.min(1, q[j] / p[j]); out[i] *= 1 - k + k * step(.5, .97, C[j] / D[i]); } }); return out;
 }
+/** Quanta pelle c'e' attorno a ogni cella: mentre si trascina un disegno la pelle e' sempre la stessa, quindi si tiene da parte. */
+const near = new WeakMap(); function around(skin, w, h, r) { let m = near.get(skin); if (!m) near.set(skin, m = new Map()); const k = w + '/' + r; if (!m.has(k)) { if (m.size > 3) m.clear(); m.set(k, blur(Float32Array.from(skin, v => v ? 1 : 0), w, h, r, 2)); } return m.get(k); }

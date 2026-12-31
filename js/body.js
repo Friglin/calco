@@ -64,7 +64,9 @@ function follow(Q, edge, mask, w, h, pull = 12) {
   const n = w * h, E = edge.w === w && edge.h === h ? edge.d : G.bilinear(Float32Array.from(edge.d), edge.w, edge.h, w, h), on = new Uint8Array(n), p = new Float32Array(n), c = new Float32Array(n), ease = new Float32Array(n);
   for (let i = 0; i < n; i++) { if (!mask[i]) continue; let a = 0, b = 0, t = 1e-6; for (let k = 0; k < 13; k++) t += Q[k][i]; for (const k of ARMS) a += Q[k][i]; for (const k of BODY) b += Q[k][i]; if ((a + b) / t < .3 || Q[HAND][i] / t > .25) continue; // una mano appoggiata sul busto resta mano
     on[i] = 1; p[i] = a / (a + b); c[i] = .004 + Math.abs(2 * p[i] - 1) ** 6; const e = E[i] / 32; ease[i] = Math.exp(-Math.max(0, e - 1) * .9); }
-  const u = Float32Array.from(p); for (let t = 0; t < 160; t++) for (let o = 0; o < 2; o++) for (let y = 0; y < h; y++) for (let x = (y + o) & 1; x < w; x += 2) { const i = y * w + x; if (!on[i]) continue; let s = c[i] * p[i], k = c[i]; for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i < n - w ? i + w : -1]) if (j >= 0 && on[j]) { const g = pull * Math.min(ease[i], ease[j]); s += g * u[j]; k += g; } u[i] += 1.7 * (s / k - u[i]); }
+  // le celle da rifare a ogni giro, divise a scacchiera, con vicini e legami gia' pronti (0: nessun vicino)
+  const u = Float32Array.from(p), sets = [0, 1].map(o => { const L = []; for (let i = 0; i < n; i++) if (on[i] && ((i % w + (i / w | 0)) & 1) === o) L.push(i); const N = new Int32Array(L.length * 4), K = new Float64Array(L.length * 4), B = new Float64Array(L.length); L.forEach((i, q) => { const x = i % w; B[q] = c[i] * p[i]; [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i < n - w ? i + w : -1].forEach((j, k) => { if (j >= 0 && on[j]) { N[q * 4 + k] = j; K[q * 4 + k] = pull * Math.min(ease[i], ease[j]); } else N[q * 4 + k] = -1; }); }); return { L: Int32Array.from(L), N, K, B }; });
+  for (let t = 0; t < 160; t++) for (const { L, N, K, B } of sets) for (let q = 0, m = 0; q < L.length; q++, m += 4) { const i = L[q]; let s = B[q], k = c[i]; for (let e = m; e < m + 4; e++) { const j = N[e]; if (j >= 0) { const g = K[e]; s += g * u[j]; k += g; } } u[i] += 1.7 * (s / k - u[i]); }
   for (let i = 0; i < n; i++) if (on[i]) { const v = Math.min(1, Math.max(0, u[i])), a = v / Math.max(p[i], .02), b = (1 - v) / Math.max(1 - p[i], .02); for (const k of ARMS) Q[k][i] *= a; for (const k of BODY) Q[k][i] *= b; }
 }
 const FAMS = { braccio: ['braccio', 'avambraccio', 'mano'], gamba: ['coscia', 'polpaccio', 'piede'] }, CF = Object.fromEntries(Object.entries(FAMS).map(([k, v]) => [k, v.map(q => ORDER.indexOf(G.KINDS.indexOf(q)))]));
@@ -213,7 +215,9 @@ export function volumeOf(o, mask, lab, w, h, keep = .001, iters = 90, deep = 3) 
   }
   const on = (i, j) => mask[i] && mask[j] && lab[i] === lab[j] && Math.abs(H0[i] - H0[j]) < .03 * S, L = new Uint8Array(n), D = new Uint8Array(n);
   for (let i = 0; i < n; i++) { if (i % w < w - 1 && on(i, i + 1)) L[i] = 1; if (i < n - w && on(i, i + w)) D[i] = 1; }
-  for (let t = 0; t < iters; t++) for (let c = 0; c < 2; c++) for (let y = 0; y < h; y++) for (let x = (y + c) & 1; x < w; x += 2) { const i = y * w + x; if (!mask[i]) continue; let s = keep * H0[i], k = keep;
-    if (x && L[i - 1]) { s += H[i - 1] + (gx[i - 1] + gx[i]) / 2; k++; } if (L[i]) { s += H[i + 1] - (gx[i + 1] + gx[i]) / 2; k++; } if (y && D[i - w]) { s += H[i - w] + (gy[i - w] + gy[i]) / 2; k++; } if (D[i]) { s += H[i + w] - (gy[i + w] + gy[i]) / 2; k++; } H[i] += 1.5 * (s / k - H[i]); }
+  const ax = new Float64Array(n), ay = new Float64Array(n), base = new Float64Array(n); for (let i = 0; i < n; i++) { base[i] = keep * H0[i]; if (L[i]) ax[i] = (gx[i] + gx[i + 1]) / 2; if (D[i]) ay[i] = (gy[i] + gy[i + w]) / 2; } // salti fra vicini, gli stessi a ogni giro
+  const sets = [[], []]; for (let i = 0; i < n; i++) if (mask[i]) sets[(i % w + (i / w | 0)) & 1].push(i); const lists = sets.map(s => { const at = Int32Array.from(s), f = new Uint8Array(s.length); s.forEach((i, q) => { f[q] = (i % w && L[i - 1] ? 1 : 0) | (L[i] ? 2 : 0) | (i >= w && D[i - w] ? 4 : 0) | (D[i] ? 8 : 0); }); return { at, f }; });
+  for (let t = 0; t < iters; t++) for (const { at, f } of lists) for (let q = 0; q < at.length; q++) { const i = at[q], b = f[q]; let s = base[i], k = keep;
+    if (b & 1) { s += H[i - 1] + ax[i - 1]; k++; } if (b & 2) { s += H[i + 1] - ax[i]; k++; } if (b & 4) { s += H[i - w] + ay[i - w]; k++; } if (b & 8) { s += H[i + w] - ay[i]; k++; } H[i] += 1.5 * (s / k - H[i]); }
   return H;
 }

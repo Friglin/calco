@@ -47,6 +47,7 @@ async function loadImage(src) { const im = new Image(); im.src = src; await im.d
 const fit = (im, m) => { const k = Math.min(1, m / Math.max(im.naturalWidth || im.width, im.naturalHeight || im.height)); const c = canvas((im.naturalWidth || im.width) * k, (im.naturalHeight || im.height) * k), x = c.getContext('2d', { willReadFrequently: m <= SEG }); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, c.width, c.height); return c; };
 let turnPhoto = 0; /** Foto a tutta finestra mentre i conti girano a parte: si vede subito, non c'e' un momento vuoto. */
 function still(cv) { const c = $('still'); if (!cv) { c.hidden = true; return; } const f = fitBox(cv.width, cv.height); c.width = cv.width; c.height = cv.height; c.getContext('2d').drawImage(cv, 0, 0); Object.assign(c.style, { left: f.x + 'px', top: f.y + 'px', width: cv.width * f.s + 'px', height: cv.height * f.s + 'px' }); c.hidden = false; }
+const famOf = o => /^(braccio|gamba|both)$/.test(o.fam) ? o.fam : null, faceOf = o => /^(davanti|dietro)$/.test(o.face) ? o.face : null;
 /** Mette la foto in lavorazione. Ritorna { done } quando ci si puo' lavorare; done finisce insieme al riconoscimento. gone: intanto ne e' arrivata un'altra. */
 async function setPhoto(im, ai, saved) {
   const turn = ++turnPhoto; S.zones = false; if (S.tool) tool('');
@@ -54,11 +55,11 @@ async function setPhoto(im, ai, saved) {
   if (!ph) still(work);
   const px = sg.getContext('2d').getImageData(0, 0, w, h).data, k = Math.min(1, Math.sqrt(GRID * GRID * .75 / (w * h))), grid = [Math.round(w * k), Math.round(h * k)]; // stessa quantita' di celle per foto quadrate e panoramiche
   const old = saved && saved.scan, ok = old && old.w === w && old.h === h && old.kind.length === grid[0] * grid[1] && old.mask.length === Math.ceil(w * h / 8), net = ok && old.v === 25 && old.net || undefined, D = ok && old.D && old.D.length === old.kind.length ? old.D : undefined;
-  const q = await calc('photo', { px, w, h, gw: grid[0], gh: grid[1], net, D, mask: ok ? Uint8Array.from({ length: w * h }, (_, i) => old.mask[i >> 3] >> (i & 7) & 1) : null }); if (turn !== turnPhoto) return { done: Promise.resolve(), gone: true };
+  const q = await calc('photo', { px, w, h, gw: grid[0], gh: grid[1], net, D, mask: ok ? Uint8Array.from({ length: w * h }, (_, i) => old.mask[i >> 3] >> (i & 7) & 1) : null, zones: net && !old.fixed ? { fam: famOf(old), face: faceOf(old) } : null }); if (turn !== turnPhoto) return { done: Promise.resolve(), gone: true };
   R.setPhoto(full, work); ph = { W: work.width, H: work.height, w, h, lab: q.lab, px, sg, work, even: q.even, mask: q.mask }; if (net) ph.net = net; if (D) ph.D = D; ph.pre = { ...q, net: ph.net, D: ph.D };
   g.grid = grid; S.cm = null; $('ruler').setAttribute('hidden', ''); $('cal').hidden = true;
   if (saved && saved.params) { const { ai, ...p } = saved.params; if (ai !== undefined) p.depth = p.depth / PARTS[p.part][2]; Object.assign(S, p); } // prima la curvatura era quella di un cilindro, ora 1 = come stimata
-  if (ok) { ph.kind = old.kind.map(k => Math.min(k, G.KINDS.length - 1)); ph.fixed = !!old.fixed; ph.hand = !!old.hand; if (old.paint instanceof Int8Array && old.paint.length === ph.kind.length) { ph.paint = old.paint; ph.paintV = 1; } ph.nei = tidyNei(old.nei); ph.fam = /^(braccio|gamba|both)$/.test(old.fam) ? old.fam : null; ph.face = /^(davanti|dietro)$/.test(old.face) ? old.face : null; ph.sure = old.sure; ph.how = old.how || ''; ph.scan = ''; }
+  if (ok) { ph.kind = old.kind.map(k => Math.min(k, G.KINDS.length - 1)); ph.fixed = !!old.fixed; ph.hand = !!old.hand; if (old.paint instanceof Int8Array && old.paint.length === ph.kind.length) { ph.paint = old.paint; ph.paintV = 1; } ph.nei = tidyNei(old.nei); ph.fam = famOf(old); ph.face = faceOf(old); ph.sure = old.sure; ph.how = old.how || ''; ph.scan = ''; }
   else ph.how = 'Pelle riconosciuta dal colore.';
   ph.keep = !!saved; S.loading = false; volume(); listZones(); fitView(); still(null); const me = ph; let done = Promise.resolve(); if (ok && !ph.net && old.net && !S.cm) me.was = A.scaleOf({ ...ph, net: old.net }, ...g.grid, S, ph.W); // scala stimata dalla rete di prima
   if (ai && (!ok || !ph.net)) { me.busy = true; sweep(true); done = (async () => { try { await aiScan(ok && (ph.fixed || ph.hand || !/riconosciuta con l'AI/.test(ph.how))); } finally { me.busy = false; if (ph === me) { sweep(false); ui(); draw(); closer(me); } } })(); } // progetto fatto con le reti di prima: si tiene quello che e' stato corretto a mano, il resto si rilegge
@@ -68,7 +69,7 @@ async function setPhoto(im, ai, saved) {
 /** Rilegge la foto da capo. what: skin, zones, all. Le correzioni a mano della parte riletta si perdono: si avvisa prima e dopo si puo' tornare indietro. */
 async function rescan(what) {
   const me = ph; if (!me) return hint('Carica prima la foto del cliente.'); if (me.busy) return hint('Sto ancora leggendo la foto.'); if (S.tool) tool('');
-  const skin = what !== 'zones', zones = what !== 'skin', lost = [skin && me.hand && 'la pelle', zones && me.fixed && 'le zone'].filter(Boolean); if (lost.length && !await api.ask('Scansiono di nuovo?', `Hai corretto a mano ${lost.join(' e ')}: la nuova scansione riparte dalla foto e toglie quelle correzioni.`, 'Scansiona di nuovo')) return; if (ph !== me) return;
+  const skin = what !== 'zones', zones = what !== 'skin', lost = [skin && me.hand && 'la pelle', zones && me.fixed && 'le zone'].filter(Boolean); if (lost.length && !await api.ask('Scansiono di nuovo?', `Hai corretto a mano ${lost.join(' e ')}: la nuova scansione riparte dalla foto e toglie quelle correzioni.`, 'Scansiona di nuovo')) return; if (me.shaping) await me.shaping; if (ph !== me) return;
   const was = { mask: me.mask, kind: me.kind, gm: me.gm, fixed: me.fixed, hand: me.hand, fam: me.fam, face: me.face, sure: me.sure, how: me.how, back: me.back }, at = S.layers.map(l => [l, l.x, l.y]); if (zones) { me.fixed = false; me.fam = me.demo ? 'braccio' : null; me.face = null; } if (skin) me.hand = false; me.back = null; me.keep = true; me.busy = true; me.scan = ''; ui(); sweep(true);
   try { await Promise.all([aiScan(what === 'zones' && me.hand), new Promise(r => setTimeout(r, calm.matches ? 0 : 900))]); } finally { me.busy = false; sweep(false); } if (ph !== me) return; ui(); draw(); closer(me); hint(what === 'skin' ? 'Pelle riletta dalla foto.' : what === 'zones' ? 'Zone rilette dalla foto.' : 'Pelle e zone rilette dalla foto.', false, ['Annulla', () => { if (ph !== me || me.busy) return; Object.assign(me, was); me.known = was.gm; volume(); listZones(); for (const [l, x, y] of at) { l.x = x; l.y = y; l.dirty = true; } ui(); draw(); }]);
 }
@@ -82,7 +83,7 @@ async function aiScan(keepSkin) {
   const me = ph; hint(READING, true); me.scan = READING; ui();
   try {
     const o = await aiLook(me.sg, me.work, p => { if (ph === me && p < 1) hint(`Preparo l'AI, solo la prima volta: ${Math.round(p * 100)}%`, true); else if (ph === me) hint(READING, true); }, () => ph === me); if (ph !== me) return;
-    hint(READING, true); const was = me.mask, q = await calc('scan', { lab: me.lab, even: me.even, w: me.w, h: me.h, gw: g.grid[0], gh: g.grid[1], o, keep: keepSkin || S.tool === 'mask' ? was : null }, [...new Set(Object.values(o).map(v => v && v.d && v.d.buffer).filter(Boolean))]); if (ph !== me) return;
+    hint(READING, true); const was = me.mask, q = await calc('scan', { lab: me.lab, even: me.even, w: me.w, h: me.h, gw: g.grid[0], gh: g.grid[1], o, keep: keepSkin || S.tool === 'mask' ? was : null, zones: zonesNow(me) }, [...new Set(Object.values(o).map(v => v && v.d && v.d.buffer).filter(Boolean))]); if (ph !== me) return;
     me.net = q.net; me.D = q.D; me.scan = ''; const f = q.found && me.mask === was; if (me.mask === was) { me.mask = q.mask; me.pre = q; }
     if (f || me.mask !== q.mask) { me.how = 'Pelle riconosciuta con l\'AI, sul dispositivo.'; } else me.how = 'L\'AI non ha trovato pelle: uso il colore.';
     volume(); if (me.was && !S.cm) { const k = me.was / g.perCm; S.layers.forEach(l => { l.w *= k; l.h *= k; }); } me.was = 0; // la scala stimata e' cambiata: il tatuaggio resta grande uguale sulla foto, cambia il numero dei centimetri
@@ -94,7 +95,7 @@ async function aiScan(keepSkin) {
 async function closer(me) {
   if (!me.net || !me.kind) return; const [w, h] = g.grid, net = me.net, L = [...B.closeups(me.kind, me.gm, w, h), ...(net.ink ? B.pieces(me.gm, w, h) : [])]; if (!L.length) return; let geo = net.geo, ink = net.ink;
   try { const O = await each(L, q => { if (ph !== me || me.net !== net) return null; const c = canvas(Math.round(q.w * me.W), Math.round(q.h * me.H)); c.getContext('2d').drawImage(me.work, -q.x * me.W, -q.y * me.H); return aiBody(c); }); if (ph !== me || me.net !== net) return; for (const [i, q] of L.entries()) { const o = O[i]; if (q.on) geo = B.graft(geo, o.geo, q, w, h); if (ink) ink = B.graftInk(ink, o, q); } } catch (x) { return console.warn('Secondo sguardo saltato', x); }
-  me.net = { ...net, geo, ...(ink ? { ink } : {}) }; if (S.tool) return; if (geo !== net.geo) volume(); S.layers.forEach(l => { l.dirty = true; }); ui(); draw();
+  me.net = { ...net, geo, ...(ink ? { ink } : {}) }; if (S.tool) return; if (geo !== net.geo && !await reshape()) return; S.layers.forEach(l => { l.dirty = true; }); ui(); draw();
 }
 /** Zone scelte nella scheda del progetto: le altre passano alla piu' vicina fra quelle. */
 function limit(kind) {
@@ -102,8 +103,8 @@ function limit(kind) {
   if (S.want.includes('schiena')) { if (!S.want.some(k => /petto|addome/.test(k))) kind = G.backView(kind); } else if (S.want.some(k => /petto|addome/.test(k)) && !kind.some((k, i) => ph.gm[i] && /petto|addome/.test(G.KINDS[k]))) kind = G.frontView(kind, ph.gm, w, h);
   const good = kind.map(k => ok.includes(k) ? 1 : 0), o = good.some((v, i) => v && ph.gm[i]) ? G.spread(kind, good, ph.gm, w, h) : kind; return o.map(k => ok.includes(k) ? k : ok[0]);
 }
-function readParts() { // voto della rete + forma -> tipo di parte per cella
-  Object.assign(ph, B.kindsOf(ph.net, ph.gm, ...g.grid, ph.fam, ph.face)); if (S.want) { ph.kind = limit(ph.kind); ph.sure = 1; } listZones();
+function readParts(q) { // voto della rete + forma -> tipo di parte per cella. q: gia' lette dal worker, se famiglia e lato sono ancora quelli
+  Object.assign(ph, q && q.fam === (ph.fam ?? null) && q.face === (ph.face ?? null) ? q.out : B.kindsOf(ph.net, ph.gm, ...g.grid, ph.fam, ph.face)); if (S.want) { ph.kind = limit(ph.kind); ph.sure = 1; } listZones();
 }
 function listZones() { // elenco per il pannello: zone in ordine di grandezza, con il lato del cliente
   const [w, h] = g.grid; ph.kind = G.sweep(ph.kind, ph.gm, w, h); const { at, list } = G.zones(ph.kind, ph.gm, w, h), tot = list.reduce((a, z) => a + z.area, 0), lato = new Float64Array(list.length + 1); ph.at = at; if (ph.left) for (let i = 0; i < at.length; i++) lato[at[i]] += ph.left[i];
@@ -117,13 +118,21 @@ function cutZone(z) {
   const [w, h] = g.grid, back = { mask: ph.mask, kind: ph.kind, fixed: ph.fixed }, cut = ph.at.map((v, i) => { if (v === z.id) return 1; if (ph.gm[i]) return 0; const x = i % w; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if (x + a >= 0 && x + a < w && ph.at[i + b * w + a] === z.id) return 1; return 0; }); // con il bordo sottile che resterebbe attorno
   ph.mask = ph.mask.map((v, i) => v && cut[Math.min(h - 1, ((i / ph.w) | 0) * h / ph.h | 0) * w + Math.min(w - 1, (i % ph.w) * w / ph.w | 0)] ? 0 : v); ph.gm = ph.gm.map((v, i) => cut[i] ? 0 : v); S.zones = true; fixParts(back); hint('Zona tolta.');
 }
-function fixParts(back = null) { ph.back = back; ph.known = ph.gm; ph.fixed = true; ph.sure = 1; listZones(); mainPart(); volume(); S.layers.forEach(keepOnSkin); }
+function fixParts(back = null) { ph.back = back; ph.known = ph.gm; ph.fixed = true; ph.sure = 1; listZones(); mainPart(); return reshape(); }
+const zonesNow = me => me.fixed ? null : { fam: me.fam ?? null, face: me.face ?? null };
+/** Come volume(), ma i conti lunghi girano a parte: la pelle nuova si vede subito e lo schermo non si ferma. Chi salva o apre uno strumento aspetta ph.shaping. Ritorna false se intanto e' cambiato altro. */
+function reshape() {
+  const me = ph, { mask, net, D } = me; me.soft = G.blur(mask, me.w, me.h, 1, 2); R.setMask(me.soft, me.w, me.h); const run = (async () => {
+    let q = null; try { q = await calc('cells', { mask, net, D, w: me.w, h: me.h, gw: g.grid[0], gh: g.grid[1], zones: net ? zonesNow(me) : null }); } catch (x) { console.warn('Volume in pagina', x); }
+    if (me.shaping === run) me.shaping = null; if (ph !== me || me.mask !== mask || me.net !== net || me.D !== D) return false; if (q) me.pre = { ...q, mask, net, D }; volume(); S.layers.forEach(keepOnSkin); return true;
+  })(); return me.shaping = run;
+}
 function volume() { // maschera -> volume
   if (!ph) return;
-  const [w, h] = g.grid; ph.soft = ph.pre && ph.pre.mask === ph.mask ? ph.pre.soft : G.blur(ph.mask, ph.w, ph.h, 1, 2); R.setMask(ph.soft, ph.w, ph.h);
+  const [w, h] = g.grid, kinds = ph.pre && ph.pre.mask === ph.mask && ph.pre.net === ph.net && ph.pre.kinds; ph.soft = ph.pre && ph.pre.mask === ph.mask ? ph.pre.soft : G.blur(ph.mask, ph.w, ph.h, 1, 2); R.setMask(ph.soft, ph.w, ph.h);
   A.cells(ph, w, h); ph.rel = null;
   let c = 0, s = [0, 0, 0]; for (let i = 0; i < ph.mask.length; i += 3) if (ph.mask[i]) { c++; for (let j = 0; j < 3; j++) s[j] += Math.pow(ph.px[i * 4 + j] / 255, 2.2); }
-  g.skin = s.map(v => Math.max(.01, v / Math.max(c, 1))); { const was = ph.known; ph.known = ph.gm; if (ph.net && !ph.fixed) { readParts(); mainPart(); } else if (!ph.kind) { ph.kind = new Uint8Array(w * h).fill(G.KINDS.indexOf(S.part)); listZones(); } else if (was) { { ph.kind = G.spread(ph.kind, was, ph.gm, w, h); listZones(); } mainPart(); } }
+  g.skin = s.map(v => Math.max(.01, v / Math.max(c, 1))); { const was = ph.known; ph.known = ph.gm; if (ph.net && !ph.fixed) { readParts(kinds); mainPart(); } else if (!ph.kind) { ph.kind = new Uint8Array(w * h).fill(G.KINDS.indexOf(S.part)); listZones(); } else if (was) { { ph.kind = G.spread(ph.kind, was, ph.gm, w, h); listZones(); } mainPart(); } }
   if (c < 60) hint('Non riconosco la pelle: premi "Correggi pelle" e toccala con la bacchetta.', true);
   surface();
 }
@@ -374,11 +383,11 @@ function inkStroke(a, b) {
   if (x1 >= x0) cover.dab(x0, y0, x1, y1);
 }
 /** Fine delle correzioni: le parti segnate fuori dalla pelle entrano nella pelle, con zona e volume, poi si rilegge il tatuaggio. */
-function inkDone(me) {
+async function inkDone(me) {
   if (ph !== me || !me.paint) return; const [w, h] = g.grid, ok = inkable(); let more = false; const cell = i => Math.min(h - 1, ((i / me.w) | 0) * h / me.h | 0) * w + Math.min(w - 1, (i % me.w) * w / me.w | 0);
   const m = me.mask.map((v, i) => { if (v) return 1; const c = cell(i); if (me.paint[c] > 0 && ok[c]) { more = true; return 1; } return 0; }); if (more) { // gli spiragli rimasti chiusi tra una passata e l'altra si riempiono
     const whole = G.cleanMask(m, me.w, me.h), gap = whole.map((v, i) => v && !m[i] ? 1 : 0), { at, list } = G.zones(new Uint8Array(m.length), gap, me.w, me.h), near = new Uint8Array(list.length + 1); for (let i = 0; i < m.length; i++) if (at[i] && !near[at[i]]) for (const j of [i - 1, i + 1, i - me.w, i + me.w]) if (m[j] && !me.mask[j]) near[at[i]] = 1; for (let i = 0; i < m.length; i++) if (near[at[i]]) m[i] = 1;
-    me.mask = m; me.back = null; volume(); S.layers.forEach(keepOnSkin); } me.paintV = (me.paintV || 0) + 1; cover.reread(); hint(''); ui(); draw();
+    me.mask = m; me.back = null; if (!await reshape() && ph !== me) return; } me.paintV = (me.paintV || 0) + 1; cover.reread(); hint(''); ui(); draw();
 }
 function zoneStroke(a, b) { // pennello delle zone: colora la pelle, oppure la toglie; ricolorando si riprende quella tolta
   const [w, h] = g.grid, k = G.KINDS.indexOf(S.zk), r = Math.max(.8, S.bs / 2 / S.view.s / ph.W * w), n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / Math.max(2, S.bs / 5))), o = ph.kind;
@@ -462,7 +471,7 @@ let zoneKey = ''; function panelZones() {
   const key = ph.zones.map(z => z.id + z.part + z.side + Math.round(z.share * 100)).join() + !!ph.back; if (key === zoneKey) return; zoneKey = key;
   $('list').replaceChildren(...ph.zones.map((z, i) => { const li = document.createElement('li'), dot = document.createElement('i'), s = document.createElement('select'), o = document.createElement('span'); dot.style.background = HUE[z.part]; s.setAttribute('aria-label', 'Zona ' + (i + 1)); s.append(...Object.entries(PARTS).map(([k]) => new Option(k === z.part ? zoneName(z) : PARTS[k][0], k))); if (ph.zones.length > 1) { const x = new Option('Togli questa zona', 'x'); x.dataset.bad = ''; s.append(x); } s.value = z.part;
     s.onchange = () => { if (s.value === 'x') return cutZone(z); const k = G.KINDS.indexOf(s.value); ph.kind = ph.kind.map((v, j) => ph.at[j] === z.id ? k : v); S.zones = true; zoneKey = ''; fixParts(); }; o.textContent = Math.max(1, Math.round(z.share * 100)) + '%'; li.append(dot, s, o); return li; }), ...(ph.back ? [Object.assign(document.createElement('li'), { className: 'back' })] : []));
-  if (ph.back) { const b = document.createElement('button'); b.textContent = 'Rimetti la zona tolta'; b.onclick = () => { const q = ph.back; Object.assign(ph, { mask: q.mask, kind: q.kind }); const fixed = q.fixed; ph.gm = G.resample(ph.mask, ph.w, ph.h, ...g.grid).map(v => v > .5 ? 1 : 0); fixParts(); ph.fixed = fixed; hint(''); }; $('list').lastChild.append(b); }
+  if (ph.back) { const b = document.createElement('button'); b.textContent = 'Rimetti la zona tolta'; b.onclick = () => { const q = ph.back; Object.assign(ph, { mask: q.mask, kind: q.kind }); const fixed = q.fixed; ph.gm = G.resample(ph.mask, ph.w, ph.h, ...g.grid).map(v => v > .5 ? 1 : 0); const me = ph; fixParts().then(ok => { if (ok) me.fixed = fixed; }); hint(''); }; $('list').lastChild.append(b); }
 }
 /** Le icone stanno in una barra a parte, che si apre dalla scheda e resta li' finche' non la si chiude. */
 const areaShown = on => !!(on && S.pick && !S.rest && !S.tool && !S.zones && !S.before && !S.split && !((bar() || land()) && now === 'cover'));
@@ -493,7 +502,7 @@ let shown = ''; function ui() {
   const key = S.layers.map(l => l.art + ':' + arts.get(l.art).cut).join() + '|' + S.sel; if (key !== shown) { shown = key; $('placed').replaceChildren(...S.layers.map((l, i) => { const b = document.createElement('button'); b.append(thumb(arts.get(l.art).canvas)); b.setAttribute('aria-label', 'Seleziona tatuaggio ' + (i + 1)); b.setAttribute('aria-pressed', i === S.sel); b.onclick = () => { S.sel = i; S.rest = false; ui(); draw(); }; const d = document.createElement('div'), x = document.createElement('button'); x.className = 'x'; x.textContent = '×'; x.title = 'Rimuovi dalla pelle'; x.setAttribute('aria-label', 'Rimuovi tatuaggio ' + (i + 1)); x.onclick = () => drop(i); d.append(b, x); return d; })); }
 }
 let calThen = null; const HINTS = { ruler: 'Misura col metro un tratto di pelle vicino al tatuaggio, poi trascina la stessa linea sulla foto.', mask: '', zone: 'Colora la pelle con la zona scelta, o passa a Togli per escluderla.', ink: 'Passa sulle parti di tatuaggio che mancano, anche se sono nere piene. Poi premi Fatto.', neo: 'Passa sopra al neo, o cerchialo: il bordo preciso lo trovo io.' };
-function tool(t) { if (!ph) return hint('Carica prima la foto del cliente.'); const was = S.tool; calThen = null; S.tool = S.tool === t ? '' : t; if (touch() && S.side) S.side = false; if (touch()) queueMicrotask(() => refit(true)); if (S.v3 && S.tool) S.v3 = false; hint(S.tool ? HINTS[S.tool] : '', S.tool !== 'zone'); if (S.tool !== 'ruler') { $('ruler').setAttribute('hidden', ''); $('cal').hidden = true; S.line = null; } if (was === 'mask' && S.tool !== 'mask') { if (mh.length) { ph.back = null; ph.mask = G.tidyMask(ph.mask, ph.w, ph.h); ph.hand = !reread; volume(); S.layers.forEach(keepOnSkin); } else R.setMask(ph.soft, ph.w, ph.h); } if (S.tool === 'mask') { mh.length = 0; lastWand = null; seen = null; } if (S.tool === 'neo') { S.add = true; nei.start(); } if (S.tool === 'zone' || S.tool === 'ink') { zh.length = 0; S.zk = S.part; S.add = true; whole = { mask: ph.mask, gm: ph.gm, path: ph.skinOf === ph.mask ? ph.skinP : null }; } if (was === 'zone' && S.tool !== 'zone' && zh.length) fixParts(); if (was === 'ink' && S.tool !== 'ink' && zh.length) { const me = ph; zh.length = 0; setTimeout(() => { hint('Aggiorno il tatuaggio…', true); requestAnimationFrame(() => setTimeout(inkDone, 20, me)); }); } editor(); ui(); draw(); }
+function tool(t) { if (!ph) return hint('Carica prima la foto del cliente.'); if (t && t !== S.tool && (S.tool === 'mask' && mh.length || S.tool === 'zone' && zh.length)) tool(''); if (ph.shaping && t && t !== S.tool) { const me = ph; me.shaping.then(() => { if (ph === me) tool(t); }); return; } const was = S.tool; calThen = null; S.tool = S.tool === t ? '' : t; if (touch() && S.side) S.side = false; if (touch()) queueMicrotask(() => refit(true)); if (S.v3 && S.tool) S.v3 = false; hint(S.tool ? HINTS[S.tool] : '', S.tool !== 'zone'); if (S.tool !== 'ruler') { $('ruler').setAttribute('hidden', ''); $('cal').hidden = true; S.line = null; } if (was === 'mask' && S.tool !== 'mask') { if (mh.length) { ph.back = null; ph.mask = G.tidyMask(ph.mask, ph.w, ph.h); ph.hand = !reread; hint('Aggiorno la pelle…', true); const me = ph; reshape().then(ok => { if (ph === me && ok && $('hint').textContent === 'Aggiorno la pelle…') hint(''); }); } else R.setMask(ph.soft, ph.w, ph.h); } if (S.tool === 'mask') { mh.length = 0; lastWand = null; seen = null; } if (S.tool === 'neo') { S.add = true; nei.start(); } if (S.tool === 'zone' || S.tool === 'ink') { zh.length = 0; S.zk = S.part; S.add = true; whole = { mask: ph.mask, gm: ph.gm, path: ph.skinOf === ph.mask ? ph.skinP : null }; } if (was === 'zone' && S.tool !== 'zone' && zh.length) fixParts(); if (was === 'ink' && S.tool !== 'ink' && zh.length) { const me = ph; zh.length = 0; setTimeout(() => { hint('Aggiorno il tatuaggio…', true); requestAnimationFrame(() => setTimeout(inkDone, 20, me)); }); } editor(); ui(); draw(); }
 for (const t of ['ruler', 'mask']) $('t-' + t).onclick = () => tool(t);
 /** Lunghezza in celle fra due punti della foto: camminando sulla pelle, come un metro da sarta, o dritta come un righello. */
 function between(a, b, flat) {
@@ -662,7 +671,7 @@ let resets = 0; function reset() {
 const api = {
   S, PARTS, PR, hint, toast, rescan, overPhoto: onPhoto, download, openPhoto, lib: () => [...$('lib').querySelectorAll('button')].filter(b => b.pic), get now2() { return now; }, openPrint, tatCoord, designs, over: o => studio.openOver(o), wrap: l => { layerTex(l); wrap(l); }, now: () => { settle(); paint(); }, swapArt: (l, id) => { l.art = id; l.dirty = true; lib(); ui(); draw(); }, exportPhoto, exportPair, video, export3, tool, fitView: fitAll, zoom, cam, place, colors, fileName: () => 'calco', inVersions: () => false, get ph() { return ph; },
   view: section, toScreen, render: () => R.export(S.layers.filter(l => l.uvT), g, AGES[S.age][1], false), mark, ui, draw, moving: () => fast || !!act, dragging: () => !!(act && act.t === 'move' && act.m), editor, placeName: (u, v) => { const z = ph && ph.at && u >= 0 && v >= 0 && u < 1 && v < 1 && ph.zones.find(z => z.id === ph.at[cellAt(u, v)]); return z ? zoneName(z) : ''; }, keep: (m, w, h) => { R.setKeep(m, w, h); draw(); }, zoneAt: (z, at) => { const n = {}; if (ph.at) for (let i = 0; i < ph.at.length; i++) if (at ? at[i] === z.id : false) n[ph.at[i]] = (n[ph.at[i]] || 0) + 1; delete n[0]; const k = +Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0], q = ph.zones && ph.zones.find(e => e.id === k); return q ? zoneName(q) : z.kinds.length ? PARTS[G.KINDS[z.kinds[0]]][0] : 'questa zona'; }, art: id => arts.get(id), altPhoto: c => { R.setAlt(c); draw(); }, get g() { return g; }, panelOpen, fitBox, areaMask: l => areaMask(areaOf(l)), areaFrom: l => { delete l.area; }, addArt, pickArt, who: () => ({ client: '', title: '' }), resetCover: () => cover?.reset(), get studio() { return studio; },
-  busy: () => !!(act || filming || S.tool || fast || (ph && ph.busy)),
+  busy: () => !!(act || filming || S.tool || fast || (ph && (ph.busy || ph.shaping))), shaped: () => ph && ph.shaping,
   sig: () => JSON.stringify([layersOut(), S.age, S.part, S.depth, S.rel, S.cm, ref(ph && ph.blob), ref(ph && ph.mask), ref(ph && ph.kind), ref(ph && ph.D), ref(ph && ph.paint), ref(ph && ph.nei), [...arts].map(([id, a]) => [id, a.cut])]),
   scanSig: () => ph ? [ref(ph.blob), ref(ph.mask), ref(ph.kind), ref(ph.D), ref(ph.paint), ref(ph.nei), ref(ph.net)].join() : '',
   work: () => ({ layers: layersOut(), age: S.age, sel: S.sel, params: { part: S.part, depth: S.depth, rel: S.rel, cm: S.cm } }),

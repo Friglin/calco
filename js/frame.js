@@ -7,7 +7,7 @@
  * at(i): coordinate nel disegno (cm dal centro) della cella i, o null. C: centro del tatuaggio in celle.
  */
 export function ring(at, w, h, tw, th, C, N = 24) {
-  const P = [], A = tw * .62, B = th * .62 + tw * .04; let all = 0; for (let i = 0; i < w * h; i++) { const p = at(i); if (p && Math.abs(p[0]) < A && Math.abs(p[1]) < B) { all++; P.push([p[0], p[1], i % w, (i / w) | 0]); } }
+  const P = [], A = tw * .62, B = th * .62 + tw * .04, n0 = w * h; for (let i = 0; i < n0; i++) { const p = at(i); if (p && Math.abs(p[0]) < A && Math.abs(p[1]) < B) P.push([p[0], p[1], i % w, (i / w) | 0]); } const all = P.length;
   if (all < 6) return null; const st = Math.max(1, Math.round(Math.sqrt(all / 900))), Q = P.filter(p => !(p[2] % st) && !(p[3] % st)); let S = Q.length > 40 ? Q : P;
   // piano ai minimi quadrati, partendo dal centro (la parte piu' affidabile) e allargandosi a chi e' d'accordo: vicino al profilo la pelle
   // scorcia e non deve piegare tutto. Chi sta di lato rispetto a dove dovrebbe e' uno strappo, non una curva, e non conta
@@ -15,7 +15,8 @@ export function ring(at, w, h, tw, th, C, N = 24) {
   const lim = () => .16 * Math.max(tw, th) / Math.min(...cell(M)); for (let t = 0; t < 6; t++) { M = plane(S, W, C, tw, th) || M; if (!M) return null; const r = S.map(p => far(p)), m = [...r].sort((a, b) => a - b)[r.length >> 1] + .5, L = lim(); W = S.map((p, i) => far(p, 1) > L ? 0 : near0(p, 9 - t) / (1 + (r[i] / (2 * m)) ** 2)); if (!W.some(v => v)) return null; }
   { const L = lim(), ok = S.filter(p => far(p, 1) < L); if (ok.length > S.length * .4) S = ok; }
   const D = S.map(p => { const [x, y] = M(p[0], p[1]); return [p[2] - x, p[3] - y]; }), e = (Math.max(tw, th) * .02) ** 2, gap = 2.2 * Math.max(...cell(M)) ** 2 * st * st, out = [], K = [[-1, -1, 1, 0], [1, -1, 0, 1], [1, 1, -1, 0], [-1, 1, 0, -1]];
-  for (const [a, b, c, d] of K) for (let i = 0; i < N; i++) { const X = (a + 2 * c * i / N) * tw / 2, Y = (b + 2 * d * i / N) * th / 2; let q = 0, u = 0, v = 0, near = 1e9; for (let j = 0; j < S.length; j++) near = Math.min(near, (S[j][0] - X) ** 2 + (S[j][1] - Y) ** 2); const soft = e + near * .6; for (let j = 0; j < S.length; j++) { const k = 1 / ((S[j][0] - X) ** 2 + (S[j][1] - Y) ** 2 + soft) ** 2; q += k; u += k * D[j][0]; v += k * D[j][1]; } out.push([u / q, v / q, near < gap ? 1 : 0, X, Y]); }
+  const m = S.length, sx = Float64Array.from(S, p => p[0]), sy = Float64Array.from(S, p => p[1]), du = Float64Array.from(D, p => p[0]), dv = Float64Array.from(D, p => p[1]), far2 = new Float64Array(m);
+  for (const [a, b, c, d] of K) for (let i = 0; i < N; i++) { const X = (a + 2 * c * i / N) * tw / 2, Y = (b + 2 * d * i / N) * th / 2; let q = 0, u = 0, v = 0, near = 1e9; for (let j = 0; j < m; j++) { const x = (sx[j] - X) ** 2 + (sy[j] - Y) ** 2; far2[j] = x; if (x < near) near = x; } const soft = e + near * .6; for (let j = 0; j < m; j++) { const k = 1 / (far2[j] + soft) ** 2; q += k; u += k * du[j]; v += k * dv[j]; } out.push([u / q, v / q, near < gap ? 1 : 0, X, Y]); }
   // lo scarto si ammorbidisce lungo ogni lato: poco sulla pelle, molto dove il disegno prosegue oltre
   const n = out.length; for (let t = 0; t < 14; t++) { const was = out.map(p => [p[0], p[1]]); for (let i = 0; i < n; i++) { if (out[i][2] && t > 2 || !(i % N)) continue; const a = was[i - 1], b = was[(i + 1) % n], c = was[i]; out[i][0] = (a[0] + 2 * c[0] + b[0]) / 4; out[i][1] = (a[1] + 2 * c[1] + b[1]) / 4; } }
   return out.map(([u, v, on, X, Y]) => { const [x, y] = M(X, Y); return [x + u, y + v, on]; });

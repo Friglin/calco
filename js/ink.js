@@ -167,8 +167,11 @@ const VEIL = .08, shown = (a, t) => a * t + VEIL * (1 - t), pure = (a, t) => Mat
  * Ritorna { left: 0..1, map: visibilita' per cella, out: quota rimasta fuori dal disegno }.
  */
 export function leftover(g, N, laser = 0) {
-  const n = g.gw * g.gh, map = new Float32Array(n); let was = 0, now = 0, out = 0; const m = [.5, .5, .5];
-  for (let i = 0; i < n; i++) { if (!(g.cov[i] > .02) || !g.gm[i]) continue; const R = g.ref.map(q => q[i]), s = .5 / Math.max(.05, lum(...R)), a = R.map((v, c) => v * s), o = a.map((v, c) => pure(v, g.T[c][i])), v0 = seen(labOf(...a), labOf(...a.map((v, c) => shown(v, o[c])))) * g.area[i]; was += v0; const t = N ? N.map(q => q[i]) : [1, 1, 1], b = a.map((v, c) => shown(v, t[c])), e = a.map((v, c) => shown(v, t[c] * o[c] ** (1 - laser))), v = seen(labOf(...b), labOf(...e)); map[i] = v; now += v * g.area[i]; if (lum(...t) > .9) out += v * g.area[i]; }
+  const n = g.gw * g.gh, map = new Float32Array(n), [R0, R1, R2] = g.ref, [T0, T1, T2] = g.T; let was = 0, now = 0, out = 0;
+  for (let i = 0; i < n; i++) {
+    if (!(g.cov[i] > .02) || !g.gm[i]) continue; const s = .5 / Math.max(.05, lum(R0[i], R1[i], R2[i])), a = R0[i] * s, b = R1[i] * s, c = R2[i] * s, o = pure(a, T0[i]), p = pure(b, T1[i]), q = pure(c, T2[i]), v0 = seen(labOf(a, b, c), labOf(shown(a, o), shown(b, p), shown(c, q))) * g.area[i]; was += v0;
+    const t = N ? N[0][i] : 1, u = N ? N[1][i] : 1, w = N ? N[2][i] : 1, L = 1 - laser, v = seen(labOf(shown(a, t), shown(b, u), shown(c, w)), labOf(shown(a, t * o ** L), shown(b, u * p ** L), shown(c, w * q ** L))); map[i] = v; now += v * g.area[i]; if (lum(t, u, w) > .9) out += v * g.area[i];
+  }
   return { left: was ? now / was : 0, map, out: was ? out / was : 0 };
 }
 /** Inchiostro che manca al disegno, per cella: 0 = basta cosi', 1 = serve nero pieno. E' la dose piu' piccola che nasconde il vecchio in quel punto. */
@@ -188,7 +191,7 @@ export function stampInk(N, f, uv, l, perCm) {
 }
 const CB = Float32Array.from({ length: 1400 }, (_, i) => F(i / 1024)), cb = v => CB[Math.min(1399, v * 1024 + .5 | 0)];
 /** Distanza Lab al quadrato, svelta: per provare migliaia di posizioni. */
-const quick = (r, z) => { const X = cb((.4124 * r[0] + .3576 * r[1] + .1805 * r[2]) / .9505) - cb((.4124 * z[0] + .3576 * z[1] + .1805 * z[2]) / .9505), Y = cb(lum(...r)) - cb(lum(...z)), Z = cb((.0193 * r[0] + .1192 * r[1] + .9505 * r[2]) / 1.089) - cb((.0193 * z[0] + .1192 * z[1] + .9505 * z[2]) / 1.089); return (116 * Y) ** 2 + (500 * (X - Y)) ** 2 + (200 * (Y - Z)) ** 2; };
+const quick = (r, g, b, R, V, B) => { const X = cb((.4124 * r + .3576 * g + .1805 * b) / .9505) - cb((.4124 * R + .3576 * V + .1805 * B) / .9505), Y = cb(lum(r, g, b)) - cb(lum(R, V, B)), Z = cb((.0193 * r + .1192 * g + .9505 * b) / 1.089) - cb((.0193 * R + .1192 * V + .9505 * B) / 1.089); return (116 * Y) ** 2 + (500 * (X - Y)) ** 2 + (200 * (Y - Z)) ** 2; };
 /**
  * Cerca posizione, grandezza e rotazione del disegno che nascondono meglio il vecchio. uv: mappa in celle centrata sul vecchio tatuaggio; on: celle da coprire.
  * Ritorna { dx, dy (cm), w, h, rot, left }. A parita' di copertura vince il disegno piu' piccolo.
@@ -196,7 +199,18 @@ const quick = (r, z) => { const X = cb((.4124 * r[0] + .3576 * r[1] + .1805 * r[
 export function bestPlace(g, f, uv, ratio, flip, max = 60) {
   const P = [], pc = g.perCm; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, tot = 0; for (let i = 0; i < g.cov.length; i++) if (g.cov[i] > .1 && g.gm[i] && uv[i * 2] === uv[i * 2]) { const x = uv[i * 2] / pc, y = uv[i * 2 + 1] / pc, R = g.ref.map(q => q[i]), m = .5 / Math.max(.05, lum(...R)), a = R.map(v => v * m); P.push([x, y, a, a.map((v, c) => pure(v, g.T[c][i])), g.area[i]]); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } if (P.length < 4) return null;
   const st = Math.max(1, P.length / 1600), Q = []; for (let i = 0; i < P.length; i += st) { Q.push(P[i | 0]); tot += P[i | 0][4]; } const size = Math.max(x1 - x0, y1 - y0, 1);
-  const cost = q => { const c = Math.cos(q.rot), s = Math.sin(q.rot); let e = 0; for (const [x, y, A, O, a] of Q) { const X = x - q.dx, V = y - q.dy, u = ((c * X + s * V) * (flip ? -1 : 1)) / q.w + .5, v = (-s * X + c * V) / (q.w * ratio) + .5; let d = 1e9; if (u < 0 || v < 0 || u > 1 || v > 1) d = 1e9; else { const r = [0, 0, 0], z = [0, 0, 0]; for (let k = 0; k < 3; k++) { const t = pick(f.T[k], f.w, f.h, u * f.w - .5, v * f.h - .5); r[k] = shown(A[k], t); z[k] = shown(A[k], t * O[k]); } d = quick(r, z); } e += (d > 256 ? 1 : d < 25 ? 0 : smooth(5, 16, Math.sqrt(d))) * a; } q.left = e / tot; q.cost = q.left + .08 * q.w * q.w * ratio / (size * size); return q; };
+  // i punti in fila in un vettore solo: la ricerca prova migliaia di posizioni, e creare liste a ogni punto la rallentava
+  const m = Q.length, D = new Float64Array(m * 9), Fw = f.w, Fh = f.h, F0 = f.T[0], F1 = f.T[1], F2 = f.T[2]; Q.forEach(([x, y, A, O, a], i) => D.set([x, y, ...A, ...O, a], i * 9));
+  const cost = q => {
+    const c = Math.cos(q.rot), s = Math.sin(q.rot), sign = flip ? -1 : 1, qh = q.w * ratio; let e = 0;
+    for (let i = 0; i < m * 9; i += 9) {
+      const X = D[i] - q.dx, V = D[i + 1] - q.dy, a = D[i + 8], u = ((c * X + s * V) * sign) / q.w + .5, v = (-s * X + c * V) / qh + .5; if (u < 0 || v < 0 || u > 1 || v > 1) { e += 1 * a; continue; }
+      const px = Math.max(0, Math.min(Fw - 1.001, u * Fw - .5)), py = Math.max(0, Math.min(Fh - 1.001, v * Fh - .5)), ix = px | 0, iy = py | 0, fx = px - ix, fy = py - iy, k = iy * Fw + ix, gx = 1 - fx, gy = 1 - fy;
+      const t0 = (F0[k] * gx + F0[k + 1] * fx) * gy + (F0[k + Fw] * gx + F0[k + Fw + 1] * fx) * fy, t1 = (F1[k] * gx + F1[k + 1] * fx) * gy + (F1[k + Fw] * gx + F1[k + Fw + 1] * fx) * fy, t2 = (F2[k] * gx + F2[k + 1] * fx) * gy + (F2[k + Fw] * gx + F2[k + Fw + 1] * fx) * fy;
+      const d = quick(shown(D[i + 2], t0), shown(D[i + 3], t1), shown(D[i + 4], t2), shown(D[i + 2], t0 * D[i + 5]), shown(D[i + 3], t1 * D[i + 6]), shown(D[i + 4], t2 * D[i + 7])); e += (d > 256 ? 1 : d < 25 ? 0 : smooth(5, 16, Math.sqrt(d))) * a;
+    }
+    q.left = e / tot; q.cost = q.left + .08 * q.w * q.w * ratio / (size * size); return q;
+  };
   let top = []; const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, one = Math.max(1, 1 / ratio); max = Math.min(max, size * one * 1.8); // oltre, non e' piu' un cover-up: e' un altro tatuaggio
   for (const k of [.9, 1.15, 1.45, 1.8]) for (let r = 0; r < 8; r++) for (const a of [-.25, 0, .25]) for (const b of [-.25, 0, .25]) { const w = Math.min(max, size * k * one); top.push(cost({ w, rot: (r > 4 ? r - 8 : r) * Math.PI / 4, dx: cx + a * w, dy: cy + b * w * ratio })); } top.sort((a, b) => a.cost - b.cost); top = top.slice(0, 6);
   top = top.map(q => { let d = .12; while (d > .012) { let hit = null; for (const e of [{ dx: q.dx + d * q.w }, { dx: q.dx - d * q.w }, { dy: q.dy + d * q.w }, { dy: q.dy - d * q.w }, { w: Math.min(max, q.w * (1 + d)) }, { w: q.w / (1 + d) }, { rot: q.rot + d * 2 }, { rot: q.rot - d * 2 }]) { const t = cost({ ...q, ...e }); if (t.cost < (hit || q).cost - 1e-5) hit = t; } if (hit) q = hit; else d /= 1.8; } return q; }).sort((a, b) => a.cost - b.cost); return { ...top[0], h: top[0].w * ratio };
