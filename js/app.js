@@ -20,6 +20,7 @@ import { initStudio } from './studio.js';
 import { initChat } from './chat.js';
 import { initLibrary } from './library.js';
 import { areaEdge, labelEdges, toPath } from './edges.js';
+import * as K from './dab.js';
 import { placeTags } from './tags.js';
 import { ring, paths } from './frame.js';
 import { initSky, tilt } from './sky.js';
@@ -27,7 +28,7 @@ import { SPRING, toast, calm, moto, leave, fly, sheet as paperFx, thumbs, fill, 
 import { initSettings } from './settings.js'; import { initSegnala } from './segnala.js';
 
 const $ = id => document.getElementById(id), view = $('view'), stage = $('stage');
-const BG = null, GRID = 384, SEG = 1024, WORK = 1800;
+const BG = null, GRID = 384, SEG = 1024, WORK = 1800, WT = 40; // WT: tolleranza consigliata della bacchetta
 const nf = (v, d = 1) => v.toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d });
 const PARTS = A.PARTS;
 const HUE = { schiena: '#3d8bff', petto: '#3d8bff', addome: '#7a5cff', fianco: '#00a7c4', spalla: '#ff7a3d', braccio: '#ffc02e', avambraccio: '#8fd14f', mano: '#19b37d', collo: '#f05fa8', testa: '#b9a3ff', coscia: '#ffc02e', polpaccio: '#8fd14f', piede: '#19b37d' };
@@ -35,7 +36,7 @@ const partAt = (x, y) => G.KINDS[ph.kind[Math.min(g.grid[1] - 1, Math.floor(y * 
 const SHAPES = [.55, 1, 1.4];
 const AGES = [['Fresco', { fresh: 1, age: 0, spread: .008 }], ['Guarito', { fresh: 0, age: 0, spread: .022 }], ['5 anni', { fresh: 0, age: .45, spread: .034 }], ['15 anni', { fresh: 0, age: 1, spread: .052 }], ['Stencil', { fresh: 0, age: 0, spread: .008, sten: 1 }]];
 
-let R; const S = { layers: [], sel: -1, age: 1, part: 'avambraccio', depth: 1, rel: 1, cm: null, tool: '', add: true, bs: 36, wt: 40, lock: true, view: { x: 0, y: 0, s: 1 }, tab: 'pelle', v3: false, clay: false, grid: false, before: false };
+let R; const S = { layers: [], sel: -1, age: 1, part: 'avambraccio', depth: 1, rel: 1, cm: null, tool: '', add: true, bs: 36, wt: WT, lock: true, view: { x: 0, y: 0, s: 1 }, tab: 'pelle', v3: false, clay: false, grid: false, before: false };
 const g = { grid: [1, 1], perCm: 1, skin: [.4, .25, .18] };
 let ph = null, nid = 1; const arts = new Map(); // disegni caricati: id -> {src, cut, canvas, tex}
 const sel = () => S.layers[S.sel];
@@ -52,7 +53,7 @@ async function setPhoto(im, ai, saved) {
   const full = fit(im, Math.min(R.max, 4096)), work = Math.max(full.width, full.height) <= WORK ? full : fit(full, WORK), sg = fit(work, SEG), w = sg.width, h = sg.height;
   if (!ph) still(work);
   const px = sg.getContext('2d').getImageData(0, 0, w, h).data, k = Math.min(1, Math.sqrt(GRID * GRID * .75 / (w * h))), grid = [Math.round(w * k), Math.round(h * k)]; // stessa quantita' di celle per foto quadrate e panoramiche
-  const old = saved && saved.scan, ok = old && old.w === w && old.h === h && old.kind.length === grid[0] * grid[1] && old.mask.length === Math.ceil(w * h / 8), net = ok && old.v === 23 && old.net || undefined, D = ok && old.D && old.D.length === old.kind.length ? old.D : undefined;
+  const old = saved && saved.scan, ok = old && old.w === w && old.h === h && old.kind.length === grid[0] * grid[1] && old.mask.length === Math.ceil(w * h / 8), net = ok && old.v === 25 && old.net || undefined, D = ok && old.D && old.D.length === old.kind.length ? old.D : undefined;
   const q = await calc('photo', { px, w, h, gw: grid[0], gh: grid[1], net, D, mask: ok ? Uint8Array.from({ length: w * h }, (_, i) => old.mask[i >> 3] >> (i & 7) & 1) : null }); if (turn !== turnPhoto) return { done: Promise.resolve(), gone: true };
   R.setPhoto(full, work); ph = { W: work.width, H: work.height, w, h, lab: q.lab, px, sg, work, even: q.even, mask: q.mask }; if (net) ph.net = net; if (D) ph.D = D; ph.pre = { ...q, net: ph.net, D: ph.D };
   g.grid = grid; S.cm = null; $('ruler').setAttribute('hidden', ''); $('cal').hidden = true;
@@ -194,7 +195,7 @@ const step = (a, b) => { const now = snap(); let s; do s = a.pop(); while (s ===
 let cover = null, nei = null, studio = null, chat = null, shelf = null, raf = 0; const draw = () => { raf ||= requestAnimationFrame(paint); };
 const dpr = () => Math.min(2, devicePixelRatio || 1);
 function paint() {
-  raf = 0; const D = dpr(), W = Math.round(stage.clientWidth * D), H = Math.round(stage.clientHeight * D); if (view.width !== W || view.height !== H) { view.width = W; view.height = H; }
+  raf = 0; if (wet && ph) patchMask(); const D = dpr(), W = Math.round(stage.clientWidth * D), H = Math.round(stage.clientHeight * D); if (view.width !== W || view.height !== H) { view.width = W; view.height = H; }
   if (!ph) { R.clear(BG); for (const n of ['handles', 'zones', 'tags']) $(n).hidden = true; placeBar(null); placeArea(); $('veil').classList.remove('on'); $('frame').setAttribute('hidden', ''); placeSweep(); return; }
   for (const l of S.layers) { layerTex(l); if (l.dirty || (gridOn() && l.reach < 1e4 && l === sel()) || l.reach < Math.hypot(l.w, l.h) / 2 * g.perCm) wrap(l); }
   { let more = false; for (const l of S.layers) if (l.born) { l.fade = Math.min(1, Math.max(0, (performance.now() - l.born) / 240)); if (l.dry) { const q = AGES[S.age][1], k = Math.min(1, Math.max(0, (performance.now() - l.dry) / 700)), e = k * k * (3 - 2 * k); l.look = { ...q, sten: 1 + ((q.sten || 0) - 1) * e }; if (k < 1) more = true; else { l.dry = 0; delete l.look; } } if (l.fade < 1) more = true; else if (!l.dry) l.born = 0; } if (more) draw(); } // un disegno appena messo appare in un quarto di secondo
@@ -316,25 +317,23 @@ function under(l, p) {
 function hit(u, v) { if (!onSkin(u, v)) return -1; for (const k of [S.sel, ...S.layers.keys()].reverse()) { const l = S.layers[k]; if (!l || !l.uv) continue; const [w, h] = l.grid, i = Math.floor(v * h) * w + Math.floor(u * w); if (l.uv[i * 2] !== l.uv[i * 2]) continue; const [x, y] = tatCoord(l, l.uv[i * 2], l.uv[i * 2 + 1]); if (Math.abs(x) < l.w / 2 + .4 && Math.abs(y) < l.h / 2 + .4) return k; } return -1; }
 
 /* ---------- gesti ---------- */
-const pts = new Map(); let act = null; const pos = e => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+const pts = new Map(), many = e => { const l = e.getCoalescedEvents?.(); return l?.length ? l : [e]; }; let act = null; const pos = e => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 const lim = v => Math.min(80, Math.max(.5, v)), shape = (l, w, h) => { [l.w, l.h] = G.fitSize(w, h); }, resize = (l, w) => shape(l, w, l.h * w / l.w); // il limite vale per il disegno intero: le proporzioni non cambiano mai da sole
  const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
-const mh = []; let lastWand = null, reread = false, seen = null; const keepMask = () => { reread = false; mh.push(ph.mask.slice()); if (mh.length > 25) mh.shift(); $('e-undo').disabled = false; }, showMask = () => { seen = ph.mask; R.setMask(G.blur(ph.mask, ph.w, ph.h, 1, 1), ph.w, ph.h); draw(); };
+const mh = []; let lastWand = null, reread = false, seen = null; const keepMask = () => { reread = false; mh.push([ph.mask.slice(), covOf === ph.mask ? cov.slice() : null]); if (mh.length > 25) mh.shift(); $('e-undo').disabled = false; }, showMask = () => { seen = ph.mask; if (covOf !== ph.mask) { cov = K.cover(ph.mask, ph.w, ph.h); covOf = ph.mask; } R.setMask(Float32Array.from(cov, v => v / 255), ph.w, ph.h); draw(); };
+let cov = null, covOf = null, wet = null; // cov: quanto e' coperto ogni punto della maschera covOf, per il pennello; wet: riquadro appena dipinto, da mostrare al prossimo fotogramma
 /** Come showMask, ma solo dove e' appena passato il pennello. */
-function patchMask(a, b) {
-  if (seen !== ph.mask) return showMask(); const { w, h, mask: m } = ph, r = S.bs / 2 / S.view.s / ph.W * w + 3, A = toPhoto(...a), B = toPhoto(...b), x0 = Math.max(0, Math.floor(Math.min(A[0], B[0]) * w - r)), y0 = Math.max(0, Math.floor(Math.min(A[1], B[1]) * h - r)), x1 = Math.min(w, Math.ceil(Math.max(A[0], B[0]) * w + r)), y1 = Math.min(h, Math.ceil(Math.max(A[1], B[1]) * h + r)), W = x1 - x0, H = y1 - y0; if (W < 1 || H < 1) return;
-  const d = new Uint8Array(W * H * 4); for (let y = y0; y < y1; y++) { const up = Math.max(0, y - 1) * w, at = y * w, dn = Math.min(h - 1, y + 1) * w; for (let x = x0; x < x1; x++) { const l = x ? x - 1 : 0, q = x < w - 1 ? x + 1 : x; d[((y - y0) * W + x - x0) * 4] = (m[up + l] + m[up + x] + m[up + q] + m[at + l] + m[at + x] + m[at + q] + m[dn + l] + m[dn + x] + m[dn + q]) / 9 * 255; } } R.patchMask(d, x0, y0, W, H); draw();
-}
+function patchMask() { const [x0, y0, x1, y1] = wet, W = x1 - x0, H = y1 - y0; wet = null; if (seen !== ph.mask || covOf !== ph.mask) return; const d = new Uint8Array(W * H * 4); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) d[(y * W + x) * 4] = cov[(y0 + y) * ph.w + x0 + x]; R.patchMask(d, x0, y0, W, H); }
 const cell = p => { const [u, v] = toPhoto(...p); return u < 0 || v < 0 || u >= 1 || v >= 1 ? null : [Math.floor(u * ph.w), Math.floor(v * ph.h)]; };
-function stamp(p, on) { // con "Segui i bordi" dipinge solo cio' che somiglia al centro del pennello
-  const [u, v] = toPhoto(...p), cx = u * ph.w, cy = v * ph.h, r = Math.max(.8, S.bs / 2 / S.view.s / ph.W * ph.w), { L, A, B } = ph.even, i0 = Math.min(ph.h - 1, Math.max(0, cy | 0)) * ph.w + Math.min(ph.w - 1, Math.max(0, cx | 0)), edge = $('edge').checked, core = Math.min(r * .25, 6);
-  for (let y = Math.max(0, Math.floor(cy - r)); y < Math.min(ph.h, cy + r); y++) for (let x = Math.max(0, Math.floor(cx - r)); x < Math.min(ph.w, cx + r); x++) {
-    const d = Math.hypot(x + .5 - cx, y + .5 - cy), i = y * ph.w + x; if (d > r) continue; if (edge && d > core && Math.hypot((L[i] - L[i0]) * .5, A[i] - A[i0], B[i] - B[i0]) > 11) continue; ph.mask[i] = on; }
+/** Pezzetto di tratto, a e b in pixel dello schermo. Con "Segui i bordi" prende solo cio' che somiglia al centro del pennello; senza, segue la mano e basta. */
+function stroke(a, b, on) {
+  const { w, h } = ph, at = p => { const [u, v] = toPhoto(...p); return [u * w, v * h]; }, A = at(a), B = at(b), r = Math.max(.8, S.bs / 2 / S.view.s / ph.W * w); if (covOf !== ph.mask || seen !== ph.mask) showMask(); const dab = (p, q, like) => { const b = K.capsule(cov, ph.mask, w, h, p, q, r, on, like); if (b) wet = wet ? [Math.min(wet[0], b[0]), Math.min(wet[1], b[1]), Math.max(wet[2], b[2]), Math.max(wet[3], b[3])] : b; };
+  if (!$('edge').checked) dab(A, B); else { const E = ph.even, core = Math.min(r * .25, 6), n = Math.max(1, Math.ceil(Math.hypot(B[0] - A[0], B[1] - A[1]) / Math.max(1, r * .4))); for (let k = 1; k <= n; k++) { const x = A[0] + (B[0] - A[0]) * k / n, y = A[1] + (B[1] - A[1]) * k / n, i0 = Math.min(h - 1, Math.max(0, y | 0)) * w + Math.min(w - 1, Math.max(0, x | 0)); dab([x, y], [x, y], i => Math.hypot((E.L[i] - E.L[i0]) * .5, E.A[i] - E.A[i0], E.B[i] - E.B[i0]) <= 11 || Math.hypot(i % w + .5 - x, (i / w | 0) + .5 - y) <= core); } }
+  draw();
 }
-function stroke(a, b, on) { const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / Math.max(2, S.bs / 5))); for (let k = 1; k <= n; k++) stamp([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n], on); patchMask(a, b); }
 function maskDown(p, inv) {
   const on = (S.add !== inv) ? 1 : 0, c = cell(p); if (!c) { act = { t: 'pan', p, x: S.view.x, y: S.view.y }; return; }
-  if (S.etool === 'brush') { keepMask(); lastWand = null; act = { t: 'brush', on }; stroke(p, p, on); return; }
+  if (S.etool === 'brush') { keepMask(); lastWand = null; act = { t: 'brush', on, at: performance.now(), trail: new K.Trail(p, (a, b) => stroke(a, b, on)) }; return; }
   act = null; if (ph.mask[c[1] * ph.w + c[0]] === on) return hint(on ? 'Questa zona è già selezionata. Tocca un punto scuro, fuori dal contorno.' : 'Questa zona è già esclusa. Tocca un punto dentro il contorno.');
   keepMask(); lastWand = { c, on, from: ph.mask.slice() }; runWand();
 }
@@ -373,19 +372,19 @@ function editor() {
   const ik = S.tool === 'ink', zo = S.tool === 'zone' || ik, on = S.tool === 'mask', b = S.etool === 'brush'; $('zbar').hidden = !zo; $('zk').value = S.zk; $('zk-l').hidden = ik || !S.add; $('ink-seg').hidden = !zo; $('ink-add').textContent = ik ? 'È tatuaggio' : 'Colora'; $('ink-sub').textContent = ik ? 'Non lo è' : 'Togli'; $('ink-add').setAttribute('aria-pressed', S.add); $('ink-sub').setAttribute('aria-pressed', !S.add); $('zsize').value = S.bs; $('z-undo').disabled = !zh.length; $('editor').hidden = !on; document.body.classList.toggle('masking', on || zo); { const t = $('t-mask').querySelector('span') || $('t-mask'); t.textContent = on ? 'Fatto' : 'Correggi la pelle'; }
   nei?.bar(); const no = S.tool === 'neo', nb = no && S.ntool === 'brush'; if (no) document.body.classList.add('masking');
   $('m-add').setAttribute('aria-pressed', S.add); $('m-sub').setAttribute('aria-pressed', !S.add); $('e-wand').setAttribute('aria-pressed', !b); $('e-brush').setAttribute('aria-pressed', b);
-  $('o-size').hidden = $('o-edge').hidden = !b; $('o-tol').hidden = b; $('bsize').value = S.bs; $('bsize-o').textContent = Math.round(S.bs) + ' px'; $('wtol').value = S.wt; $('wtol-o').textContent = S.wt + '%'; $('e-undo').disabled = !mh.length;
-  view.classList.toggle('paint', (on && b) || zo || nb); const c = $('cursor'); c.hidden = !((on && b) || zo || nb); c.className = no ? S.add ? 'red' : 'off' : S.add ? '' : 'sub'; c.style.width = c.style.height = S.bs + 'px'; moveCursor();
+  $('o-size').hidden = $('o-edge').hidden = !b; $('o-tol').hidden = b; $('bsize').value = S.bs; $('bsize-o').textContent = Math.round(S.bs) + ' px'; $('wtol').value = S.wt; $('wtol-o').textContent = S.wt + '%'; $('wtol-0').hidden = S.wt === WT; $('e-undo').disabled = !mh.length;
+  view.classList.toggle('paint', (on && b) || zo || nb); const c = $('cursor'); c.hidden = !((on && b) || zo || nb); c.className = no ? S.add ? 'red' : 'off' : S.add ? '' : 'sub'; c.style.width = c.style.height = S.bs + 'px'; moveCursor(); fill($('editor')); fill($('zbar'));
 }
 let cur = [-999, -999]; const moveCursor = () => { $('cursor').style.transform = `translate(${cur[0] - S.bs / 2}px,${cur[1] - S.bs / 2}px)`; };
 stage.addEventListener('pointermove', e => { cur = pos(e); if (/^(mask|zone|ink|neo)$/.test(S.tool)) { moveCursor(); $('cursor').hidden = (S.tool === 'mask' && S.etool !== 'brush') || (S.tool === 'neo' && S.ntool !== 'brush') || e.target !== view; } });
 function drawRuler(a, b) { const s = $('ruler'); s.removeAttribute('hidden'); const [l, c, d] = s.children, A = toScreen(...a), B = toScreen(...b); l.setAttribute('x1', A[0]); l.setAttribute('y1', A[1]); l.setAttribute('x2', B[0]); l.setAttribute('y2', B[1]); c.setAttribute('cx', A[0]); c.setAttribute('cy', A[1]); d.setAttribute('cx', B[0]); d.setAttribute('cy', B[1]); S.line = [a, b]; }
 view.addEventListener('pointerdown', e => {
   if (!ph) return; view.setPointerCapture(e.pointerId); glide++; if (S.v3) cam.grab(); const p = pos(e); pts.set(e.pointerId, p); const [u, v] = at(p), l = sel();
-  if (act && act.t === 'neo') nei.cancel(); if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), r = Math.atan2(b[1] - a[1], b[0] - a[0]); const tat = act && act.t === 'move' && l; if (tat && !act.m) mark(); act = { t: 'pinch', tat, d, r, w: l && l.w, rot: l && l.rot, c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; if (S.v3) cam.grab(); return; }
+  if (act && act.t === 'neo') nei.cancel(); if (act?.trail && pts.size === 2 && performance.now() - act.at < 400) $(act.t === 'brush' ? 'e-undo' : 'z-undo').click(); /* il secondo dito arriva per ingrandire: il primo non voleva dipingere */ if (pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), r = Math.atan2(b[1] - a[1], b[0] - a[0]); const tat = act && act.t === 'move' && l; if (tat && !act.m) mark(); act = { t: 'pinch', tat, d, r, w: l && l.w, rot: l && l.rot, c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] }; if (S.v3) cam.grab(); return; }
   if (S.v3) { const k = e.button || e.shiftKey ? -1 : hit(u, v); if (k < 0) act = { t: e.button || e.shiftKey ? 'slide' : 'orbit' }; else { S.sel = k; const q = sel(); act = { t: 'move', dx: q.x - u, dy: q.y - v }; quick(); } ui(); draw(); }
   else if (S.tool === 'ruler') { act = { t: 'ruler', a: [u, v] }; }
   else if (S.tool === 'neo') { if (e.button) act = { t: 'pan', p, x: S.view.x, y: S.view.y }; else { act = { t: 'neo' }; nei.down(p); } }
-  else if (S.tool === 'mask') maskDown(p, e.altKey); else if (S.tool === 'ink') { zh.push(ph.paint ||= new Int8Array(ph.kind.length)); ph.paint = ph.paint.slice(); if (zh.length > 25) zh.shift(); act = { t: 'ink', ok: inkable(), all: 0, out: 0 }; inkStroke(p, p); } else if (S.tool === 'zone') { zh.push(zoneSnap()); if (zh.length > 25) zh.shift(); ph.mask = ph.mask.slice(); ph.gm = ph.gm.slice(); ph.kind = ph.kind.slice(); act = { t: 'zone' }; zoneStroke(p, p); }
+  else if (S.tool === 'mask') maskDown(p, e.altKey); else if (S.tool === 'ink') { zh.push(ph.paint ||= new Int8Array(ph.kind.length)); ph.paint = ph.paint.slice(); if (zh.length > 25) zh.shift(); act = { t: 'ink', at: performance.now(), ok: inkable(), all: 0, out: 0 }; act.trail = new K.Trail(p, inkStroke); } else if (S.tool === 'zone') { zh.push(zoneSnap()); if (zh.length > 25) zh.shift(); ph.mask = ph.mask.slice(); ph.gm = ph.gm.slice(); ph.kind = ph.kind.slice(); act = { t: 'zone', at: performance.now(), trail: new K.Trail(p, zoneStroke) }; }
   else { const k = hit(u, v); if (k >= 0) { S.sel = k; S.rest = false; const q = sel(); act = { t: 'move', dx: q.x - u, dy: q.y - v }; S.zones = false; quick(); ui(); draw(); } else act = { t: 'pan', p, x: S.view.x, y: S.view.y, tap: !e.button }; }
 });
 view.addEventListener('pointermove', e => {
@@ -393,14 +392,14 @@ view.addEventListener('pointermove', e => {
   if (act.t === 'move') { if (!act.m) { if (Math.hypot(p[0] - prev[0], p[1] - prev[1]) < .5) return; mark(); act.m = 1; } moveTo(l, u + act.dx, v + act.dy); stay(l, u, v); draw(); }
   else if (act.t === 'pan') { if (act.tap && Math.hypot(p[0] - act.p[0], p[1] - act.p[1]) > (e.pointerType === 'touch' ? 10 : 4)) act.tap = false; S.view.x = act.x + p[0] - act.p[0]; S.view.y = act.y + p[1] - act.p[1]; draw(); }
   else if (act.t === 'orbit') cam.turn((p[0] - prev[0]) * .008, (p[1] - prev[1]) * .008); else if (act.t === 'slide') cam.pan((p[0] - prev[0]) / stage.clientWidth * 2, (prev[1] - p[1]) / stage.clientHeight * 2);
-  else if (act.t === 'neo') { for (const q of e.getCoalescedEvents?.() || [e]) nei.move(pos(q)); nei.move(p); }
-  else if (act.t === 'ink') inkStroke(prev, p); else if (act.t === 'zone') zoneStroke(prev, p);
-  else if (act.t === 'brush') { stroke(prev, p, act.on); draw(); } else if (act.t === 'ruler') drawRuler(act.a, [u, v]);
+  else if (act.t === 'neo') { for (const q of many(e)) nei.move(pos(q)); nei.move(p); }
+  else if (act.trail) for (const q of many(e)) act.trail.to(pos(q));
+  else if (act.t === 'ruler') drawRuler(act.a, [u, v]);
   else if (act.t === 'pinch' && pts.size === 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), r = Math.atan2(b[1] - a[1], b[0] - a[0]); if (act.tat && l) { resize(l, act.w * d / act.d); l.rot = wrapA(act.rot + r - act.r); ui(); draw(); } else { const c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; zoom(d / act.d, ...c); if (S.v3) cam.pan((c[0] - act.c[0]) / stage.clientWidth * 2, (act.c[1] - c[1]) / stage.clientHeight * 2); else { S.view.x += c[0] - act.c[0]; S.view.y += c[1] - act.c[1]; } act.d = d; act.c = c; } }
 });
 /** Il cursore e' finito su un'altra parte del corpo mentre si trascina: il disegno resta dov'e', ma si puo' spostare con un clic. */
 function stay(l, u, v) { const e = areaOf(l); if (!e || act.told || !onSkin(u, v) || homeMask(e)[cellAt(u, v)]) return; const o = areaAt(u, v); if (!o || o.id === e.id) return; act.told = 1; hint(`Il disegno resta su: ${e.name.toLowerCase()}.`, false, [`Sposta su: ${o.name.toLowerCase()}`, () => S.layers.includes(l) && setArea(l, o.id, [u, v])]); }
-const up = e => { pts.delete(e.pointerId); if (!act) return; if (act.t === 'move') settle(); if (act.t === 'neo') { if (e.type === 'pointerup') nei.up(); else nei.cancel(); editor(); } if (act.tap && e.type === 'pointerup' && sel() && !S.rest) { S.rest = true; draw(); } if (act.t === 'orbit') cam.drop(); if (act.t === 'ruler' && S.line) { if (Math.hypot((S.line[0][0] - S.line[1][0]) * ph.W, (S.line[0][1] - S.line[1][1]) * ph.H) * S.view.s < 24) { hint(HINTS.ruler, true); S.line = null; $('ruler').setAttribute('hidden', ''); $('cal').hidden = true; } else { $('cal').hidden = false; calNote(); $('cal-cm').focus(); hint(''); } } if (act.t === 'zone') { for (const k of ['kind', 'mask', 'gm']) ph[k] = ph[k].slice(); listZones(); editor(); draw(); } if (act.t === 'ink') { editor(); hint(S.add && act.out > .6 * act.all ? 'Qui vedo lo sfondo, non pelle. Se è pelle, aggiungila prima con "Correggi pelle".' : HINTS.ink, true); } act = null; ui(); };
+const up = e => { pts.delete(e.pointerId); if (!act) return; act.trail?.end(); if (act.t === 'move') settle(); if (act.t === 'neo') { if (e.type === 'pointerup') nei.up(); else nei.cancel(); editor(); } if (act.tap && e.type === 'pointerup' && sel() && !S.rest) { S.rest = true; draw(); } if (act.t === 'orbit') cam.drop(); if (act.t === 'ruler' && S.line) { if (Math.hypot((S.line[0][0] - S.line[1][0]) * ph.W, (S.line[0][1] - S.line[1][1]) * ph.H) * S.view.s < 24) { hint(HINTS.ruler, true); S.line = null; $('ruler').setAttribute('hidden', ''); $('cal').hidden = true; } else { $('cal').hidden = false; calNote(); $('cal-cm').focus(); hint(''); } } if (act.t === 'zone') { for (const k of ['kind', 'mask', 'gm']) ph[k] = ph[k].slice(); listZones(); editor(); draw(); } if (act.t === 'ink') { editor(); hint(S.add && act.out > .6 * act.all ? 'Qui vedo lo sfondo, non pelle. Se è pelle, aggiungila prima con "Correggi pelle".' : HINTS.ink, true); } act = null; ui(); };
 view.addEventListener('pointerup', up); view.addEventListener('pointercancel', up);
 // la cornice sparisce toccando altrove o con Esc e torna quando si tocca il tatuaggio o un suo comando
 for (const n of ['input', 'click']) $('edit').addEventListener(n, e => { if (S.rest && e.target.closest('input,button:not(.info)')) { S.rest = false; draw(); } }, true);
@@ -490,8 +489,8 @@ $('cal').onsubmit = e => {
   if (then) return then(); hint(l ? `Misure reali impostate. Sulla foto non cambia nulla: il tatuaggio che vedi è ${nf(l.w)} × ${nf(l.h)} cm.` : 'Misure reali impostate.', false, ['Annulla', () => { rescale(old); hint('Sono tornate le misure di prima.'); }]);
 };
 $('m-add').onclick = () => { S.add = true; editor(); }; $('m-sub').onclick = () => { S.add = false; editor(); }; $('e-wand').onclick = () => { S.etool = 'wand'; editor(); }; $('e-brush').onclick = () => { S.etool = 'brush'; editor(); };
-$('bsize').oninput = e => { S.bs = +e.target.value; editor(); }; $('wtol').oninput = e => { S.wt = +e.target.value; editor(); if (lastWand) runWand(); };
-$('e-undo').onclick = () => { if (mh.length) { ph.mask = mh.pop(); lastWand = null; showMask(); editor(); } }; $('e-reset').onclick = async () => { keepMask(); lastWand = null; let f = null; try { f = A.skinOf(ph, await aiBody(ph.sg)); } catch (x) { /* resta il colore */ } ph.mask = f || colorScan(); reread = true; showMask(); }; $('e-done').onclick = () => tool('mask'); $('re-skin').onclick = () => rescan('skin'); $('re-zone').onclick = () => rescan('zones');
+$('bsize').oninput = e => { S.bs = +e.target.value; editor(); }; $('wtol').oninput = e => { S.wt = +e.target.value; editor(); if (lastWand) runWand(); }; $('wtol-0').textContent = 'Torna a ' + WT; $('wtol-0').onclick = () => { S.wt = WT; editor(); if (lastWand) runWand(); };
+$('e-undo').onclick = () => { if (mh.length) { const [m, c] = mh.pop(); ph.mask = m; if (c) { cov = c; covOf = m; } lastWand = null; showMask(); editor(); } }; $('e-reset').onclick = async () => { keepMask(); lastWand = null; let f = null; try { f = A.skinOf(ph, await aiBody(ph.sg)); } catch (x) { /* resta il colore */ } ph.mask = f || colorScan(); reread = true; showMask(); }; $('e-done').onclick = () => tool('mask'); $('re-skin').onclick = () => rescan('skin'); $('re-zone').onclick = () => rescan('zones');
 addEventListener('keydown', e => { if (S.tool !== 'mask' || /text|number/.test(e.target.type) || e.ctrlKey || e.metaKey) return; const k = e.key.toLowerCase(); if (k === '[' || k === ']') S.bs = Math.min(140, Math.max(4, S.bs * (k === ']' ? 1.2 : 1 / 1.2))); else if (k === 'x') S.add = !S.add; else if (k === 'w') S.etool = 'wand'; else if (k === 'b') S.etool = 'brush'; else if (k === 'escape') return tool('mask'); else return; editor(); });
 const live = (id, f) => { let on = false; $(id).addEventListener('input', () => { if (!on) { mark(); on = true; } f(parseFloat($(id).value.replace(',', '.'))); ui(); draw(); }); $(id).addEventListener('change', () => (on = false)); };
 const side = (k, v) => { const l = sel(); if (!l || !(v > 0)) return; if (S.lock) resize(l, k === 'w' ? v : l.w * v / l.h); else l[k] = lim(v); };
@@ -643,7 +642,7 @@ const api = {
   work: () => ({ layers: layersOut(), age: S.age, sel: S.sel, params: { part: S.part, depth: S.depth, rel: S.rel, cm: S.cm } }),
   arts: () => [...arts].map(([id, a]) => ({ id, cut: a.cut, name: a.name || '', blob: a.blob, ...(a.sample === undefined ? {} : { sample: a.sample }) })),
   photo: async () => ph ? ph.blob ||= await (await fetch('samples/braccio.jpg')).blob() : null,
-  scan: () => { if (!ph || ph.busy) return null; const b = new Uint8Array(Math.ceil(ph.mask.length / 8)); ph.mask.forEach((v, i) => { if (v) b[i >> 3] |= 1 << (i & 7); }); return { w: ph.w, h: ph.h, mask: b, kind: ph.kind, D: ph.D || null, net: ph.net || null, v: 23, fixed: !!ph.fixed, hand: !!ph.hand, sure: ph.sure, how: ph.how, want: S.want, paint: ph.paint || null, nei: ph.nei || null, fam: ph.fam || null, face: ph.face || null }; },
+  scan: () => { if (!ph || ph.busy) return null; const b = new Uint8Array(Math.ceil(ph.mask.length / 8)); ph.mask.forEach((v, i) => { if (v) b[i >> 3] |= 1 << (i & 7); }); return { w: ph.w, h: ph.h, mask: b, kind: ph.kind, D: ph.D || null, net: ph.net || null, v: 25, fixed: !!ph.fixed, hand: !!ph.hand, sure: ph.sure, how: ph.how, want: S.want, paint: ph.paint || null, nei: ph.nei || null, fam: ph.fam || null, face: ph.face || null }; },
   found: () => ph && ph.zones ? ph.zones.slice(0, 1).map(z => PARTS[z.part][0]).join() : '',
   thumb: async (m = 480) => { if (!ph) return null; for (const l of S.layers) { layerTex(l); if (l.dirty || !l.uvT) wrap(l); } const c = R.export(S.layers, g, AGES[S.age][1], false), k = Math.min(1, m / Math.max(c.width, c.height)), t = canvas(c.width * k, c.height * k), x = t.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, t.width, t.height); draw(); return new Promise(r => t.toBlob(r, 'image/jpeg', .82)); },
   apply: w => { mark(); restore(JSON.stringify({ sel: Math.min(w.sel, w.layers.length - 1), age: w.age, l: w.layers })); },
