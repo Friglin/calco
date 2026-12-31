@@ -14,7 +14,7 @@ export function initCover(app) {
   let on = false, hot = null, kept = null, osig = '', idle = 0, shown = '', olds = false, mode = 'foto', pick = null, aimed = null, st = null, ev = null, laser = 0, sig = '', timer = 0, shot = '', rep = null; const small = new WeakMap(), S = app.S;
   /** Lettura dell'inchiostro per la foto in lavorazione; si rifa' solo se cambiano pelle, volume, scala o correzioni. */
   function read(force) {
-    const ph = app.ph, g = app.g; if (!ph || ph.busy) return null; if (st && !force && st.ph === ph && st.mask === ph.mask && st.vol === ph.vol && st.net === ph.net && st.per === g.perCm && st.pv === (ph.paintV || 0)) return st;
+    const ph = app.ph, g = app.g; if (!ph || ph.busy || ph.shaping) return null; if (st && !force && st.ph === ph && st.mask === ph.mask && st.vol === ph.vol && st.net === ph.net && st.per === g.perCm && st.pv === (ph.paintV || 0)) return st;
     return ask1(), st && st.ph === ph ? st : (st = null); }
   let asking = null; const same = (a, ph) => a && a.ph === ph && a.mask === ph.mask && a.vol === ph.vol && a.net === ph.net && a.per === app.g.perCm && a.pv === (ph.paintV || 0);
   /** La lettura gira a parte; quando arriva, se intanto non e' cambiato niente, si aggiornano pannelli e mappe. */
