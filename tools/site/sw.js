@@ -24,5 +24,6 @@ self.addEventListener('fetch', e => {
 });
 self.addEventListener('message', e => {
   if (e.data === 'aggiorna') self.skipWaiting();
+  if (e.data === 'aggiorna-da-solo') e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => l.length < 2 && self.skipWaiting())); // con un'altra scheda aperta decide chi la usa
   if (e.data === 'tutto') e.waitUntil((async () => { let ok = true; for (const p of Object.keys(BIG)) ok = await fill(p) && ok; e.source?.postMessage({ offline: ok }); })());
 });
