@@ -20,7 +20,7 @@ seguendo volume e centimetri reali, cover-up, studio stencil, stampa a misura. C
 - Mai chiavi nel codice o in chat: la chiave di Gemini si inserisce nell'app.
 - Le correzioni alla rilevazione si misurano su foto diverse, non solo su quella che ha mostrato l'errore.
 - Negli artefatti non esistono `alert`, `confirm`, `print` e chiamate ad altri siti: lì Gemini si usa con copia e incolla.
-- Si lavora direttamente su `main`, senza pull request. **Dal 30 dicembre 2026 il sito lo usa un tatuatore vero:** le novita' vanno prima sull'artefatto, dove le prova l'utente, e sul sito di solito una volta a settimana, quando lo decide lui. Subito sul sito solo i problemi gravi.
+- Si lavora direttamente su `main`, senza pull request. **Dal 30 dicembre 2026 il sito lo usa un tatuatore vero:** le novita' vanno prima sull'artefatto, dove le prova l'utente, e sul sito di solito una volta a settimana, quando lo decide lui. Subito sul sito solo i problemi gravi. **Eccezione fino all'8 gennaio 2027 compreso** (deciso dall'utente il 2 gennaio): il sito si aggiorna insieme all'artefatto, senza chiedere, dopo le prove e dicendolo ogni volta. Dal 9 gennaio torna la regola qui sopra.
 - Correzione urgente con `main` gia' avanti: si parte dal commit online (e' nel messaggio dell'ultimo commit di `gh-pages`), si porta li' solo la correzione e si pubblica quella.
 - Prima di aggiornare: `npm test` e una prova nel browser, su schermo grande e da telefono.
 - `v: 25` in `js/app.js` è la versione delle scansioni salvate: si alza ogni volta che cambia la rete o la lettura, così i progetti vecchi si rileggono.
