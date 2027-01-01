@@ -17,6 +17,7 @@ export async function initProjects(app) {
   let cur = null, saved = '', seen = '', seenAt = 0, scanSaved = '', artsSaved = new Set(), saving = null, atHome = false, list = [], urls = [], failed = false, opening = 0, want = 'edit';
   const lasting = await DB.openStore(), PARTS = Object.keys(app.PARTS);
 
+  app.versions = () => cur?.versions; app.setVersions = l => { if (!cur || !l) return; cur.versions = l; versions(); save(true, true); };
   app.onScale = k => cur?.versions.forEach(v => v.work.layers.forEach(l => { l.w *= k; l.h *= k; })); // nuova scala: anche le versioni salvate restano grandi uguali sulla foto
 
   /* ---------- finestre ---------- */
@@ -156,9 +157,9 @@ export async function initProjects(app) {
   let vUrls = []; function versions() {
     vUrls.forEach(u => URL.revokeObjectURL(u)); vUrls = []; app.inVersions = id => !!cur && cur.versions.some(v => v.work.layers.some(l => l.art === id));
     $('v-none').hidden = !!cur?.versions.length; $('v-list').replaceChildren(...(cur ? cur.versions : []).map(v => { const i = el('img', { alt: '' }); if (v.thumb) { i.src = URL.createObjectURL(v.thumb); vUrls.push(i.src); } const n = el('input', { value: v.name, maxLength: 200, ariaLabel: 'Nome della versione' }); n.onchange = () => { v.name = n.value.trim() || v.name; n.value = v.name; save(true, true); };
-      return el('li', {}, i, n, el('button', { textContent: 'Apri', onclick: () => { app.apply(structuredClone(v.work)); app.hint(`Aperta: ${v.name}`); } }), el('button', { textContent: '×', ariaLabel: 'Elimina ' + v.name, onclick: async () => { if (!await ask('Eliminare questa versione?', v.name, 'Elimina', true)) return; cur.versions = cur.versions.filter(q => q !== v); versions(); save(true, true); } })); }));
+      return el('li', {}, i, n, el('button', { textContent: 'Apri', onclick: () => { app.apply(structuredClone(v.work)); app.hint(`Aperta: ${v.name}`); } }), el('button', { textContent: '×', ariaLabel: 'Elimina ' + v.name, onclick: async () => { if (!await ask('Eliminare questa versione?', v.name, 'Elimina', true)) return; app.mark('versione eliminata', { v: true }); cur.versions = cur.versions.filter(q => q !== v); versions(); save(true, true); } })); }));
   }
-  async function addVersion() { if (!cur) return sheet(null, true); if (!app.ph || !app.S.layers.length) return app.hint('Metti prima un tatuaggio sulla foto.'); const { layers, age, sel } = app.work(); let n = cur.versions.length + 1; while (cur.versions.some(v => v.name === 'Versione ' + n)) n++; cur.versions.push({ id: DB.newId(), name: 'Versione ' + n, at: Date.now(), work: { layers, age, sel }, thumb: await app.thumb(200) }); versions(); if (await save(true, true)) app.hint(`Salvata: Versione ${n}.`); }
+  async function addVersion() { if (!cur) return sheet(null, true); if (!app.ph || !app.S.layers.length) return app.hint('Metti prima un tatuaggio sulla foto.'); const { layers, age, sel } = app.work(); let n = cur.versions.length + 1; while (cur.versions.some(v => v.name === 'Versione ' + n)) n++; const me = cur, v = { id: DB.newId(), name: 'Versione ' + n, at: Date.now(), work: { layers, age, sel }, thumb: await app.thumb(200) }; if (cur !== me) return; app.mark('versione salvata', { v: true }); cur.versions = [...cur.versions, v]; versions(); if (await save(true, true)) app.hint(`Salvata: Versione ${n}.`); }
   $('v-add').onclick = addVersion;
 
   /** Mette uno stencil (File) in un progetto scelto dall'elenco. */

@@ -13,12 +13,12 @@ export const tidy = l => Array.isArray(l) ? l.filter(m => m && [m.x, m.y, m.long
 const thin = (l, n = 36) => l.length <= n ? l : Array.from({ length: n }, (_, i) => l[Math.floor(i * l.length / n)]);
 
 export function initNei(app) {
-  const S = app.S; let open = false, hot = null, back = [], run = null, busy = null, shown = '', near = { k: '' }; S.ntool = 'brush';
+  const S = app.S; let open = false, hot = null, run = null, busy = null, shown = '', near = { k: '' }; S.ntool = 'brush';
   const all = () => app.ph?.nei || [], mm = m => m.long * app.g.grid[0] / app.ph.W / app.g.perCm * 10, cov = $('neimap');
   /** Si cambia sempre l'elenco intero, mai quello vecchio: cosi' Annulla e il salvataggio lo riconoscono. */
   function put(l) { app.ph.nei = l; near.k = ''; shown = ''; cov.key = ''; bar(); app.ui(); app.draw(); }
-  const change = l => { back.push(all()); if (back.length > 40) back.shift(); put(l); };
-  const drop = m => { const was = all(), me = app.ph; put(was.filter(q => q !== m)); app.hint('Neo tolto.', false, ['Annulla', () => { if (app.ph === me) put(was); }]); };
+  const change = l => { S.tool === 'neo' ? app.hold() : app.mark('nei segnati', { n: true }); put(l); };
+  const drop = m => { app.mark('neo tolto', { n: true }); put(all().filter(q => q !== m)); app.hint('Neo tolto.', false, app.undoIt); };
 
   /* ---------- pennello e lazo ---------- */
   const at = p => { const V = S.view; return [(p[0] - V.x) / V.s, (p[1] - V.y) / V.s]; };
@@ -56,7 +56,6 @@ export function initNei(app) {
   }
   /** Confermato da chi guarda: da qui in poi la ricerca non lo tocca piu'. */
   const hand = L => m => { if (!L.includes(m) || !m.auto) return m; const { auto, ...q } = m; return q; };
-  const undo = () => { if (back.length) put(back.pop()); };
 
   /* ---------- ricerca automatica ---------- */
   /** Cerca nella foto intera. Quelli segnati a mano restano. */
@@ -69,7 +68,7 @@ export function initNei(app) {
       const [gw, gh] = app.g.grid, ink = ph.net?.ink, f = Math.min(1, 45 / (app.g.perCm * ph.W / gw)), t = el('canvas', { width: Math.round(ph.W * f), height: Math.round(ph.H * f) }), x = t.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(ph.work, 0, 0, t.width, t.height); // da vicino bastano 45 pixel per centimetro
       const c = x.getImageData(0, 0, t.width, t.height).data, q = await calc('moles', { px: c, w: t.width, h: t.height, gw, gh, gm: ph.gm, kind: ph.kind, ink: ink ? { d: ink.d, w: ink.w, h: ink.h } : null, perCm: app.g.perCm }, [c.buffer]); if (app.ph !== ph) return; for (const m of q) { m.x /= f; m.y /= f; m.long /= f; m.loop = m.loop.map(p => [p[0] / f, p[1] / f]); }
       const mine = all().filter(m => !m.auto), L = q.map(m => ({ x: r5(m.x / ph.W), y: r5(m.y / ph.H), long: Math.round(m.long * 10) / 10, loop: thin(m.loop).map(p => [r5(p[0] / ph.W), r5(p[1] / ph.H)]), auto: true })).filter(n => !mine.some(m => same(m, n, ph.W, ph.H)));
-      busy = null; const kept = !ask && app.kept?.(); put([...mine, ...L]); auto = mine.length ? null : { list: ph.nei, of }; if (kept) app.keep(); if (ask) app.hint(L.length ? `${L.length === 1 ? 'Un possibile neo trovato' : `${L.length} possibili nei trovati`}. Controlla che siano giusti.` : 'Non ne vedo altri.');
+      busy = null; const kept = !ask && app.kept?.(); if (ask) app.mark('ricerca dei nei', { n: true }); put([...mine, ...L]); auto = mine.length ? null : { list: ph.nei, of }; if (kept) app.keep(); if (ask) app.hint(L.length ? `${L.length === 1 ? 'Un possibile neo trovato' : `${L.length} possibili nei trovati`}. Controlla che siano giusti.` : 'Non ne vedo altri.');
     } catch (x) { console.warn('Ricerca dei nei', x); ph.noNei = true; if (app.ph === ph && (ask || open)) app.hint('La ricerca non è riuscita: segnali tu.'); } finally { if (busy === ph) busy = null; app.ui(); }
   }
 
@@ -87,7 +86,7 @@ export function initNei(app) {
     $('n-list').replaceChildren(...[...l].sort((a, b) => b.long - a.long).map(m => { const where = app.placeName(m.x, m.y), li = el('li', {}, thumb(m), el('div', {}, el('b', { textContent: where || 'Neo' }), size(mm(m))), el('button', { textContent: 'Togli', ariaLabel: `Togli il neo: ${where}`, onclick: () => drop(m) })); li.m = m; li.onpointerenter = e => { if (e.pointerType === 'mouse') heat(m); }; li.onpointerleave = e => { if (e.pointerType === 'mouse') heat(null); }; li.onfocusin = () => heat(m); li.onfocusout = () => heat(null); li.onclick = e => { if (!e.target.closest('button') && e.pointerType !== 'mouse') heat(hot === m ? null : m); }; return li; }));
   }
   function bar() {
-    const on = S.tool === 'neo', b = S.ntool === 'brush'; $('nbar').hidden = !on; if (!on) return; for (const [id, v] of [['nt-brush', b], ['nt-lazo', !b], ['n-add', S.add], ['n-sub', !S.add]]) $(id).setAttribute('aria-pressed', v); $('n-size-l').hidden = !b; $('n-size').value = S.bs; $('n-undo').disabled = !back.length;
+    const on = S.tool === 'neo', b = S.ntool === 'brush'; $('nbar').hidden = !on; if (!on) return; for (const [id, v] of [['nt-brush', b], ['nt-lazo', !b], ['n-add', S.add], ['n-sub', !S.add]]) $(id).setAttribute('aria-pressed', v); $('n-size-l').hidden = !b; $('n-size').value = S.bs;
   }
 
   /* ---------- il disegno passa sopra a un neo? ---------- */
@@ -127,8 +126,8 @@ export function initNei(app) {
     });
   }
   $('nei-show').onclick = () => { const l = S.layers[S.sel]; if (l) under(l).forEach(m => flash(m, false)); };
-  $('t-neo').onclick = () => app.tool('neo'); $('n-find').onclick = () => search(true); $('n-done').onclick = () => app.tool('neo'); $('n-undo').onclick = undo; $('n-size').oninput = e => { S.bs = +e.target.value; app.editor(); };
+  $('t-neo').onclick = () => app.tool('neo'); $('n-find').onclick = () => search(true); $('n-done').onclick = () => app.tool('neo'); $('n-size').oninput = e => { S.bs = +e.target.value; app.editor(); };
   for (const [id, f] of [['nt-brush', () => { S.ntool = 'brush'; }], ['nt-lazo', () => { S.ntool = 'lazo'; }], ['n-add', () => { S.add = true; }], ['n-sub', () => { S.add = false; }]]) $(id).onclick = () => { f(); app.editor(); };
   addEventListener('keydown', e => { if (S.tool !== 'neo' || /text|number/.test(e.target.type) || e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key.toLowerCase(); if (k === 'b') S.ntool = 'brush'; else if (k === 'l') S.ntool = 'lazo'; else if (k === 'x') S.add = !S.add; else if (k === '[' || k === ']') S.bs = Math.min(140, Math.max(4, S.bs * (k === ']' ? 1.2 : 1 / 1.2))); else return; e.preventDefault(); app.editor(); });
-  return { down, move, up, cancel, undo, panel, bar, tick, search, get drawing() { return !!run; }, start() { back = []; bar(); }, reset() { back = []; auto = null; run = null; waiting.clear(); hot = null; busy = null; shown = ''; near = { k: '' }; for (const f of flashes) f.e.remove(); flashes.clear(); $('nei-over').hidden = true; cov.hidden = true; cov.key = ''; cov.getContext('2d').clearRect(0, 0, cov.width, cov.height); }, get hits() { return near.hits || new Set(); } };
+  return { down, move, up, cancel, put, panel, bar, tick, search, get drawing() { return !!run; }, reset() { auto = null; run = null; waiting.clear(); hot = null; busy = null; shown = ''; near = { k: '' }; for (const f of flashes) f.e.remove(); flashes.clear(); $('nei-over').hidden = true; cov.hidden = true; cov.key = ''; cov.getContext('2d').clearRect(0, 0, cov.width, cov.height); }, get hits() { return near.hits || new Set(); } };
 }
