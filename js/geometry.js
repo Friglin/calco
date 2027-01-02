@@ -536,3 +536,11 @@ export function noSide(kind, mask, w, h) {
 
 /** Misura in cm riportata fra lo e hi senza cambiare le proporzioni; se non ci stanno tutte e due (strisce molto sottili) vince il lato lungo. */
 export function fitSize(w, h, lo = .5, hi = 80) { const k = Math.min(hi / Math.max(w, h), Math.max(1, lo / Math.min(w, h))); return [w * k, h * k]; }
+/** Pelle a meta' risoluzione per mappare i disegni: ogni cella e' la media delle quattro che copre, cosi' resta allineata a quella intera. */
+export function half(H, parts, w, h) {
+  const W = Math.round(w / 2), K = Math.round(h / 2), v = new Float32Array(W * K), m = new Int32Array(W * K), of = (x, y) => [0, 1, 2, 3].map(c => Math.min(h - 1, y * 2 + (c >> 1)) * w + Math.min(w - 1, x * 2 + (c & 1)));
+  for (let y = 0; y < K; y++) for (let x = 0; x < W; x++) { const c = of(x, y); let best = parts[c[0]], most = 0; for (const i of c) { let n = 0; for (const j of c) if (parts[j] === parts[i]) n++; if (n > most || n === most && parts[i] > best) { most = n; best = parts[i]; } } let S = 0, N = 0; for (const i of c) if (parts[i] === best) { S += H[i]; N++; } m[y * W + x] = best; v[y * W + x] = S / N / 2; }
+  return { grid: [W, K], v, m, pick: a => { const o = new Uint8Array(W * K); for (let y = 0; y < K; y++) for (let x = 0; x < W; x++) { let n = 0; for (const i of of(x, y)) if (a[i]) n++; o[y * W + x] = n > 1 ? 1 : 0; } return o; } };
+}
+/** Mappa a meta' risoluzione (valori gia' in celle intere) riportata su quella intera, solo dove on(i): il disegno resta dov'era mentre si trascinava, cambiano solo i bordi. */
+export function finer(uv, W, K, w, h, on) { const o = new Float32Array(w * h * 2).fill(NaN); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (!on(i)) continue; const s = sampleUV(uv, W, K, (x + .5) * W / w - .5, (y + .5) * K / h - .5); if (s) { o[i * 2] = s[0]; o[i * 2 + 1] = s[1]; } } return o; }
