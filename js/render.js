@@ -1,7 +1,7 @@
 // Rendering WebGL2: compone l'inchiostro nella pelle, mostra foto, griglia e vista 3D.
 const FULL = `#version 300 es
-in vec2 p; out vec2 v; uniform vec4 uView; // foto -> schermo: scala.xy, offset.xy
-void main(){ v=p; vec2 q=p*uView.xy+uView.zw; gl_Position=vec4(q,0.,1.); }`;
+in vec2 p; out vec2 v; uniform vec4 uView,uCrop; // foto -> schermo: scala.xy, offset.xy; uCrop: il pezzo di foto da disegnare (angolo, misura)
+void main(){ v=uCrop.xy+p*uCrop.zw; vec2 q=p*uView.xy+uView.zw; gl_Position=vec4(q,0.,1.); }`;
 
 const UVLIB = `
 uniform sampler2D uUV; uniform vec2 uGrid;
@@ -27,7 +27,7 @@ vec2 toTat(vec2 uv){ vec2 c=uv/uXf.z; c=vec2(uXf.x*c.x+uXf.y*c.y,-uXf.y*c.x+uXf.
 const INK = `#version 300 es
 precision highp float; precision highp sampler2D;
 in vec2 v; out vec4 o;
-uniform sampler2D uPhoto,uBase,uMask,uTat,uKeep;
+uniform sampler2D uPhoto,uBase,uMask,uTat,uKeep; uniform vec4 uSrc; // uSrc: che pezzo di foto c'e' in uPhoto
 uniform vec3 uSkin; uniform float uOpacity,uAge,uFresh,uSpread,uSkip,uSten; uniform vec2 uOver;
 ${UVLIB}
 vec3 lin(vec3 c){ return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(.04045,c)); }
@@ -35,7 +35,7 @@ vec3 srgb(vec3 c){ c=clamp(c,0.,1.); return mix(c*12.92,1.055*pow(c,vec3(1./2.4)
 float lum(vec3 c){ return dot(c,vec3(.2126,.7152,.0722)); }
 vec4 tat(vec2 t,vec2 dx,vec2 dy){ if(t.x<0.||t.y<0.||t.x>1.||t.y>1.) return vec4(0.); return textureGrad(uTat,t,dx,dy); }
 void main(){
-  vec3 src=texture(uPhoto,v).rgb; o=vec4(src,1.);
+  vec3 src=texture(uPhoto,(v-uSrc.xy)/uSrc.zw).rgb; o=vec4(src,1.);
   vec3 s=skinUV(v); vec2 t=toTat(s.xy);
   vec2 dx=dFdx(t), dy=dFdy(t);
   if(s.z<=0.||any(lessThan(t,vec2(-.25)))||any(greaterThan(t,vec2(1.25)))) return;
@@ -76,10 +76,10 @@ void main(){
 
 const SHOW = `#version 300 es
 precision highp float; precision highp sampler2D;
-in vec2 v; out vec4 o; uniform sampler2D uImg,uMask; uniform float uGridOn,uHole,uBox,uTint,uLine;
+in vec2 v; out vec4 o; uniform sampler2D uImg,uMask; uniform vec4 uSrc; uniform float uGridOn,uHole,uBox,uTint,uLine;
 ${UVLIB}
 void main(){
-  vec3 c=texture(uImg,v).rgb; vec3 s=skinUV(v); float m=smoothstep(.35,.75,texture(uMask,v).r);
+  vec3 c=texture(uImg,(v-uSrc.xy)/uSrc.zw).rgb; vec3 s=skinUV(v); float m=smoothstep(.35,.75,texture(uMask,v).r);
   if(uTint>0.){ // uTint: pixel della maschera per ogni pixel dello schermo. La pendenza si ricava dagli stessi campioni, non da fwidth, che lavora a blocchetti di 2 x 2 e da lontano faceva un bordo a quadretti
     float K=max(1.,uTint*1.2),r=0.,W=0.,Q=0.; vec2 px=K/vec2(textureSize(uMask,0)),G=vec2(0.); for(int i=0;i<24;i++){ float a=float(i)*2.39996,k=.35+sqrt(float(i))*1.05,q=exp(-k*k/9.); vec2 d=vec2(cos(a),sin(a))*k; float t=texture(uMask,v+d*px).r; r+=t*q; G+=d*(t-.5)*q; Q+=k*k*q*.5; W+=q; } r/=W; G/=Q;
     float s=length(G),e=(r-.5)/max(s,1e-4)*K/uTint; m=smoothstep(-.7,.7,e); c=mix(mix(c,vec3(dot(c,vec3(.33))),.75)*.38,c,m); c=mix(c,vec3(.62,.5,1.),(1.-smoothstep(uLine-.6,uLine+.6,abs(e)))*smoothstep(.01,.03,s)); }
@@ -99,7 +99,7 @@ in vec4 p; in vec4 q; out vec2 v; out vec2 vt; out vec3 n0; out vec3 n1; out vec
 void main(){ v=(p.xy+.5)/uCells; vt=(p.xy+.5+q.zw)/uCells; float s=uBack>.5?-1.:1.; n0=normalize(vec3(q.xy*uPop,s*sqrt(max(.02,1.-dot(q.xy,q.xy))))); n1=uRot*n0;
   vec3 a=uRot*(vec3(p.x,-p.y,(uBack>.5?p.w:p.z)*uPop)-vec3(uC.xy,uC.z*uPop)); float w=uCam.z-a.z; eye=vec3(-a.xy,w); gl_Position=vec4(a.xy*uCam.xy*uCam.z+uPick*w,(a.z/uCam.z)*-.3*w,w); }`;
 const MESHF = `#version 300 es
-precision highp float; precision highp sampler2D; in vec2 v; in vec2 vt; in vec3 n0; in vec3 n1; in vec3 eye; out vec4 o; uniform sampler2D uImg,uMask,uRear; uniform float uBack,uClay,uGridOn,uHole,uBox;
+precision highp float; precision highp sampler2D; in vec2 v; in vec2 vt; in vec3 n0; in vec3 n1; in vec3 eye; out vec4 o; uniform sampler2D uImg,uMask,uRear,uHi; uniform vec4 uHiR; uniform float uBack,uClay,uGridOn,uHole,uBox;
 ${UVLIB}
 const vec3 L=vec3(-.32,.42,.85);
 void main(){
@@ -108,7 +108,7 @@ void main(){
   if(uBack>.5||inner){ float e=dot(N,normalize(L)), d=max(0.,e); vec3 k=uClay>.5?vec3(.80,.78,.86)*(.14+.86*pow(d*.5+.5,2.2)):texture(uRear,v).rgb*(.62+.42*(e*.5+.5)); o=vec4(k,a); return; } // quello che la foto non fa vedere e' un'ipotesi: pelle liscia
   float l=max(0.,dot(N,normalize(L))), l0=max(0.,dot(normalize(n0),normalize(L))); vec3 c;
   if(uClay>.5){ float f=pow(1.-max(0.,dot(N,E)),3.); vec3 h=normalize(normalize(L)+E); c=vec3(.80,.78,.86)*(.14+.86*pow(l*.5+.5,2.2))+vec3(.35,.28,.6)*f*.5+pow(max(0.,dot(N,h)),40.)*.12; }
-  else c=texture(uImg,vt).rgb*clamp((.62+.38*l)/(.62+.38*l0),.66,1.05); // la luce della foto resta; girando il corpo cambia solo un poco
+  else { vec2 hv=(vt-uHiR.xy)/max(uHiR.zw,1e-6); vec3 hi=texture(uHi,hv).rgb, im=texture(uImg,vt).rgb; if(uHiR.z>0.&&all(greaterThan(hv,vec2(0.)))&&all(lessThan(hv,vec2(1.)))) im=hi; c=im*clamp((.62+.38*l)/(.62+.38*l0),.66,1.05); } // la luce della foto resta; girando il corpo cambia solo un poco
   vec3 s=skinUV(v);
   if(s.z>0.){ vec2 q=s.xy/uXf.z, w=max(fwidth(q),1e-5);
     if(uGridOn>0.){ vec2 d=abs(fract(q+.5)-.5)/w, e=abs(q)/w; vec2 b=abs(toTat(s.xy)-.5); float R=max(uSize.x,uSize.y), k=uGridOn*(1.-smoothstep(R*.8+4.,R+8.,length(q)))*(1.-uHole*(1.-smoothstep(.49,.53,max(b.x,b.y)))), z=1.-smoothstep(.25,.6,max(w.x,w.y)); vec3 g=uClay>.5?vec3(.22,.2,.34):vec3(1.); c=mix(c,g,(1.-smoothstep(.4,1.3,min(d.x,d.y)))*.55*z*k); c=mix(c,vec3(.42,.26,1.),(1.-smoothstep(.8,1.8,min(e.x,e.y)))*k*.8); }
@@ -125,6 +125,17 @@ void main(){ vec2 d=v-vec2(.5,.42); vec3 c=mix(vec3(.215,.215,.225),vec3(.078,.0
 const ids = new WeakMap(); let last = 0; const idOf = t => { if (!t) return 0; if (!ids.has(t)) ids.set(t, ++last); return ids.get(t); };
 /** Tutto quello da cui dipende la foto tatuata: versione delle texture (rev), quali sono e i valori di ogni disegno. */
 export const composeKey = (R, photo, layers, g, look) => [R.rev, idOf(photo), idOf(R.maskT), idOf(R.keepT), g.perCm, ...g.skin, ...layers.flatMap(l => { const q = l.look || look; return [idOf(l.uvT), idOf(l.tex), ...l.grid || [], l.rot, l.w, l.h, l.flip ? 1 : 0, l.skip ? 1 : 0, l.opacity, l.fade ?? 1, l.lit || 0, l.dim || 0, q.age, q.fresh, q.spread, q.sten || 0]; })].join();
+/** Rettangolo della foto (in celle: x0, y0, x1, y1) che un disegno puo' toccare, con un margine per i bordi sfumati e il rossore; null se non tocca niente. */
+export function spanOf(l, perCm) {
+  const [w, h] = l.grid, c = Math.cos(l.rot) / perCm, s = Math.sin(l.rot) / perCm, a = l.w / 2 + .45, b = l.h / 2 + .45, uv = l.uv; let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let i = 0, n = w * h; i < n; i++) { const u = uv[i * 2], v = uv[i * 2 + 1]; if (!(Math.abs(c * u + s * v) < a && Math.abs(c * v - s * u) < b)) continue; const x = i % w, y = (i / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  return x1 < 0 ? null : [Math.max(0, x0 - 2), Math.max(0, y0 - 2), Math.min(w, x1 + 3), Math.min(h, y1 + 3)];
+}
+/** Riquadri che si toccano diventano uno solo. R: [x0, y0, x1, y1, ...] */
+export function unite(R) { const L = R.map(r => [...r]); for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const a = L[i], b = L[j]; if (a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]) { L[i] = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]; L.splice(j, 1); i = -1; break; } } return L; }
+/** Quante volte piu' fitto della foto va dipinto un riquadro largo w x h pixel: quanto serve allo schermo, a passi di due, finche' sta nei pixel concessi. */
+export function denser(w, h, need, room, max) { let k = 1; while (k < need && k < 32) k *= 2; return Math.max(1, Math.min(k, Math.sqrt(room / (w * h)), max / Math.max(w, h))); }
+const ALL = [0, 0, 1, 1], SHARP = 3200; // SHARP: lato lungo minimo di una foto esportata con un tatuaggio sopra
 export class Renderer {
   constructor(canvas) {
     const gl = this.gl = canvas.getContext('webgl2', { antialias: true, alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true });
@@ -202,18 +213,33 @@ export class Renderer {
     const gl = this.gl; gl.uniform2f(P.u.uGrid, ...(l ? l.grid : [1, 1]));
     gl.uniform4f(P.u.uXf, l ? Math.cos(l.rot) : 1, l ? Math.sin(l.rot) : 0, l ? g.perCm : 1, 0); gl.uniform2f(P.u.uSize, l ? l.w : 1, l ? l.h : 1); gl.uniform1f(P.u.uFlip, l && l.flip ? -1 : 1);
   }
+  /** Dipinge i disegni uno sopra l'altro nei due riquadri fb (w x h pixel); crop: quale pezzo della foto coprono. */
+  passes(layers, g, look, photo, fb, w, h, crop = ALL) {
+    const gl = this.gl; let src = photo, dst = null, k = 0; gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.quad); gl.viewport(0, 0, w, h);
+    for (const l of layers) {
+      if (!l.uvT || !l.tex) continue; dst = fb[k & 1]; gl.bindFramebuffer(gl.FRAMEBUFFER, dst.f);
+      this.bind(this.ink, [['uPhoto', src], ['uBase', photo], ['uMask', this.maskT], ['uTat', l.tex], ['uUV', l.uvT], ['uKeep', this.keepT || this.empty]]); gl.uniform1f(this.ink.u.uSkip, l.skip && this.keepT ? 1 : 0); this.xf(this.ink, l, g); const u = this.ink.u;
+      gl.uniform4f(u.uView, 2, 2, -1, -1); gl.uniform4f(u.uCrop, ...crop); gl.uniform4f(u.uSrc, ...(k ? crop : ALL)); gl.uniform3f(u.uSkin, ...g.skin); gl.uniform1f(u.uOpacity, l.opacity * (l.fade ?? 1)); gl.uniform2f(u.uOver, l.lit || 0, l.dim || 0); const q = l.look || look; gl.uniform1f(u.uAge, q.age); gl.uniform1f(u.uFresh, q.fresh); gl.uniform1f(u.uSpread, q.spread); gl.uniform1f(u.uSten, q.sten || 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); src = dst.t; k++;
+    }
+    return { src, dst };
+  }
+  /** I pezzi di foto con i tatuaggi, dipinti piu' fitti della foto: cosi' un disegno resta nitido anche su una foto piccola o ingrandita. need: pixel dello schermo per pixel della foto; room: pixel concessi in tutto; one: un riquadro solo (3D). Torna [{ tex, r }], r in parti della foto; vuoto se la foto basta. */
+  patches(layers, g, look, need, { room = 6e6, one = false } = {}) {
+    const on = layers.filter(l => l.uvT && l.tex && l.uv), photo = this.alt || this.photo, [W, H] = this.work; if (need <= 1.01 || !on.length) return [];
+    let k = 1; while (k < need && k < 32) k *= 2; const key = [composeKey(this, photo, on, g, look), k, room, one].join('|'); if (this.hi?.key === key) return this.hi.list;
+    const cut = on.map(l => { const s = spanOf(l, g.perCm); if (!s) return null; const [w, h] = l.grid, q = 32; return [Math.floor(s[0] / w * W / q) * q, Math.floor(s[1] / h * H / q) * q, Math.min(W, Math.ceil(s[2] / w * W / q) * q), Math.min(H, Math.ceil(s[3] / h * H / q) * q)]; }).filter(Boolean);
+    const R = one && cut.length ? [cut.reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])])] : unite(cut), old = this.hi?.list || [], gl = this.gl, rev = this.rev;
+    const list = R.map((c, i) => { const w = c[2] - c[0], h = c[3] - c[1], d = denser(w, h, k, room / R.length, this.max), pw = Math.round(w * d), ph = Math.round(h * d), r = [c[0] / W, c[1] / H, w / W, h / H]; let o = old[i]; if (!o || o.w !== pw || o.h !== ph) o = { w: pw, h: ph, fb: this.targets(pw, ph, o?.fb) }; const { src } = this.passes(on, g, look, photo, o.fb, pw, ph, r); gl.bindTexture(gl.TEXTURE_2D, src); gl.generateMipmap(gl.TEXTURE_2D); return { ...o, tex: src, r }; });
+    for (const o of old.slice(R.length)) this.drop(o.fb); this.rev = rev; gl.bindFramebuffer(gl.FRAMEBUFFER, null); this.hi = { key, list }; return list;
+  }
+  drop(fb) { for (const o of fb) { this.gl.deleteTexture(o.t); this.gl.deleteFramebuffer(o.f); } }
   /** Applica tutti i tatuaggi. Ritorna la texture risultante. Se dall'ultima volta non e' cambiato niente (si sposta solo la vista) vale quella gia' pronta: rifarla a ogni fotogramma rallentava le animazioni. */
   compose(layers, g, look, full = false) {
-    const gl = this.gl, big = full && this.photoFull && !this.alt, photo = big ? this.photoFull : this.alt || this.photo, [w, h] = big ? this.full : this.work, fb = big ? this.targets(w, h) : this.fbo;
+    const gl = this.gl, fine = full && this.photoFull && !this.alt, photo = fine ? this.photoFull : this.alt || this.photo, base = fine ? this.full : this.work, grow = full && layers.length ? Math.max(1, Math.min(4, Math.min(SHARP, this.max) / Math.max(...base))) : 1, big = fine || grow > 1, [w, h] = base.map(n => Math.round(n * grow)), fb = big ? this.targets(w, h) : this.fbo;
     const key = full ? '' : composeKey(this, photo, layers, g, look); if (key && this.done?.key === key) return this.done.out;
     if (full) this.done = null; // l'esportazione puo' usare gli stessi riquadri
-    let src = photo, dst = null, k = 0; gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.quad); gl.viewport(0, 0, w, h);
-    for (const l of layers) {
-      if (!l.uvT || !l.tex) continue; dst = fb[k & 1]; k++; gl.bindFramebuffer(gl.FRAMEBUFFER, dst.f);
-      this.bind(this.ink, [['uPhoto', src], ['uBase', photo], ['uMask', this.maskT], ['uTat', l.tex], ['uUV', l.uvT], ['uKeep', this.keepT || this.empty]]); gl.uniform1f(this.ink.u.uSkip, l.skip && this.keepT ? 1 : 0); this.xf(this.ink, l, g); const u = this.ink.u;
-      gl.uniform4f(u.uView, 2, 2, -1, -1); gl.uniform3f(u.uSkin, ...g.skin); gl.uniform1f(u.uOpacity, l.opacity * (l.fade ?? 1)); gl.uniform2f(u.uOver, l.lit || 0, l.dim || 0); const q = l.look || look; gl.uniform1f(u.uAge, q.age); gl.uniform1f(u.uFresh, q.fresh); gl.uniform1f(u.uSpread, q.spread); gl.uniform1f(u.uSten, q.sten || 0);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); src = dst.t;
-    }
+    const { src, dst } = this.passes(layers, g, look, photo, fb, w, h);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); if (!full && dst) { gl.bindTexture(gl.TEXTURE_2D, src); gl.generateMipmap(gl.TEXTURE_2D); }
     const out = { tex: src, w, h, fb: big ? fb : null, dst }; if (key) this.done = { key, out }; return out;
   }
@@ -223,8 +249,9 @@ export class Renderer {
   draw(tex, view, sel, g, o) {
     const gl = this.gl, W = this.canvas.width, H = this.canvas.height; if (o.cut === undefined) this.clear(o.bg); else { gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 0, Math.max(0, Math.round(o.cut)), H); } gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.quad);
     this.bind(this.show, [['uImg', tex], ['uMask', this.maskT], ['uUV', sel ? sel.uvT : this.empty]]); this.xf(this.show, sel, g); const u = this.show.u;
-    gl.uniform4f(u.uView, 2 * view.s * this.work[0] / W, -2 * view.s * this.work[1] / H, 2 * view.x / W - 1, 1 - 2 * view.y / H);
-    gl.uniform1f(u.uGridOn, +o.grid || 0); gl.uniform1f(u.uHole, o.hole || 0); gl.uniform1f(u.uBox, o.box ? 1 : 0); gl.uniform1f(u.uTint, o.tint ? this.maskW / (this.work[0] * view.s) : 0); gl.uniform1f(u.uLine, 1.1 * Math.min(2, globalThis.devicePixelRatio || 1)); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.disable(gl.SCISSOR_TEST);
+    gl.uniform1f(u.uGridOn, +o.grid || 0); gl.uniform1f(u.uHole, o.hole || 0); gl.uniform1f(u.uBox, o.box ? 1 : 0); gl.uniform1f(u.uTint, o.tint ? this.maskW / (this.work[0] * view.s) : 0); gl.uniform1f(u.uLine, 1.1 * Math.min(2, globalThis.devicePixelRatio || 1)); const sx = 2 * view.s * this.work[0] / W, sy = -2 * view.s * this.work[1] / H, ox = 2 * view.x / W - 1, oy = 1 - 2 * view.y / H;
+    for (const { tex: t, r } of [{ tex, r: ALL }, ...(o.hi || [])]) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform4f(u.uCrop, ...r); gl.uniform4f(u.uSrc, ...r); gl.uniform4f(u.uView, sx * r[2], sy * r[3], ox + sx * r[0], oy + sy * r[1]); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+    gl.disable(gl.SCISSOR_TEST);
   }
   /** c: { rx, ry, z, x, y, pop }: angoli, zoom, spostamento in quote dello schermo, 0 = foto piatta e 1 = volume pieno. */
   /** Pixel per cella; il corpo si centra e riempie la vista man mano che esce dalla foto (pop). */
@@ -236,8 +263,8 @@ export class Renderer {
   }
   sheets(P) { const gl = this.gl; gl.bindVertexArray(this.mv); for (const k of [0, 1]) { gl.uniform1f(P.u.uBack, k); gl.drawElements(gl.TRIANGLES, this.mn, gl.UNSIGNED_INT, 0); } gl.bindVertexArray(null); }
   draw3d(tex, c, sel, g, o) {
-    const gl = this.gl, W = this.canvas.width, H = this.canvas.height; this.clear([.078, .078, .086]); gl.colorMask(true, true, true, false); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.quad); gl.useProgram(this.backP.p); gl.uniform4f(this.backP.u.uView, 2, -2, -1, 1); gl.uniform1f(this.backP.u.uK, W / H); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); const P = this.mesh; this.bind(P, [['uImg', tex], ['uMask', this.maskT], ['uRear', this.rearT], ['uUV', sel ? sel.uvT : this.empty]]); this.xf(P, sel, g); this.cam(P, c, g, W, H);
+    const gl = this.gl, W = this.canvas.width, H = this.canvas.height; this.clear([.078, .078, .086]); gl.colorMask(true, true, true, false); gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.quad); gl.useProgram(this.backP.p); gl.uniform4f(this.backP.u.uView, 2, -2, -1, 1); gl.uniform4f(this.backP.u.uCrop, ...ALL); gl.uniform1f(this.backP.u.uK, W / H); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); const P = this.mesh; this.bind(P, [['uImg', tex], ['uMask', this.maskT], ['uRear', this.rearT], ['uUV', sel ? sel.uvT : this.empty], ['uHi', o.hi?.[0]?.tex || this.empty]]); gl.uniform4f(P.u.uHiR, ...(o.hi?.[0]?.r || [0, 0, 0, 0])); this.xf(P, sel, g); this.cam(P, c, g, W, H);
     gl.uniform1f(P.u.uClay, o.clay ? 1 : 0); gl.uniform1f(P.u.uGridOn, +o.grid || 0); gl.uniform1f(P.u.uHole, o.hole || 0); gl.uniform1f(P.u.uBox, o.box ? 1 : 0); this.sheets(P); gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.disable(gl.DEPTH_TEST); gl.colorMask(true, true, true, true);
   }
   /** Punto della foto (0..1) sotto un pixel della vista 3D, o null. */

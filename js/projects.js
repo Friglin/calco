@@ -184,6 +184,7 @@ export async function initProjects(app) {
   const EXP = 'Esporta', PRJ = 'Progetto';
   initMenu($('menus'), () => { const o = !app.ph; return [
     [EXP, [{ t: 'Foto', i: 'photo', k: 'Ctrl+E', f: app.exportPhoto, off: o }, { t: 'Prima e dopo', i: 'split', f: app.exportPair, off: o || !S.layers.length }, S.v3 && { t: 'Immagine della vista 3D', i: 'cube', f: app.export3 }, { t: 'Video che gira', i: 'turn', f: app.video, off: o }, { t: 'File del progetto', i: 'folder', f: exportOne, off: !cur }]],
+    ...(S.layers.length || app.canPaste() ? [['Tatuaggio', [{ t: 'Copia', i: 'dup', k: 'Ctrl+C', f: () => app.copyTat(), off: o || !S.layers[S.sel] }, { t: 'Incolla', i: 'paste', k: 'Ctrl+V', f: () => app.pasteTat(), off: o || !app.canPaste() }]]] : []),
     [PRJ, [{ t: 'Versioni', i: 'ver', f: () => app.panelOpen('vers'), off: o }, real() && { t: 'Scheda del progetto', i: 'pencil', f: () => sheet(cur.id) }, { t: 'Duplica', i: 'dup', f: copy, off: !cur }, { t: 'Cambia foto', i: 'photo', f: click('photo-file') }, { t: 'Scansiona pelle e zone', i: 'eye', f: () => app.rescan('all'), off: o }, { t: cur?.trial ? 'Elimina questa prova' : 'Elimina progetto', i: 'del', bad: true, f: () => drop(cur.id), off: !cur }]],
   ]; });
   addEventListener('keydown', e => {

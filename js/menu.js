@@ -12,3 +12,10 @@ export function initMenu(bar, groups) {
   addEventListener('keydown', e => { if (e.key === 'Escape' && !pop.hidden) { e.preventDefault(); e.stopPropagation(); close(true); } }, true);
   addEventListener('pointerdown', e => { if (!pop.contains(e.target) && !bar.contains(e.target)) close(); }, true); addEventListener('blur', () => close()); addEventListener('resize', () => close());
 }
+/** Menu del tasto destro nel punto x, y dello schermo; si chiude scegliendo, toccando altrove o con Esc. */
+export function popMenu(x, y, L) {
+  document.getElementById('pop-m')?.close(); const pop = document.createElement('div'), was = document.activeElement; pop.id = 'pop-m'; pop.className = 'menu list'; pop.setAttribute('role', 'menu'); pop.setAttribute('aria-label', 'Azioni sul tatuaggio');
+  const close = () => { pop.remove(); for (const [n, f] of E) removeEventListener(n, f, true); }, E = [['pointerdown', e => { if (!pop.contains(e.target)) close(); }], ['blur', e => { if (e.target === window) close(); }], ['resize', () => close()], ['wheel', () => close()], ['keydown', e => { const B = [...pop.querySelectorAll('button')], i = B.indexOf(document.activeElement); if (e.key === 'Escape') { close(); was?.focus?.(); } else if (e.key === 'ArrowDown') B[(i + 1) % B.length].focus(); else if (e.key === 'ArrowUp') B[(i - 1 + B.length) % B.length].focus(); else return; e.preventDefault(); e.stopPropagation(); }]]; pop.close = close;
+  pop.append(...L.filter(Boolean).map(m => { const e = document.createElement('button'), t = document.createElement('span'), k = document.createElement('kbd'); e.setAttribute('role', 'menuitem'); if (m.bad) e.className = 'bad'; if (m.i) e.innerHTML = `<svg class="ic" aria-hidden="true"><use href="#i-${m.i}"/></svg>`; t.textContent = m.t; k.textContent = key(m.k); e.append(t, k); e.onclick = () => { close(); m.f(); }; return e; }));
+  document.body.append(pop); pop.style.left = Math.max(8, Math.min(x, innerWidth - pop.offsetWidth - 8)) + 'px'; pop.style.top = Math.max(8, Math.min(y, innerHeight - pop.offsetHeight - 8)) + 'px'; for (const [n, f] of E) addEventListener(n, f, true);
+}
