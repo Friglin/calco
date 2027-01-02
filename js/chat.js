@@ -26,15 +26,32 @@ export function byDay(list, now = Date.now()) {
   const d0 = new Date(now); d0.setHours(0, 0, 0, 0); const day = n => new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() - n).getTime(), G = new Map();
   for (const c of [...list].sort((a, b) => b.at - a.at)) { const k = c.at >= day(0) ? 'Oggi' : c.at >= day(1) ? 'Ieri' : c.at >= day(7) ? 'Ultimi 7 giorni' : c.at >= day(30) ? 'Ultimi 30 giorni' : new Date(c.at).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }).replace(/^./, x => x.toUpperCase()); if (!G.has(k)) G.set(k, []); G.get(k).push(c); } return [...G];
 }
+/** Come si fa uno stencil, spiegato all'AI dietro le quinte. Le misure sono quelle di js/plan.js, riferite a un disegno largo 15 cm. */
+export const CRAFT = `Lavori come un tatuatore esperto che prepara lo stencil, cioè il foglio che si trasferisce sulla pelle e si ripassa con l'ago. Uno stencil non è il tatuaggio finito: è la mappa per farlo. Dice dove passa ogni linea e dove comincia e finisce ogni ombra; le sfumature le farà il tatuatore guardando il riferimento.
+Regole:
+- Solo segni neri pieni su bianco puro. Niente grigi, sfumature, acquerello, retini, colori, ombre portate o effetto carta.
+- Linea continua per i contorni e per i bordi netti. Una riga sola per ogni bordo, mai due parallele ai lati dello stesso tratto.
+- Linea tratteggiata, più sottile, dove finisce un'ombra scura. Puntini distanziati dove finisce un'ombra leggera o un mezzo tono. Segna solo il confine della macchia, non riempirla.
+- Da 3 a 5 toni in tutto, non di più. Le luci restano vuote; un riflesso importante (per esempio nell'occhio) è una piccola forma chiusa e vuota.
+- Le zone di nero pieno si indicano solo con il contorno, senza riempirle: piene, sulla pelle si sbavano.
+- Spessori per un disegno largo 15 cm: contorni principali 0,6-0,8 mm, interni 0,4-0,5 mm, segni delle ombre 0,35 mm. Tra due segni vicini almeno 1,5-2 mm: se non ci stanno, togli un dettaglio.
+- Linee sicure e fluide, chiuse dove la forma è chiusa, senza tremolii, peli o tratti ripassati.
+- Il soggetto è intero, centrato, con un margine bianco. Niente sfondo, cornice, firma, scritte non richieste, mani, pelle o foglio fotografato. Non specchiare il disegno: ci pensa la stampa.`;
+const WAY = {
+  photo: `Cosa fare: parti dall'immagine dell'utente e ricavane lo stencil restando fedele. Stessa posa, stesse proporzioni, stessa inquadratura, niente elementi inventati. Se è la foto di un tatuaggio su pelle, raddrizza la curva del corpo e ignora pelle, peli, riflessi e rossore. Se è una foto normale, togli lo sfondo.
+Procedi così: socchiudi gli occhi e riduci l'immagine a poche macchie di tono; traccia i contorni; poi i bordi netti interni; poi i confini delle ombre con tratti e puntini.
+Nei volti la somiglianza sta in occhi (iride, pupilla, riflesso), angoli della bocca, narici e mento: lì sii precisissimo. Del naso segna il lato in ombra e le narici, non tutto il contorno. La riga tra le labbra è continua, il bordo esterno delle labbra a puntini. Capelli e pelo: poche linee che seguono la direzione delle ciocche, più le masse d'ombra, mai pelo per pelo.`,
+  idea: `Cosa fare: inventa il disegno a partire dall'idea dell'utente e consegnalo già come stencil. Prima pensa al tatuaggio finito: un punto focale chiaro, una sagoma che si legge da lontano, forme che seguono il corpo, luce da un solo lato. Poi consegna solo la sua mappa, con i confini delle ombre segnati dove la luce lo richiede. Anatomia e prospettiva corrette.`,
+  edit: `Cosa fare: cambia solo quello che chiede l'utente. Tutto il resto deve restare identico: posizione, proporzioni, spessori, inquadratura. Se il disegno di partenza ha colori o sfumature ed è ancora un tatuaggio finito, consegnalo come stencil seguendo le regole.` };
 /**
- * Testo per l'AI: sa solo che si parla di stencil e che lo sfondo e' bianco, per il resto ha carta bianca. Lo stile c'e' solo se scelto nelle impostazioni.
+ * Testo per l'AI: il mestiere dello stencil (CRAFT) e cosa fare con una foto, un'idea o un disegno gia' iniziato (WAY). Soggetto e composizione restano liberi; lo stile c'e' solo se scelto nelle impostazioni.
  * Le immagini precedenti non si rimandano come risposte di Gemini (le vorrebbe firmate): il disegno attuale parte come primo allegato e della conversazione viaggiano solo le parole.
  */
 export function wording(chat, q) {
   const o = q.o || {}, at = chat.msgs.indexOf(q), base = q.base && chat.msgs.find(m => m.id === q.base && m.img), n = (q.pics || []).length, look = (o.styles || []).map(i => STYLES[i]?.[1]).filter(Boolean).join('; ');
   const said = chat.msgs.slice(0, at < 0 ? undefined : at).filter(m => m.who === 'me' ? m.text : m.text || m.img).slice(-12).map(m => m.who === 'me' ? `- Utente: ${cut(m.text, 500)}` : `- Tu: ${[m.text && cut(m.text, 300), m.img && (m.who === 'hand' ? '[l\'utente ha portato qui un suo disegno]' : '[hai disegnato]')].filter(Boolean).join(' ')}`);
   const pics = [...(base ? ['l\'immagine 1 è il disegno di cui si sta parlando'] : []), ...(n ? [n === 1 ? `l'immagine ${base ? 2 : 1} è un riferimento dell'utente` : `le immagini da ${base ? 2 : 1} a ${n + (base ? 1 : 0)} sono riferimenti dell'utente`] : [])].join(', ');
-  return ['Si parla di stencil per tatuaggi: ogni immagine che crei è uno stencil in solo inchiostro nero su sfondo bianco. Niente blu, viola o altri colori, a meno che l\'utente li chieda.', look && `Stile scelto dall'utente: ${look}.`, pics && `Allegati: ${pics}.`, said.length && `Conversazione fin qui:\n${said.join('\n')}`, `Messaggio: ${q.text}`].filter(Boolean).join('\n\n');
+  return [CRAFT, WAY[base ? 'edit' : n ? 'photo' : 'idea'], 'Se l\'utente chiede chiaramente altro (colori, ombre piene, il tatuaggio finito), vale quello che chiede. Se fa solo una domanda, rispondi a parole.', look && `Stile scelto dall'utente: ${look}. Riguarda il tatuaggio finito: lo stencil resta una mappa.`, pics && `Allegati: ${pics}.`, said.length && `Conversazione fin qui:\n${said.join('\n')}`, `Messaggio: ${q.text}`].filter(Boolean).join('\n\n');
 }
 
 /* Versioni di un disegno: m.img, m.cm e m.doc sono quella che si vede, la numero m.v; le altre aspettano in m.vers, dove il posto di quella in vista resta vuoto. La 0 e' l'originale. sid: lo stencil salvato da quella versione. */
@@ -216,7 +233,7 @@ Regole del disegno:
 - Prima decidi proporzioni e punti chiave (posa, prospettiva, dove passa ogni contorno), poi traccia. Anatomia e simmetrie corrette, curve di Bézier ampie e pulite, niente linee spezzate o aperte per sbaglio.
 - Contorni con stroke #0c0c0f, stroke-linejoin e stroke-linecap round. Tre spessori: contorno esterno 9-12, interno 5-7, dettagli 2-4.
 - Dai fill="#fff" alle forme che stanno davanti, così coprono quelle dietro: il bianco diventerà pelle. Disegna dal fondo verso il primo piano.
-- Ombre solo con nero pieno, tratteggio o puntini. Niente sfumature, filtri, sfondo, cornici o firme. Niente testo, a meno che sia richiesto.
+- Ombre: segna solo dove finiscono, con linee sottili tratteggiate (stroke-dasharray "17 10") per quelle scure e a puntini (stroke-dasharray "0 12", stroke-width 3.5) per quelle leggere. Il nero pieno si indica con il contorno. Niente sfumature, filtri, sfondo, cornici o firme. Niente testo, a meno che sia richiesto.
 - Almeno 60 elementi se il soggetto è complesso; usa <g transform> per ripetere petali, squame e motivi.`;
   let ask = null; const ready = async () => { if (ask) return ask; try { ask = window.claude?.use ? await window.claude.use('sample') : null; } catch { ask = null; } return ask; };
   const plain = t => Object.assign(new Error(t), { plain: true }), paintSvg = async v => { const i = await decode(new Blob([v], { type: 'image/svg+xml' })), c = canvas(A, A), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, A, A); x.drawImage(i, 0, 0, A, A); return c; };

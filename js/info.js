@@ -22,7 +22,7 @@ const INFO = {
   rot: ['Rotazione', 'Gira il disegno sulla pelle. Puoi anche trascinare il cerchio sopra il tatuaggio.'],
   acts: ['Specchia, duplica, rimuovi', 'Specchia ribalta il disegno. Duplica ne mette una copia vicino. Con Ctrl+C e Ctrl+V lo copi e lo incolli dove sta il mouse, anche in un altro progetto. Rimuovi lo toglie dalla pelle, ma lo stencil resta nel progetto.', 'Trovi gli stessi comandi accanto al tatuaggio, sulla foto. Per rimuoverlo puoi anche premere Canc.'],
   cut: ['Pulizia dello sfondo', 'Alzala se attorno al disegno restano ombre o grana della carta. Abbassala se spariscono le linee più chiare.'],
-  age: ['Età del tatuaggio', 'Fresco è nero e nitido. Con gli anni l\'inchiostro si schiarisce e le linee si allargano. È una resa indicativa.'],
+  age: ['Stencil e tatuaggio', 'Stencil mostra il foglio viola da ripassare con l\'ago: linea continua per i contorni, tratti dove finisce un\'ombra scura, puntini dove finisce una leggera. I neri pieni hanno solo il contorno. Fresco è nero e nitido. Con gli anni l\'inchiostro si schiarisce e le linee si allargano. È una resa indicativa.'],
   ink: ['Intensità', 'Quanto è carico l\'inchiostro del tatuaggio selezionato.'],
   vers: ['Versioni', 'Salva la composizione com\'è adesso per confrontare più proposte con il cliente. Aprire una versione sostituisce i tatuaggi sulla foto; con la freccia indietro torni a prima.'],
   view: ['Vista', '"Prima" mostra la pelle senza tatuaggio finché la tieni premuta, "Confronta" mette prima e dopo uno accanto all\'altro. "Griglia 1 cm" fa vedere come il disegno segue la pelle. "Vista 3D" gira il corpo ricostruito dalla foto.'],

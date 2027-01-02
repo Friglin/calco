@@ -9,7 +9,7 @@ import { initPrinter } from './printer.js';
 import { stencil } from './stencil.js';
 import { pdf } from './report.js';
 import { aiBody, aiLook, each, warm } from './body-ai.js';
-import { calc } from './calc.js';
+import { calc } from './calc.js'; import { planOf, makePlan, inked, dark } from './plans.js';
 import { figure, short, label, pairs, ORDER } from './figure.js';
 import { popMenu } from './menu.js'; import { initParts } from './parts.js';
 import { SAMPLES, clean, canvas } from './designs.js';
@@ -202,7 +202,14 @@ function art(src, cut, more = {}) { const c = clean(src, src.naturalWidth || src
 function addLayer(aid, cm) { if (!ph) return hint('Carica prima la foto del cliente.'); const c = arts.get(aid).canvas, [x, y] = center(); mark('disegno aggiunto'); S.zones = false; const [lw, lh] = G.fitSize(cm, cm * c.height / c.width); S.layers.push({ art: aid, x, y, w: lw, h: lh, rot: 0, flip: false, opacity: .94, dirty: true, born: calm.matches ? 0 : performance.now() }); S.sel = S.layers.length - 1; S.rest = false; ui(); draw(); lay(sel()); }
 /** Posa del foglio da stencil: si appoggia, si stacca, resta la traccia viola e poi arriva l'inchiostro. */
 function lay(l) { if (!l || S.v3 || !l.born) return; const [x, y] = toScreen(l.x, l.y), k = S.view.s * ph.W / g.grid[0] * g.perCm, ms = paperFx($('paper'), arts.get(l.art).canvas, { x, y, w: l.w * k, h: l.h * k, rot: l.rot, flip: l.flip }); if (ms) { l.born += ms; l.dry = l.born + 420; } }
-const layerTex = l => { l.tex = arts.get(l.art).tex; };
+const layerTex = l => { const a = arts.get(l.art); l.tex = a.tex; l.stex = AGES[S.age][1].sten ? stenTex(a, l.w) : null; };
+/** La texture dello stencil vero di un disegno, per la misura che ha sulla pelle. Si prepara a parte: intanto si vedono le linee scure. */
+function stenTex(a, cm) {
+  if (!act && !fast && !planOf(a.canvas, cm, true)) { const j = makePlan(a.canvas, cm); if (a.job !== j) { a.job = j; j.then(e => { if (e) draw(); }); } } const e = planOf(a.canvas, cm); if (!e) return null;
+  if (a.sten?.of !== a.canvas) { a.sten?.T.forEach(t => R.del(t)); a.sten = { of: a.canvas, T: new Map() }; } const T = a.sten.T; if (!T.has(e.b)) { if (T.size > 2) { const k = T.keys().next().value; R.del(T.get(k)); T.delete(k); } const k = Math.min(2400 / Math.max(e.w, e.h), 14 / e.q); T.set(e.b, R.tex(e.P.same ? dark(a.canvas, 2400) : inked(e, a.canvas, Math.round(e.w * k)), { mip: true, premul: true })); } return T.get(e.b);
+}
+/** Prima di salvare un'immagine: gli stencil che si vedono devono essere pronti. */
+const stenReady = async () => { if (!AGES[S.age][1].sten) return; await Promise.all(S.layers.map(l => makePlan(arts.get(l.art).canvas, l.w))); S.layers.forEach(layerTex); };
 /* ---------- annulla e ripeti ---------- */
 /* Un passo tiene sempre tatuaggi, misure e forma. Pelle e zone (p), nei (n) e versioni (v) solo se sono loro a cambiare: la lettura automatica le aggiorna anche da sola, e annullare uno spostamento non deve toccarle. */
 const CELLS = ['gm', 'parts', 'thick', 'r', 'pad', 'base', 'net3d'], SKIN = ['mask', 'kind', 'gm', 'fixed', 'hand', 'fam', 'face', 'sure', 'how', 'back', 'left', 'paint'], bin = new Map(); // bin: disegni tolti dal vassoio, che si possono ancora riprendere
@@ -599,17 +606,19 @@ $('split').onclick = () => { if (!ph) return; if (!S.layers.length) return hint(
 { const c = $('cmp'), to = x => { S.split = Math.min(.98, Math.max(.02, x)); draw(); }; c.onpointerdown = e => { e.stopPropagation(); c.setPointerCapture(e.pointerId); c.on = true; }; c.onpointermove = e => { if (c.on) { e.stopPropagation(); to(pos(e)[0] / stage.clientWidth); } }; c.onpointerup = c.onpointercancel = e => { e.stopPropagation(); c.on = false; }; c.onkeydown = e => { const d = { ArrowLeft: -.02, ArrowRight: .02 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); to(S.split + d); } }; }
 /* ---------- stampa a misura ---------- */
 const PR = { mode: 'orig', mirror: false, old: false, all: false, what: 'tat', cm: 5 }; try { PR.cm = +localStorage.getItem('pt-printer') || 5; } catch { /* facoltativo */ }
-const lined = a => { if (PR.mode === 'orig') return a; const c = canvas(a.width, a.height), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(a, 0, 0); const d = x.getImageData(0, 0, c.width, c.height); stencil(d.data, c.width, c.height, { mode: 'lines', det: .55, thick: 0 }); x.putImageData(d, 0, 0); return c; };
+/** Il disegno da stampare: com'e', oppure come stencil vero alla sua misura. Il vecchio tatuaggio resta a semplici contorni. */
+const lined = (a, cm) => { if (PR.mode === 'orig') return a; const e = cm && planOf(a, cm, true); if (e) return inked(e, a, Math.min(5000, Math.round(cm * 118))); const c = canvas(a.width, a.height), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(a, 0, 0); const d = x.getImageData(0, 0, c.width, c.height); stencil(d.data, c.width, c.height, { mode: 'lines', det: .55, thick: 0 }); x.putImageData(d, 0, 0); return c; };
 const nameOf = l => { const a = arts.get(l.art); return a.name || (a.sample !== undefined ? SAMPLES[a.sample][0] : ''); };
 /** Il foglio di un tatuaggio: il disegno com'e' sulla pelle (stirato, tagliato attorno al vecchio), con il vecchio in grigio se serve per allinearlo. */
 function paper(l) {
-  let a = lined(arts.get(l.art).canvas); const mirror = PR.mirror !== !!l.flip, cut = l.skip && cover.cut(l), o = PR.old && cover.oldUnder(l), B = o ? o.box : { x0: -l.w / 2, y0: -l.h / 2, x1: l.w / 2, y1: l.h / 2 }; if (!cut && !o) return { art: a, w: l.w, h: l.h, mirror, name: nameOf(l) };
+  let a = lined(arts.get(l.art).canvas, l.w); const mirror = PR.mirror !== !!l.flip, cut = l.skip && cover.cut(l), o = PR.old && cover.oldUnder(l), B = o ? o.box : { x0: -l.w / 2, y0: -l.h / 2, x1: l.w / 2, y1: l.h / 2 }; if (!cut && !o) return { art: a, w: l.w, h: l.h, mirror, name: nameOf(l) };
   if (cut) { const c = canvas(a.width, a.height), x = c.getContext('2d'); x.drawImage(a, 0, 0); x.globalCompositeOperation = 'destination-out'; x.imageSmoothingQuality = 'high'; x.drawImage(cut, 0, 0, c.width, c.height); a = c; } if (!o) return { art: a, w: l.w, h: l.h, mirror, name: nameOf(l) };
   const w = B.x1 - B.x0, h = B.y1 - B.y0, q = Math.min(120, a.width / l.w, 3000 / Math.max(w, h)), c = canvas(w * q, h * q), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(o.cv, 0, 0, c.width, c.height); x.drawImage(a, (-l.w / 2 - B.x0) * q, (-l.h / 2 - B.y0) * q, l.w * q, l.h * q); return { art: c, w, h, mirror, name: nameOf(l) };
 }
-const papers = () => { if (PR.what === 'art') return [{ ...PR.art, art: lined(PR.art.art), mirror: PR.mirror }]; if (PR.what === 'old') { const t = cover.trace(); return t ? [{ ...t, art: lined(t.art), mirror: PR.mirror, name: 'Vecchio tatuaggio' }] : []; } return (PR.all ? S.layers : [sel()]).filter(l => l && l.uv).map(paper); };
+const papers = () => { if (PR.what === 'art') return [{ ...PR.art, art: lined(PR.art.art, PR.art.w), mirror: PR.mirror }]; if (PR.what === 'old') { const t = cover.trace(); return t ? [{ ...t, art: lined(t.art), mirror: PR.mirror, name: 'Vecchio tatuaggio' }] : []; } return (PR.all ? S.layers : [sel()]).filter(l => l && l.uv).map(paper); };
 const gray = a => { const c = canvas(a.width, a.height), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(a, 0, 0); const d = x.getImageData(0, 0, c.width, c.height), p = d.data; for (let i = 0; i < p.length; i += 4) p[i] = p[i + 1] = p[i + 2] = p[i] * .299 + p[i + 1] * .587 + p[i + 2] * .114; x.putImageData(d, 0, 0); return c; };
-const printer = initPrinter({ PR, hint, download, papers: () => PR.o.color === 'gray' ? papers().map(p => ({ ...p, art: gray(p.art) })) : papers(), measure: () => { const w = PR.what; S.rest = true; if (S.tool !== 'ruler') tool('ruler'); calThen = () => openPrint(w); },
+const toPlan = () => PR.mode === 'orig' || PR.what === 'old' ? [] : (PR.what === 'art' ? [[PR.art.art, PR.art.w]] : (PR.all ? S.layers : [sel()]).filter(l => l && l.uv).map(l => [arts.get(l.art).canvas, l.w])).filter(([a, w]) => a && w && !planOf(a, w, true));
+const printer = initPrinter({ PR, hint, download, prepare: () => { const L = toPlan(); return L.length ? Promise.all(L.map(q => makePlan(...q))) : null; }, papers: () => PR.o.color === 'gray' ? papers().map(p => ({ ...p, art: gray(p.art) })) : papers(), measure: () => { const w = PR.what; S.rest = true; if (S.tool !== 'ruler') tool('ruler'); calThen = () => openPrint(w); },
   name: () => PR.what === 'art' ? (PR.art.name || 'Stencil').replace(/[\\/:*?"<>|]+/g, ' ') : api.fileName() + (PR.what === 'old' ? ' - ricalco' : ' - stencil'), info: () => ({ title: PR.what === 'old' ? 'Stampa il ricalco' : 'Stampa', own: PR.what === 'art', sized: PR.what === 'art' && !!PR.art.sized, cm: S.cm, many: PR.what === 'tat' && S.layers.length > 1, old: PR.what === 'tat' && !!cover.oldUnder(sel()), skip: PR.what === 'tat' && S.layers.some(l => l.skip && (PR.all || l === sel())) }) });
 function openPrint(what = 'tat', a = null) { if (what === 'art') { PR.what = what; PR.art = a; PR.all = false; printer.open(); return; } if (!ph) return hint('Carica prima la foto del cliente.'); if (S.tool) tool(S.tool); if (what === 'tat' && !sel()) { if (!S.layers.length) return hint('Metti prima un disegno sulla pelle.'); S.sel = S.layers.length - 1; } settle(); paint(); PR.what = what; if (S.layers.length < 2) PR.all = false; ui(); printer.open(); }
 $('to-print').onclick = () => openPrint();
@@ -655,14 +664,14 @@ let filming = false; async function video() {
 }
 /** Prima e dopo in una sola immagine: affiancati se la foto e' alta, uno sopra l'altro se e' larga. */
 async function exportPair() {
-  if (!ph || !S.layers.some(l => l.uvT)) return hint('Metti prima un disegno sulla pelle.'); settle(); paint();
+  if (!ph || !S.layers.some(l => l.uvT)) return hint('Metti prima un disegno sulla pelle.'); settle(); await stenReady(); paint();
   const c = R.export(S.layers.filter(l => l.uvT), g, AGES[S.age][1]), q = Math.min(1, 2400 / Math.max(c.width, c.height)), w = Math.round(c.width * q), h = Math.round(c.height * q), tall = h >= w * .9, gap = Math.round(Math.max(w, h) * .012), o = canvas(tall ? 2 * w + gap : w, tall ? h : 2 * h + gap), x = o.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, o.width, o.height); x.imageSmoothingQuality = 'high';
   [['Prima', ph.work], ['Dopo', c]].forEach(([t, im], i) => { const X = tall && i ? w + gap : 0, Y = !tall && i ? h + gap : 0, f = Math.round(Math.min(w, h) * .034); x.drawImage(im, X, Y, w, h); x.font = `600 ${f}px Inter, Arial, sans-serif`; const m = x.measureText(t).width; x.fillStyle = '#12141dcc'; x.beginPath(); x.roundRect(X + f, Y + f, m + f * 1.5, f * 2, f); x.fill(); x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.fillText(t, X + f * 1.75, Y + f * 2.05); });
   draw(); const b = await new Promise(k => o.toBlob(k, 'image/jpeg', .93)); if (await download(api.fileName() + ' - prima e dopo.jpg', b)) hint('Immagine "prima e dopo" pronta.');
 }
 async function export3() { if (!ph) return; draw(); await new Promise(k => requestAnimationFrame(() => requestAnimationFrame(k))); const b = await new Promise(k => view.toBlob(k, 'image/png')); if (await download(api.fileName() + ' - 3D.png', b)) hint('Immagine della vista 3D pronta.'); }
 async function exportPhoto() {
-  if (!ph) return hint('Carica prima la foto del cliente.'); hint('Preparo l\'immagine…', true); await new Promise(r => setTimeout(r, 30));
+  if (!ph) return hint('Carica prima la foto del cliente.'); hint('Preparo l\'immagine…', true); await new Promise(r => setTimeout(r, 30)); await stenReady();
   const c = R.export(S.layers.filter(l => l.uvT), g, AGES[S.age][1]), b = await new Promise(r => c.toBlob(r, 'image/jpeg', .95)); draw(); if (await download(api.fileName() + '.jpg', b)) hint(`Immagine pronta, ${c.width} × ${c.height} pixel.`);
 }
 const ro = new ResizeObserver(() => { if (ph) fitView(); }); ro.observe(stage);
@@ -699,7 +708,7 @@ async function showShelf(id, name, move) {
   };
   b.onclick = () => m.hidden ? open() : set(false); addEventListener('pointerdown', e => { if (!m.hidden && !m.contains(e.target) && !b.contains(e.target)) set(false); }, true); addEventListener('keydown', e => { if (e.key === 'Escape' && !m.hidden) { e.stopPropagation(); set(false); b.focus(); } }, true); }
 /** Toglie un disegno dal vassoio; resta da parte per chi torna indietro. */
-function discard(id) { const a = arts.get(id); R.del(a.tex); a.tex = null; arts.delete(id); bin.set(id, a); }
+function discard(id) { const a = arts.get(id); R.del(a.tex); a.tex = null; a.sten?.T.forEach(t => R.del(t)); a.sten = null; arts.delete(id); bin.set(id, a); }
 function lib() {
   const own = [...arts].filter(([, a]) => a.sample === undefined).map(([id, a]) => { const d = document.createElement('div'), b = document.createElement('button'), x = document.createElement('button'); b.append(thumb(a.canvas)); b.title = a.name; b.setAttribute('aria-label', 'Aggiungi ' + (a.name || 'stencil')); b.pic = a.canvas; b.mine = q => q === a; b.onclick = () => take(id); x.className = 'x'; x.textContent = '×'; x.setAttribute('aria-label', 'Togli dal progetto ' + (a.name || 'stencil'));
     x.onclick = () => { if (S.layers.some(l => l.art === id)) return hint('Questo stencil è sulla pelle: rimuovilo prima da lì.'); if (api.inVersions(id)) return hint('Questo stencil è usato in una versione salvata.'); mark('disegno tolto dal vassoio'); discard(id); lib(); ui(); hint('Disegno tolto dal vassoio.', false, undoIt); }; d.append(b, x); return d; });
@@ -749,7 +758,7 @@ const api = {
   photo: async () => ph ? ph.blob ||= await (await fetch('samples/braccio.jpg')).blob() : null,
   scan: () => { if (!ph || ph.busy) return null; const b = new Uint8Array(Math.ceil(ph.mask.length / 8)); ph.mask.forEach((v, i) => { if (v) b[i >> 3] |= 1 << (i & 7); }); return { w: ph.w, h: ph.h, mask: b, kind: ph.kind, D: ph.D || null, net: ph.net || null, v: 25, fixed: !!ph.fixed, hand: !!ph.hand, sure: ph.sure, how: ph.how, want: S.want, paint: ph.paint || null, nei: ph.nei || null, fam: ph.fam || null, face: ph.face || null }; },
   found: () => ph && ph.zones ? ph.zones.slice(0, 1).map(z => PARTS[z.part][0]).join() : '',
-  thumb: async (m = 480) => { if (!ph) return null; for (const l of S.layers) { layerTex(l); if (l.dirty || !l.uvT) wrap(l); } const c = R.export(S.layers, g, AGES[S.age][1], false), k = Math.min(1, m / Math.max(c.width, c.height)), t = canvas(c.width * k, c.height * k), x = t.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, t.width, t.height); draw(); return new Promise(r => t.toBlob(r, 'image/jpeg', .82)); },
+  thumb: async (m = 480) => { if (!ph) return null; await stenReady(); for (const l of S.layers) { layerTex(l); if (l.dirty || !l.uvT) wrap(l); } const c = R.export(S.layers, g, AGES[S.age][1], false), k = Math.min(1, m / Math.max(c.width, c.height)), t = canvas(c.width * k, c.height * k), x = t.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, t.width, t.height); draw(); return new Promise(r => t.toBlob(r, 'image/jpeg', .82)); },
   apply: w => { mark('versione aperta'); S.age = w.age; setLayers(w.layers, w.sel); ui(); draw(); },
   /** Mette in lavorazione un progetto. { photo, scan, work, arts, zones }; done finisce insieme al riconoscimento. */
   async load(p) {

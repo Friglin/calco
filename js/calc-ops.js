@@ -4,6 +4,7 @@ import * as A from './scan.js';
 import * as B from './body.js';
 import * as I from './ink.js';
 import * as N from './moles.js';
+import { plan } from './plan.js';
 
 const CELLS = ['gm', 'parts', 'thick', 'r', 'pad', 'base', 'net3d'], copy = d => d.slice();
 const cellsOf = (mask, net, D, w, h, gw, gh) => { const p = A.cells({ mask, net, D, w, h }, gw, gh); return Object.fromEntries(CELLS.map(k => [k, p[k]])); };
@@ -11,6 +12,8 @@ const cellsOf = (mask, net, D, w, h, gw, gh) => { const p = A.cells({ mask, net,
 const kindsFor = (q, net, gm, gw, gh) => q && net ? { fam: q.fam, face: q.face, out: B.kindsOf(net, gm, gw, gh, q.fam, q.face) } : null;
 const colorSkin = (lab, w, h) => G.segment(lab, w, h, ...G.autoSeed(lab, w, h));
 const ops = {
+  /** Da un disegno allo stencil: i segni da trasferire. q: pixel per millimetro. */
+  plan({ px, w, h, q }) { return plan(px, w, h, q); },
   /** Foto appena aperta: colori, pelle (dal colore se non c'e' gia') e celle. */
   photo({ px, w, h, gw, gh, mask, net, D, zones }) { const lab = G.toLab(px, w * h), even = G.evenChroma(lab, w, h), m = mask || colorSkin(lab, w, h), cells = cellsOf(m, net, D, w, h, gw, gh); return { lab, even, mask: m, soft: G.blur(m, w, h, 1, 2), cells, kinds: kindsFor(zones, net, cells.gm, gw, gh) }; },
   skin({ lab, w, h }) { return colorSkin(lab, w, h); },

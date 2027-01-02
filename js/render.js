@@ -27,12 +27,15 @@ vec2 toTat(vec2 uv){ vec2 c=uv/uXf.z; c=vec2(uXf.x*c.x+uXf.y*c.y,-uXf.y*c.x+uXf.
 const INK = `#version 300 es
 precision highp float; precision highp sampler2D;
 in vec2 v; out vec4 o;
-uniform sampler2D uPhoto,uBase,uMask,uTat,uKeep; uniform vec4 uSrc; // uSrc: che pezzo di foto c'e' in uPhoto
+uniform sampler2D uPhoto,uBase,uMask,uTat,uKeep,uStex; uniform float uHasS; uniform vec4 uSrc; // uSrc: che pezzo di foto c'e' in uPhoto
 uniform vec3 uSkin; uniform float uOpacity,uAge,uFresh,uSpread,uSkip,uSten; uniform vec2 uOver;
 ${UVLIB}
 vec3 lin(vec3 c){ return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(.04045,c)); }
 vec3 srgb(vec3 c){ c=clamp(c,0.,1.); return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c)); }
 float lum(vec3 c){ return dot(c,vec3(.2126,.7152,.0722)); }
+float h1(vec2 p){ p=fract(p*vec2(.1031,.1137)); p+=dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x*7.13); }
+float vn(vec2 p){ vec2 i=floor(p),f=p-i; f=f*f*(3.-2.*f); return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y); }
+float dye(vec2 t,vec2 dx,vec2 dy){ if(t.x<0.||t.y<0.||t.x>1.||t.y>1.) return 0.; return textureGrad(uStex,t,dx,dy).a; }
 vec4 tat(vec2 t,vec2 dx,vec2 dy){ if(t.x<0.||t.y<0.||t.x>1.||t.y>1.) return vec4(0.); return textureGrad(uTat,t,dx,dy); }
 void main(){
   vec3 src=texture(uPhoto,(v-uSrc.xy)/uSrc.zw).rgb; o=vec4(src,1.);
@@ -48,8 +51,9 @@ void main(){
   k/=W; { float d=1.-pow(1.-min(k.a,1.),1.5); k*=d/max(k.a,1e-4); } // densita' ottica
   vec3 S=lin(src), low=lin(textureLod(uBase,v,4.).rgb);
   float a=k.a*uOpacity*m; vec3 c=k.a>.002?lin(clamp(k.rgb/k.a,0.,1.)):vec3(0.);
-  // stencil: restano solo le linee scure, nel viola della carta da ricalco
-  float ln=k.a*smoothstep(.55,.92,1.-lum(c))*m*uOpacity; vec3 sten=mix(S,S*vec3(.20,.12,.62)+vec3(.018,.008,.10),clamp(ln*.92,0.,1.));
+  // stencil: i segni della mappa (o, finche' non e' pronta, le linee scure) nel viola della carta; il trasferimento non e' mai uniforme e lascia un velo attorno
+  vec3 sten=S; if(uSten>0.){ float ln=k.a*smoothstep(.55,.92,1.-lum(c)), hz=0.; if(uHasS>.5){ vec2 e=vec2(.006)/uSize; ln=(dye(t,dx,dy)*2.+dye(t+e,dx,dy)+dye(t-e,dx,dy)+dye(t+vec2(e.x,-e.y),dx,dy)+dye(t-vec2(e.x,-e.y),dx,dy))/6.; for(int i=0;i<8;i++){ float q=float(i)*.785; hz+=dye(t+vec2(cos(q),sin(q))*.075/uSize,dx*3.,dy*3.); } hz=hz/8.*.11; }
+    vec2 P=t*uSize; ln*=mix(.74,1.,smoothstep(.2,.7,vn(P*1.7+3.)))*(1.-.5*smoothstep(.66,.92,vn(P*34.))); float w=clamp(max(ln*.93,hz)*m*uOpacity,0.,1.); sten=mix(S,S*vec3(.15,.125,.60)+vec3(.014,.010,.095),w); }
   float Ls=lum(uSkin), shade=clamp(lum(S)/Ls,0.,2.5);
   // i riflessi stanno sull'epidermide, sopra l'inchiostro
   float spec=max(0.,min(S.r,min(S.g,S.b))-min(low.r,min(low.g,low.b))*1.12)*.9;
@@ -124,7 +128,7 @@ void main(){ vec2 d=v-vec2(.5,.42); vec3 c=mix(vec3(.215,.215,.225),vec3(.078,.0
 
 const ids = new WeakMap(); let last = 0; const idOf = t => { if (!t) return 0; if (!ids.has(t)) ids.set(t, ++last); return ids.get(t); };
 /** Tutto quello da cui dipende la foto tatuata: versione delle texture (rev), quali sono e i valori di ogni disegno. */
-export const composeKey = (R, photo, layers, g, look) => [R.rev, idOf(photo), idOf(R.maskT), idOf(R.keepT), g.perCm, ...g.skin, ...layers.flatMap(l => { const q = l.look || look; return [idOf(l.uvT), idOf(l.tex), ...l.grid || [], l.rot, l.w, l.h, l.flip ? 1 : 0, l.skip ? 1 : 0, l.opacity, l.fade ?? 1, l.lit || 0, l.dim || 0, q.age, q.fresh, q.spread, q.sten || 0]; })].join();
+export const composeKey = (R, photo, layers, g, look) => [R.rev, idOf(photo), idOf(R.maskT), idOf(R.keepT), g.perCm, ...g.skin, ...layers.flatMap(l => { const q = l.look || look; return [idOf(l.uvT), idOf(l.tex), idOf(l.stex), ...l.grid || [], l.rot, l.w, l.h, l.flip ? 1 : 0, l.skip ? 1 : 0, l.opacity, l.fade ?? 1, l.lit || 0, l.dim || 0, q.age, q.fresh, q.spread, q.sten || 0]; })].join();
 /** Rettangolo della foto (in celle: x0, y0, x1, y1) che un disegno puo' toccare, con un margine per i bordi sfumati e il rossore; null se non tocca niente. */
 export function spanOf(l, perCm) {
   const [w, h] = l.grid, c = Math.cos(l.rot) / perCm, s = Math.sin(l.rot) / perCm, a = l.w / 2 + .45, b = l.h / 2 + .45, uv = l.uv; let x0 = w, y0 = h, x1 = -1, y1 = -1;
@@ -218,7 +222,7 @@ export class Renderer {
     const gl = this.gl; let src = photo, dst = null, k = 0; gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.quad); gl.viewport(0, 0, w, h);
     for (const l of layers) {
       if (!l.uvT || !l.tex) continue; dst = fb[k & 1]; gl.bindFramebuffer(gl.FRAMEBUFFER, dst.f);
-      this.bind(this.ink, [['uPhoto', src], ['uBase', photo], ['uMask', this.maskT], ['uTat', l.tex], ['uUV', l.uvT], ['uKeep', this.keepT || this.empty]]); gl.uniform1f(this.ink.u.uSkip, l.skip && this.keepT ? 1 : 0); this.xf(this.ink, l, g); const u = this.ink.u;
+      this.bind(this.ink, [['uPhoto', src], ['uBase', photo], ['uMask', this.maskT], ['uTat', l.tex], ['uUV', l.uvT], ['uKeep', this.keepT || this.empty], ['uStex', l.stex || this.empty]]); gl.uniform1f(this.ink.u.uHasS, l.stex ? 1 : 0); gl.uniform1f(this.ink.u.uSkip, l.skip && this.keepT ? 1 : 0); this.xf(this.ink, l, g); const u = this.ink.u;
       gl.uniform4f(u.uView, 2, 2, -1, -1); gl.uniform4f(u.uCrop, ...crop); gl.uniform4f(u.uSrc, ...(k ? crop : ALL)); gl.uniform3f(u.uSkin, ...g.skin); gl.uniform1f(u.uOpacity, l.opacity * (l.fade ?? 1)); gl.uniform2f(u.uOver, l.lit || 0, l.dim || 0); const q = l.look || look; gl.uniform1f(u.uAge, q.age); gl.uniform1f(u.uFresh, q.fresh); gl.uniform1f(u.uSpread, q.spread); gl.uniform1f(u.uSten, q.sten || 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); src = dst.t; k++;
     }

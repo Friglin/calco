@@ -4,6 +4,7 @@ import * as P from './pixels.js';
 import * as LQ from './liquid.js';
 import { mul } from './bezier.js';
 import { stencil } from './stencil.js';
+import { onPixels } from './plans.js';
 import { canvas } from './designs.js';
 const { clamp } = P, cpu = (w, h) => { const c = canvas(w, h); c.x = c.getContext('2d', { willReadFrequently: true }); return c; };
 const LINE = [['det', 'Dettaglio', 0, 1, .5, .02], ['thick', 'Spessore', -4, 8, 0, .5]], STEN = { lines: 'Solo linee', black: 'Nero pieno', dots: 'Puntinato', orig: 'Spessore delle linee' };
@@ -12,6 +13,7 @@ const vals = L => Object.fromEntries(L.map(q => [q[0], q[4]]));
 export const KIND = Object.fromEntries([
   ...Object.entries(P.FILTERS).map(([k, f]) => ['f.' + k, { name: f.name, list: f.p, start: () => vals(f.p), run: f.run, ink: !/gauss|noise/.test(k), pad: p => k === 'gauss' ? Math.ceil(p.r * 3) + 2 : 4, px: { gauss: ['r'], unsharp: ['r'], median: ['r'], specks: ['n'] }[k] || [] }]),
   ...Object.entries(P.ADJ).map(([k, a]) => ['a.' + k, { name: a.name, list: a.p, curve: a.init && k, start: () => P.start(k), run: (d, w, h, p) => P.adjust(d, k, p), ink: true, pad: () => 0, px: [], tone: true }]),
+  ['s.plan', { name: 'Stencil da tatuare', list: [['cm', 'Largo sulla pelle, in cm', 2, 60, 12, 1], ['shades', 'Ombre segnate', 0, 3, 3, 1]], start: () => ({ cm: 12, shades: 3 }), run: (d, w, h, p) => onPixels(d, w, h, p), ink: false, pad: () => 8, px: [] }],
   ...Object.entries(STEN).map(([k, name]) => { const list = k === 'orig' ? LINE.slice(1) : LINE; return ['s.' + k, { name, list, start: () => ({ det: .5, thick: k === 'orig' ? 2 : 0 }), run: (d, w, h, p) => { stencil(d, w, h, { mode: k, det: p.det ?? .5, thick: p.thick || 0, u: p.u }); }, ink: false, pad: p => Math.ceil(12 + 3 * Math.abs(p.thick || 0) * (p.u || 1)), px: ['u'] }]; }),
   ['l.liq', { name: 'Fluidifica', list: [], start: LQ.blank, run: (d, w, h, p, M) => LQ.bend(d, w, h, p, mul(M, p.m)), ink: false, pad: () => 0, px: [], mesh: true }]
 ]);

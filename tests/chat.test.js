@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { titleOf, byDay, wording, version, addVersion, dropVersion, upgrade } from '../js/chat.js'; import { tidyChat } from '../js/store.js';
+import { CRAFT, titleOf, byDay, wording, version, addVersion, dropVersion, upgrade } from '../js/chat.js'; import { tidyChat } from '../js/store.js';
 const o = { styles: [] }, png = new Blob(['x'], { type: 'image/png' }), me = (id, text, more = {}) => ({ id, who: 'me', text, pics: [], base: null, o, ...more }), ai = (id, to, more = {}) => ({ id, who: 'ai', to, text: '', ...more });
 
 test('titolo dalla prima frase', () => { assert.equal(titleOf('  Una   rosa\ncon pugnale '), 'Una rosa con pugnale'); assert.equal(titleOf(''), 'Nuova chat'); assert.ok(titleOf('parola '.repeat(30)).length <= 48); });
@@ -7,7 +7,9 @@ test('cronologia per giorno, anche a cavallo della mezzanotte', () => {
   const now = new Date(2026, 11, 27, 0, 20).getTime(), at = (d, h) => new Date(2026, 11, d, h).getTime(), g = byDay([{ id: 1, at: at(26, 23) }, { id: 2, at: now }, { id: 3, at: at(21, 9) }, { id: 4, at: at(2, 9) }, { id: 5, at: new Date(2026, 8, 3).getTime() }], now);
   assert.deepEqual(g.map(([t, l]) => [t, l.map(c => c.id)]), [['Oggi', [2]], ['Ieri', [1]], ['Ultimi 7 giorni', [3]], ['Ultimi 30 giorni', [4]], ['Settembre 2026', [5]]]);
 });
-test('di base Gemini sa solo che si parla di stencil, su sfondo bianco', () => { const q = me('a', 'una rosa'); assert.equal(wording({ msgs: [q] }, q), 'Si parla di stencil per tatuaggi: ogni immagine che crei è uno stencil in solo inchiostro nero su sfondo bianco. Niente blu, viola o altri colori, a meno che l\'utente li chieda.\n\nMessaggio: una rosa'); });
+test('dietro le quinte Gemini riceve il mestiere dello stencil, diverso per idea, foto e modifica', () => {
+  const q = me('a', 'una rosa'), t = wording({ msgs: [q] }, q); assert.ok(t.startsWith(CRAFT)); assert.match(t, /inventa il disegno/); assert.match(t, /Messaggio: una rosa$/);
+  const f = me('b', 'fanne uno stencil', { pics: [{ blob: png }] }); assert.match(wording({ msgs: [f] }, f), /restando fedele/); const r = ai('r', 'a', { img: png }), e = me('c', 'più foglie', { base: 'r' }); assert.match(wording({ msgs: [q, r, e] }, e), /cambia solo quello/); assert.doesNotMatch(wording({ msgs: [q, r, e] }, e), /inventa il disegno/); });
 test('lo stile c\'e\' solo se scelto', () => { const q = me('a', 'una rosa', { o: { styles: [2] } }), t = wording({ msgs: [q] }, q); assert.match(t, /Stile scelto dall'utente: blackwork/); assert.doesNotMatch(t, /Allegati|Conversazione/); });
 test('modifica con riferimenti: ordine delle immagini, cronologia senza il messaggio in corso', () => {
   const a = me('a', 'una rosa'), b = ai('b', 'a', { img: png, text: 'Ecco la rosa.' }), c = me('c', 'aggiungi foglie', { base: 'b', pics: [{ blob: png }, { blob: png }] }), t = wording({ msgs: [a, b, c] }, c);
