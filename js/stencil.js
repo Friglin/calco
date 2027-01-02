@@ -1,7 +1,7 @@
 // Da un'immagine a uno stencil: contorni, nero pieno, puntinato, spessore delle linee. Senza interfaccia.
 import { dotwork } from './line.js';
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-function blurF(a, w, h, s) { // sfocatura gaussiana, tre medie mobili
+export function blurF(a, w, h, s) { // sfocatura gaussiana, tre medie mobili
   const r = Math.max(1, Math.round(s * .95)), t = new Float32Array(a.length); a = Float32Array.from(a);
   for (let k = 0; k < 3; k++) { for (let y = 0; y < h; y++) { let q = 0; for (let x = -r; x <= r; x++) q += a[y * w + Math.min(w - 1, Math.max(0, x))]; for (let x = 0; x < w; x++) { t[y * w + x] = q / (2 * r + 1); q += a[y * w + Math.min(w - 1, x + r + 1)] - a[y * w + Math.max(0, x - r)]; } } for (let x = 0; x < w; x++) { let q = 0; for (let y = -r; y <= r; y++) q += t[Math.min(h - 1, Math.max(0, y)) * w + x]; for (let y = 0; y < h; y++) { a[y * w + x] = q / (2 * r + 1); q += t[Math.min(h - 1, y + r + 1) * w + x] - t[Math.max(0, y - r) * w + x]; } } } return a;
 }
