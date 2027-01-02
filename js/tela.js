@@ -57,7 +57,7 @@ export function initTela(E, U, k) {
   /* ---------- pannelli a comparsa ---------- */
   let at = ''; function close() { if (!at) return; at = ''; root.classList.remove('open'); root.dataset.pan = ''; sync(); }
   const kindOf = q => /lay|path|hist/.test(q) ? 'lay' : /prop|adj|sten/.test(q) ? 'prop' : 'color';
-  function panel(q, keepOpen) { const g = kindOf(q); if (at === g && !keepOpen) return close(); shut(); at = g; root.dataset.pan = g; root.classList.add('open'); tab0(q); $('#ed-side').append(pin); if (g === 'lay') U.refresh(); sync(); }
+  function panel(q, keepOpen) { const g = kindOf(q); if (at === g && !keepOpen) return close(); shut(); at = g; root.dataset.pan = g; root.classList.add('open'); tab0(q); if (g === 'color') U.palettes.opened(); $('#ed-side').append(pin); if (g === 'lay') U.refresh(); sync(); }
   const tab0 = U.tab; U.tab = q => T.on ? panel(q, true) : tab0(q);
   const pin = el('button', { type: 'button', cls: 'tl-pin', onclick: () => { pref.pin = !pref.pin; keep(); sync(); } }, icon('pin'));
   let eat = new Set(); const eats = e => { // con un pannello o un menu aperto il primo tocco sul foglio lo chiude e non lascia segni
