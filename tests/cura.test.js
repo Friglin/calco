@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -15,13 +15,27 @@ salva(brain, 'Calco/Stato.md', 1700000100); salva(calco, 'a.js', 1700000200);
 const chat = (nome, ...righe) => { const p = join(base, nome); writeFileSync(p, righe.map(r => JSON.stringify(r)).join('\n')); return { hook_event_name: 'UserPromptSubmit', transcript_path: p }; };
 const risposta = (n, extra = {}) => ({ type: 'assistant', message: { usage: { input_tokens: 5, cache_read_input_tokens: n, cache_creation_input_tokens: 10 } }, ...extra });
 
-test('chat leggera: nessun avviso; chat piena: avviso con la misura', () => {
+const giro = { type: 'system', subtype: 'compact_boundary' }, dopo = c => ({ ...c, hook_event_name: 'PostToolUse' });
+
+test('chat nuova: la propone solo dopo tre riassunti, o se la chat e\' enorme', () => {
   assert.equal(lancia(chat('a', risposta(90000), { type: 'user' })), null);
-  assert.match(lancia(chat('b', risposta(90000), risposta(320000))).hookSpecificOutput.additionalContext, /320 mila/);
+  assert.equal(lancia(chat('b', giro, giro, risposta(350000))), null);
+  assert.match(lancia(chat('c', giro, giro, giro, risposta(160000))).hookSpecificOutput.additionalContext, /riassunta 3 volte, 160 mila/);
+  assert.match(lancia(chat('d', risposta(460000))).hookSpecificOutput.additionalContext, /460 mila/);
+  assert.equal(lancia(chat('e', ...Array(4).fill({ type: 'user', message: { content: 'compact_boundary' } }), risposta(90000))), null, 'la parola scritta in chat non e\' un riassunto');
 });
 test('conta la chat principale, non gli aiutanti, e solo l\'ultima risposta', () => {
-  assert.equal(lancia(chat('c', risposta(90000), risposta(300000, { isSidechain: true }))), null);
-  assert.equal(lancia(chat('d', risposta(300000), risposta(80000))), null);
+  assert.equal(lancia(chat('f', risposta(90000), risposta(500000, { isSidechain: true }))), null);
+  assert.equal(lancia(chat('g', risposta(500000), risposta(80000))), null);
+});
+test('durante il lavoro chiede di salvare una volta sola prima di ogni riassunto', () => {
+  const nome = `h${process.pid}`;
+  assert.equal(lancia(dopo(chat(nome, risposta(200000)))), null);
+  assert.match(lancia(dopo(chat(nome, risposta(325000)))).hookSpecificOutput.additionalContext, /325 mila/);
+  assert.equal(lancia(dopo(chat(nome, risposta(340000)))), null);
+  assert.equal(lancia(dopo(chat(nome, risposta(340000), giro, risposta(150000)))), null);
+  assert.match(lancia(dopo(chat(nome, risposta(340000), giro, risposta(330000)))).hookSpecificOutput.additionalContext, /330 mila/);
+  rmSync(join(tmpdir(), `cura-${nome}`));
 });
 test('note piu\' vecchie del codice: le chiede una volta sola, poi tace quando sono aggiornate', () => {
   const stop = { hook_event_name: 'Stop', stop_hook_active: false };
