@@ -17,3 +17,7 @@ export const ORDER = ['testa', 'collo', 'spalla', 'petto', 'schiena', 'braccio',
 const SHORT = { testa: 'Viso', fianco: 'Fianco', avambraccio: 'Avambr.' };
 /** Nome corto da scrivere sotto l'icona. */
 export const short = (part, side, name) => (SHORT[part] || name) + (side ? { s: ' sx', d: ' dx' }[side] : '');
+/** Nome da scrivere una volta sola sotto la parte, senza il lato. */
+export const label = (part, name) => part === 'avambraccio' ? name : SHORT[part] || name;
+/** Mette insieme destra e sinistra della stessa parte, nell'ordine in cui si vedono sulla foto. L: zone { part, side, x }, gia' in ordine. */
+export function pairs(L) { const M = new Map(); for (const z of L) M.set(z.part, [...(M.get(z.part) || []), z]); return [...M.values()].map(q => q.sort((a, b) => a.x - b.x)); }
