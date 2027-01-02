@@ -11,7 +11,7 @@ import { pdf } from './report.js';
 import { aiBody, aiLook, each, warm } from './body-ai.js';
 import { calc } from './calc.js';
 import { figure, short, label, pairs, ORDER } from './figure.js';
-import { popMenu } from './menu.js';
+import { popMenu } from './menu.js'; import { initParts } from './parts.js';
 import { SAMPLES, clean, canvas } from './designs.js';
 import { initInfo } from './info.js';
 import { initProjects } from './projects.js';
@@ -147,7 +147,7 @@ let probe = null; const gridLayer = () => sel() || (probe ||= (([x, y]) => ({ x,
 function surface() {
   if (!ph) return;
   const [w, h] = g.grid; g.perCm = A.scaleOf(ph, w, h, S, ph.W); A.solid(ph, w, h, S, g.perCm); ph.mesh = false; probe = null;
-  { const [w, h] = g.grid, W = Math.round(w / 2), H = Math.round(h / 2); ph.lo = { grid: [W, H], pick: a => { const o = new Uint8Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) o[y * W + x] = a[Math.min(h - 1, y * 2) * w + Math.min(w - 1, x * 2)]; return o; }, m: new Int32Array(W * H), v: new Float32Array(W * H) }; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = Math.min(h - 1, y * 2) * w + Math.min(w - 1, x * 2), o = y * W + x; ph.lo.m[o] = ph.parts[i]; ph.lo.v[o] = ph.vol[i] / 2; } }
+  ph.lo = G.half(ph.vol, ph.parts, ...g.grid);
   S.layers.forEach(l => l.uvT && keepOnSkin(l)); S.layers.forEach(l => (l.dirty = true)); ui(); draw();
 }
 const onSkin = (x, y) => { const [w, h] = g.grid, X = Math.floor(x * w), Y = Math.floor(y * h); return X >= 0 && Y >= 0 && X < w && Y < h && ph.gm[Y * w + X] > 0; };
@@ -189,11 +189,12 @@ function shade(l, P, me, M, w, h, k) {
 }
 function wrap(l) {
   keepOnSkin(l); // il centro sta sempre nella sua area
-  // mentre si trascina basta mezza risoluzione; al rilascio si ricalcola fine
-  const lo = fast && ph.lo, [w, h] = l.grid = lo ? lo.grid : g.grid, k = lo ? 2 : 1, need = Math.hypot(l.w, l.h) / 2 * g.perCm * 1.12 * (S.reach || 1) + 14;
-  const P = lo ? lo.m : ph.parts, me = ph.parts[cellAt(l.x, l.y)], e = areaOf(l), M = e && (lo ? e.lo ||= lo.pick(areaMask(e)) : areaMask(e)); // il tatuaggio resta sulla parte del corpo toccata
-  l.uv = G.tattooMap(lo ? lo.v : ph.vol, P.map((v, i) => v === me && (!M || M[i]) ? 1 : 0), w, h, l.x * w - .5, l.y * h - .5, gridOn() ? 1e4 : need / k, Math.min(Math.hypot(l.w, l.h) * .3 * g.perCm, g.grid[0] / 3) / k, { w: l.w * (S.reach || 1) * g.perCm / k, h: l.h * (S.reach || 1) * g.perCm / k, rot: l.rot }); if (lo) for (let i = 0; i < l.uv.length; i++) l.uv[i] *= 2;
-  l.reach = gridOn() ? 1e4 : need; l.off = P.map((v, i) => v !== me || M && !M[i] ? 1 : 0); l.uvT = R.uvTexture(l.uv, w, h, l.uvT, shade(l, P, me, M, w, h, k)); l.dirty = false;
+  // la mappa e' sempre quella a meta' risoluzione, fedele quasi quanto l'intera: se al rilascio cambiasse, il disegno farebbe uno scatto. Da fermo si rifiniscono solo i bordi
+  const { lo } = ph, [w, h] = g.grid, [W, H] = lo.grid, need = Math.hypot(l.w, l.h) / 2 * g.perCm * 1.12 * (S.reach || 1) + 14, me = ph.parts[cellAt(l.x, l.y)], e = areaOf(l), N = e && (e.lo ||= lo.pick(areaMask(e))), q = (S.reach || 1) * g.perCm / 2; // il tatuaggio resta sulla parte del corpo toccata
+  const on = lo.m.map((v, i) => v === me && (!N || N[i]) ? 1 : 0), c0 = Math.min(H - 1, Math.floor(l.y * H)) * W + Math.min(W - 1, Math.floor(l.x * W)), v0 = lo.v[c0]; if (!on[c0]) { on[c0] = 1; lo.v[c0] = ph.vol[cellAt(l.x, l.y)] / 2; } // sul bordo la cella grande puo' essere gia' di un'altra parte: il centro resta comunque appoggiato
+  let uv = G.tattooMap(lo.v, on, W, H, l.x * W - .5, l.y * H - .5, gridOn() ? 1e4 : need / 2, Math.min(Math.hypot(l.w, l.h) * .3 * g.perCm, w / 3) / 2, { w: l.w * q, h: l.h * q, rot: l.rot }); lo.v[c0] = v0; for (let i = 0; i < uv.length; i++) uv[i] *= 2;
+  const P = fast ? lo.m : ph.parts, M = e && (fast ? N : areaMask(e)); if (fast) l.uv = uv; else l.uv = G.extend(G.finer(uv, W, H, w, h, i => P[i] === me && (!M || M[i])), w, h); l.grid = fast ? lo.grid : g.grid;
+  l.reach = gridOn() ? 1e4 : need; l.off = P.map((v, i) => v !== me || M && !M[i] ? 1 : 0); l.uvT = R.uvTexture(l.uv, ...l.grid, l.uvT, shade(l, P, me, M, ...l.grid, fast ? 2 : 1)); l.dirty = false;
 }
 
 /* ---------- tatuaggi ---------- */
@@ -260,7 +261,7 @@ function paint() {
 /** Porta l'inquadratura a v con un movimento breve; ogni altro gesto lo interrompe. */
 let glide = 0, ride = null; const halt = () => { glide++; ride = null; }; function moveView(v, ms = 200) { const a = { ...S.view }, t0 = performance.now(), me = ++glide; if (calm.matches || !a.s) { S.view = v; return draw(); } let last = null; ride = { to: v, at: S.view }; const f = () => { if (me !== glide || (last && S.view !== last)) return; const t = Math.min(1, (performance.now() - t0) / ms), k = 1 - (1 - t) ** 3, s = a.s * (v.s / a.s) ** k, q = Math.abs(v.s - a.s) < 1e-6 ? k : (s - a.s) / (v.s - a.s); S.view = last = ride.at = { s, x: a.x + (v.x - a.x) * q, y: a.y + (v.y - a.y) * q }; paint(); if (t < 1) requestAnimationFrame(f); else ride = null; }; f(); }
 /** Telefono in piedi: quanto copre dal basso il pannello aperto (o quello del cover-up, con il vassoio sopra). */
-const below = () => { if (!phone()) return 0; if (asked && !S.side && now === 'edit') return $('old-card').offsetHeight + $('dock').offsetHeight; const q = boxNow(), h = q && q.size(); return h ? h + (q === cvBox ? Math.max(0, $('tray').offsetHeight - 20) : $('dock').offsetHeight) : 0; };
+const below = () => { if (!phone()) return 0; const q = boxNow(), h = q && q.size(); return h ? h + (q === cvBox ? Math.max(0, $('tray').offsetHeight - 20) : $('dock').offsetHeight) : 0; };
 /** Il pannello che adesso sta sopra la foto. */
 const boxNow = () => now === 'cover' ? cvBox : S.side ? sideBox : bar() || land() ? editBox : null;
 /** Telefono e tablet: la parte di schermo che la foto ha a disposizione quando non c'e' niente di aperto. Non dipende dai pannelli: aprirli non cambia mai la misura della foto. */
@@ -355,21 +356,17 @@ let cardKey = ''; function placeBar(P) {
   const L = S.side ? 468 : 128, E = W - (now === 'cover' ? 384 : 172), xs = P ? P.map(p => p[0]) : [0], ys = P ? P.map(p => p[1]) : [96], edge = P ? S.view.x + ph.W * S.view.s + 20 : 1e9, r = Math.max(...xs) + 40, q = Math.min(...xs) - 40 - w, x = !P ? (now === 'cover' ? L : E - w) : edge >= L && edge + w <= E ? edge : r + w <= E ? r : q >= L ? q : E - Math.max(...xs) > Math.min(...xs) - L ? E - w : L;
   const t = $('tray').getBoundingClientRect(), z = $('zoom').getBoundingClientRect(), ar = $('area-box'), aL = ar.offsetLeft, low = Math.min(t.width && x < t.right + 12 && x + w > t.left - 12 ? t.top - 14 : z.width && x + w > z.left - 12 ? z.top - 14 : H - 28, !ar.hidden && x < aL + ar.offsetWidth + 12 && x + w > aL - 12 ? ar.offsetTop - 14 : H); const m = [...document.querySelectorAll('#v3-bar:not([hidden]),#cv-modes:not([hidden])')].map(e => e.getBoundingClientRect()).find(b => b.width && b.right > x - 12 && b.left < x + w + 12), top = m ? m.bottom + 14 : 92; c.style.maxHeight = low - top + 'px'; c.style.left = x + 'px'; c.style.top = Math.max(top, Math.min(low - Math.min(h, low - top), Math.min(...ys) - 8)) + 'px';
 }
-/** Le frecce della barra ci sono solo se le zone non entrano tutte; quella che non serve si spegne. */
-function areaEnds() { const a = $('area'), over = a.scrollWidth - a.clientWidth > 4, l = $('area-l'), r = $('area-r'); if (l.hidden === over) { l.hidden = r.hidden = !over; if (over) a.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'center' }); } const at = a.scrollLeft < 3, end = a.scrollLeft + a.clientWidth > a.scrollWidth - 3; l.disabled = at; r.disabled = end; a.style.setProperty('--sx', over && !at ? '28px' : '0px'); a.style.setProperty('--dx', over && !end ? '28px' : '0px'); }
-{ const a = $('area'), go = k => a.scrollBy({ left: k * Math.max(140, a.clientWidth - 90), behavior: calm.matches ? 'auto' : 'smooth' }); $('area-l').onclick = () => go(-1); $('area-r').onclick = () => go(1); a.addEventListener('scroll', areaEnds, { passive: true }); a.addEventListener('wheel', e => { if (!e.deltaX && a.scrollWidth > a.clientWidth) { e.preventDefault(); a.scrollLeft += e.deltaY; } }, { passive: false }); }
-/** Quanto serve alla barra per stare intera, fino a 600 pixel: oltre si scorre, per non coprire la foto. */
-function areaWide() { const a = $('area'), G = [...a.children]; a.need ||= G.reduce((n, g) => n + g.offsetWidth, 0) + 6 * (G.length - 1); return Math.min(600, a.need + 84); }
+const parts = initParts({ box: $('area-box'), area: $('area'), left: $('area-l'), right: $('area-r'), still: () => calm.matches });
 /** Barra delle zone: in basso, sempre nello stesso punto; sul telefono appena sopra la scheda. */
 function placeArea() {
   const b = $('area-box'), l = sel(); if (!l || !ph || !$('area').children.length) { b.hidden = true; return; } const v = areaShown(!$('area-b').hidden); if (b.hidden === v) { b.hidden = !v; $('area-b').setAttribute('aria-expanded', v); } if (!v) return;
-  const c = $('edit'), W = stage.clientWidth, H = stage.clientHeight; if (land()) { const E = editBox.right() ? c.offsetLeft - 8 : W - 8, L = editBox.right() ? 70 : c.offsetLeft + c.offsetWidth + 8; Object.assign(b.style, { left: L + 'px', width: E - L + 'px', bottom: '8px' }); areaEnds(); return; } if (bar()) { const w = Math.min(W - 20, tabp() ? areaWide() : 9e9); Object.assign(b.style, { left: (W - w) / 2 + 'px', width: w + 'px', bottom: H - c.offsetTop + 10 + 'px' }); areaEnds(); return; }
-  const L = now === 'cover' ? 24 : S.side && !wide() ? 468 : 128, E = W - (now === 'cover' ? 372 : 240), w = Math.min(areaWide(), E - L), t = $('tray').getBoundingClientRect(); b.style.width = w + 'px'; b.style.left = L + (E - L - w) / 2 + 'px'; b.style.bottom = (now === 'cover' && t.width ? H - t.top + 14 : 28) + 'px'; areaEnds(); // il posto non dipende dalla scheda: e' lei che le lascia spazio
+  const c = $('edit'), W = stage.clientWidth, H = stage.clientHeight; if (land()) { const E = editBox.right() ? c.offsetLeft - 8 : W - 8, L = editBox.right() ? 70 : c.offsetLeft + c.offsetWidth + 8; Object.assign(b.style, { left: L + 'px', width: E - L + 'px', bottom: '8px' }); parts.ends(); return; } if (bar()) { const w = Math.min(W - 20, tabp() ? parts.wide(600) : 9e9); Object.assign(b.style, { left: (W - w) / 2 + 'px', width: w + 'px', bottom: H - c.offsetTop + 10 + 'px' }); parts.ends(); return; }
+  const L = now === 'cover' ? 24 : S.side && !wide() ? 468 : 128, E = W - (now === 'cover' ? 372 : 240), w = Math.min(parts.wide(600), E - L), t = $('tray').getBoundingClientRect(); b.style.width = w + 'px'; b.style.left = L + (E - L - w) / 2 + 'px'; b.style.bottom = (now === 'cover' && t.width ? H - t.top + 14 : 28) + 'px'; parts.ends(); // il posto non dipende dalla scheda: e' lei che le lascia spazio
 }
 /** La domanda sui tatuaggi gia' presenti sta accanto alla foto, non sopra. */
-let asked = false; function placeAsk() {
+function placeAsk() {
   if (now === 'cover' && ph) { const m = $('cv-modes'), k = S.view.x + ph.W * S.view.s / 2, q = m.offsetWidth / 2, E = stage.clientWidth - 356; m.style.left = bar() || land() ? '' : Math.max(q + 24, Math.min(E - q, k)) + 'px'; }
-  const c = $('old-card'); if (asked !== !c.hidden) { asked = !c.hidden; sheetVars(); } if (c.hidden || !ph) return; if (bar() || land()) { c.style.left = ''; return; } const E = stage.clientWidth - 172, w = c.offsetWidth || 320; c.style.left = Math.max(128, Math.min(E - w, S.view.x + ph.W * S.view.s + 20)) + 'px'; }
+}
 /** Colori e nomi delle zone sopra la foto. */
 function placeZones() {
   const c = $('zones'), on = (S.zones || S.tool === 'zone') && !S.v3 && !S.before && S.tool !== 'mask' && ph.zones; c.hidden = $('tags').hidden = !on; if (!on || (act && act.t === 'zone' && c.for === ph)) return; const [w, h] = g.grid;
@@ -470,11 +467,11 @@ view.addEventListener('pointerdown', e => {
   else if (S.tool === 'ruler') { act = { t: 'ruler', a: [u, v] }; }
   else if (S.tool === 'neo') { act = { t: 'neo' }; nei.down(p); }
   else if (S.tool === 'mask') maskDown(p, e.altKey); else if (S.tool === 'ink') { hold(); ph.paint = ph.paint ? ph.paint.slice() : new Int8Array(ph.kind.length); act = { t: 'ink', at: performance.now(), ok: inkable(), all: 0, out: 0 }; act.trail = new K.Trail(p, inkStroke); } else if (S.tool === 'zone') { hold(); ph.mask = ph.mask.slice(); ph.gm = ph.gm.slice(); ph.kind = ph.kind.slice(); act = { t: 'zone', at: performance.now(), trail: new K.Trail(p, zoneStroke) }; }
-  else { const k = hit(u, v); if (k >= 0) { S.sel = k; S.rest = false; const q = sel(); act = { t: 'move', dx: q.x - u, dy: q.y - v }; S.zones = false; quick(); ui(); draw(); } else act = { t: 'pan', p, x: S.view.x, y: S.view.y, tap: true }; }
+  else { const k = hit(u, v); if (k >= 0) { const seen = k === S.sel && !S.rest; S.sel = k; S.rest = false; const q = sel(); act = { t: 'move', p, seen, dx: q.x - u, dy: q.y - v }; /* seen: la sua scheda era gia' aperta, un altro clic la chiude */ S.zones = false; quick(); ui(); draw(); } else act = { t: 'pan', p, x: S.view.x, y: S.view.y, tap: true }; }
 });
 view.addEventListener('pointermove', e => {
   if (!pts.has(e.pointerId) || !act) return; const p = pos(e); const prev = pts.get(e.pointerId); pts.set(e.pointerId, p); const [u, v] = /move|ruler/.test(act.t) ? at(p) : [0, 0], l = sel();
-  if (act.t === 'move') { if (!act.m) { if (Math.hypot(p[0] - prev[0], p[1] - prev[1]) < .5) return; mark('spostamento'); act.m = 1; } moveTo(l, u + act.dx, v + act.dy); stay(l, u, v); draw(); }
+  if (act.t === 'move') { if (!act.m) { if (Math.hypot(p[0] - act.p[0], p[1] - act.p[1]) < (e.pointerType === 'touch' ? 6 : 3)) return; mark('spostamento'); act.m = 1; act.dx = l.x - u; act.dy = l.y - v; } moveTo(l, u + act.dx, v + act.dy); stay(l, u, v); draw(); }
   else if (act.t === 'pan') { act.far ||= Math.hypot(p[0] - act.p[0], p[1] - act.p[1]) > 4; if (act.tap && Math.hypot(p[0] - act.p[0], p[1] - act.p[1]) > (e.pointerType === 'touch' ? 10 : 4)) act.tap = false; S.view.x = act.x + p[0] - act.p[0]; S.view.y = act.y + p[1] - act.p[1]; draw(); }
   else if (act.t === 'orbit') cam.turn((p[0] - prev[0]) * .008, (p[1] - prev[1]) * .008); else if (act.t === 'slide') cam.pan((p[0] - prev[0]) / stage.clientWidth * 2, (prev[1] - p[1]) / stage.clientHeight * 2);
   else if (act.t === 'neo') { for (const q of many(e)) nei.move(pos(q)); nei.move(p); }
@@ -484,7 +481,7 @@ view.addEventListener('pointermove', e => {
 });
 /** Il cursore e' finito su un'altra parte del corpo mentre si trascina: il disegno resta dov'e', ma si puo' spostare con un clic. */
 function stay(l, u, v) { const e = areaOf(l); if (!e || act.told || !onSkin(u, v) || homeMask(e)[cellAt(u, v)]) return; const o = areaAt(u, v); if (!o || o.id === e.id) return; act.told = 1; hint(`Il disegno resta su: ${e.name.toLowerCase()}.`, false, [`Sposta su: ${o.name.toLowerCase()}`, () => S.layers.includes(l) && setArea(l, o.id, [u, v])]); }
-const up = e => { pts.delete(e.pointerId); if (!act) return; act.trail?.end(); if (act.t === 'move') settle(); if (act.t === 'neo') { if (e.type === 'pointerup') nei.up(); else nei.cancel(); editor(); } if (act.tap && e.type === 'pointerup' && sel() && !S.rest) { S.rest = true; draw(); } if (act.t === 'orbit') cam.drop(); if (act.t === 'ruler' && S.line) { if (Math.hypot((S.line[0][0] - S.line[1][0]) * ph.W, (S.line[0][1] - S.line[1][1]) * ph.H) * S.view.s < 24) { hint(HINTS.ruler, true); S.line = null; $('ruler').setAttribute('hidden', ''); $('cal').hidden = true; } else { $('cal').hidden = false; calNote(); $('cal-cm').focus(); hint(''); } } if (act.t === 'zone') { for (const k of ['kind', 'mask', 'gm']) ph[k] = ph[k].slice(); listZones(); editor(); draw(); } if (act.t === 'ink') { editor(); hint(S.add && act.out > .6 * act.all ? 'Qui vedo lo sfondo, non pelle. Se è pelle, aggiungila prima con "Correggi pelle".' : HINTS.ink, true); } dragged = act.t === 'pan' && act.far ? performance.now() : 0; act = null; gripLook(); ui(); if (touch() && !S.tool && !pts.size) refit(true); };
+const up = e => { pts.delete(e.pointerId); if (!act) return; act.trail?.end(); if (act.t === 'move') { settle(); if (act.seen && !act.m && e.type === 'pointerup') { S.rest = true; draw(); } } if (act.t === 'neo') { if (e.type === 'pointerup') nei.up(); else nei.cancel(); editor(); } if (act.tap && e.type === 'pointerup' && sel() && !S.rest) { S.rest = true; draw(); } if (act.t === 'orbit') cam.drop(); if (act.t === 'ruler' && S.line) { if (Math.hypot((S.line[0][0] - S.line[1][0]) * ph.W, (S.line[0][1] - S.line[1][1]) * ph.H) * S.view.s < 24) { hint(HINTS.ruler, true); S.line = null; $('ruler').setAttribute('hidden', ''); $('cal').hidden = true; } else { $('cal').hidden = false; calNote(); $('cal-cm').focus(); hint(''); } } if (act.t === 'zone') { for (const k of ['kind', 'mask', 'gm']) ph[k] = ph[k].slice(); listZones(); editor(); draw(); } if (act.t === 'ink') { editor(); hint(S.add && act.out > .6 * act.all ? 'Qui vedo lo sfondo, non pelle. Se è pelle, aggiungila prima con "Correggi pelle".' : HINTS.ink, true); } dragged = act.t === 'pan' && act.far ? performance.now() : 0; act = null; gripLook(); ui(); if (touch() && !S.tool && !pts.size) refit(true); };
 view.addEventListener('pointerup', up); view.addEventListener('pointercancel', up);
 // la cornice sparisce toccando altrove o con Esc e torna quando si tocca il tatuaggio o un suo comando
 for (const n of ['input', 'click']) $('edit').addEventListener(n, e => { if (S.rest && e.target.closest('input,button:not(.info)')) { S.rest = false; draw(); } }, true);
@@ -539,10 +536,9 @@ let areaKey = ''; /** Le parti del corpo che si vedono, come icone: accesa quell
 function panelArea() {
   const l = sel(), by = new Map(); if (l && ph && ph.zones && !ph.busy) for (const z of ph.zones) if (z.share > .012 && !by.has(z.part + z.side)) by.set(z.part + z.side, z); const on = by.size > 1; $('area-b').hidden = !on; $('area-box').hidden = !areaShown(on); $('area-b').setAttribute('aria-expanded', !$('area-box').hidden); if (!on) return;
   const L = [...by.values()].sort((a, b) => ORDER.indexOf(a.part) - ORDER.indexOf(b.part)), i = cellAt(l.x, l.y), here = ph.zones.find(z => z.id === ph.at[i]), free = areaOf(l) === null, me = here && (by.has(here.part + here.side) ? here.part + here.side : ''), back = L.some(z => z.part === 'schiena'), key = L.map(z => z.id + z.part + z.side).join() + me + free; if (key === areaKey) return; areaKey = key; $('area-fig').innerHTML = figure(here ? here.part : '', here ? here.side : '', back); $('area-n').textContent = free ? 'Libera' : here ? short(here.part, here.side, PARTS[here.part][0]) : '';
-  const spot = (svg, side, tip, pressed, f) => { const b = document.createElement('button'); b.innerHTML = svg; if (side) b.append(Object.assign(document.createElement('small'), { textContent: side })); b.title = tip; b.setAttribute('aria-label', tip); b.setAttribute('aria-pressed', pressed); b.onclick = f; return b; };
-  const group = (name, L) => { const g = document.createElement('div'), q = document.createElement('div'), s = document.createElement('span'); g.className = 'ag'; q.append(...L); s.textContent = name; s.setAttribute('aria-hidden', true); g.append(q, s); g.classList.toggle('two', L.length > 1); g.classList.toggle('on', L.some(b => b.getAttribute('aria-pressed') === 'true')); if (L.length < 2) s.onclick = () => L[0].click(); return g; };
-  $('area').need = 0; $('area').replaceChildren(...pairs(L).map(q => group(label(q[0].part, PARTS[q[0].part][0]), q.map(z => spot(figure(z.part, z.side, back), { s: 'sx', d: 'dx' }[z.side], `Sposta su: ${zoneName(z).toLowerCase()}`, me === z.part + z.side, () => toZone(sel(), z))))), group('Libero', [spot(figure(''), '', free ? 'Il tatuaggio può andare ovunque: tocca per tenerlo nella zona dove sta' : 'Lascialo passare da una parte del corpo all\'altra', free, () => { const l = sel(), e = free && areaAt(l.x, l.y); if (free && !e) return; mark('parte del corpo'); l.area = free ? e.id : Z.ALL; l.dirty = true; flash(); ui(); draw(); })]));
-  { const a = $('area'), q = a.querySelector('.on'), i = q ? [...a.children].indexOf(q) : -1; if (i !== a.at) { a.at = i; if (q && a.scrollWidth > a.clientWidth + 4) requestAnimationFrame(() => a.scrollTo({ left: q.offsetLeft - a.offsetLeft - (a.clientWidth - q.offsetWidth) / 2, behavior: calm.matches ? 'auto' : 'smooth' })); } }
+  const side = z => zoneName(z).replace(PARTS[z.part][0], '').trim(), one = z => ({ fig: figure(z.part, z.side, back), tip: `Sposta su: ${zoneName(z).toLowerCase()}`, on: me === z.part + z.side, f: () => toZone(sel(), z) });
+  parts.fill([...pairs(L).map(q => { const name = label(q[0].part, PARTS[q[0].part][0]), O = q.map(z => ({ ...one(z), text: side(z).replace(/^./, c => c.toUpperCase()) || name })), lit = O.find(o => o.on); return q.length < 2 ? { ...O[0], name } : { name, fig: lit ? lit.fig : figure(q[0].part, '', back), on: !!lit, two: O }; }),
+    { name: 'Libero', fig: figure(''), on: free, tip: free ? 'Il tatuaggio può andare ovunque: tocca per tenerlo nella zona dove sta' : 'Lascialo passare da una parte del corpo all\'altra', f: () => { const l = sel(), e = free && areaAt(l.x, l.y); if (free && !e) return; mark('parte del corpo'); l.area = free ? e.id : Z.ALL; l.dirty = true; flash(); ui(); draw(); } }]);
 }
 const TABS = { pelle: 'Pelle', zone: 'Zone del corpo', tat: 'Tatuaggi presenti', nei: 'Nei', misure: 'Misure', vers: 'Versioni' };
 /** Pannello accanto ai comandi di sinistra. Aprendolo la foto mostra subito quello di cui parla. */
@@ -760,7 +756,7 @@ const api = {
     reset(); S.loading = !!p.photo; ui(); const read = async b => { const u = URL.createObjectURL(b); try { return await loadImage(u); } finally { URL.revokeObjectURL(u); } }; S.want = p.zones && p.zones.length ? p.zones : null; let lost = 0;
     for (const a of p.arts) { try { const im = a.sample !== undefined ? demo[a.sample] : await read(a.blob); if (!art(im, a.cut, { id: a.id, blob: a.blob, name: a.name, ...(a.sample === undefined ? {} : { sample: a.sample }) })) lost++; } catch (x) { console.warn('Stencil illeggibile', x); lost++; } }
     let done = Promise.resolve(); if (p.photo) { const im = await read(p.photo), r = await setPhoto(im, true, { scan: p.scan, params: p.work && p.work.params }); if (r.gone) return r; done = r.done; ph.blob = p.photo; }
-    if (p.work && ph) { S.age = p.work.age; S.layers = p.work.layers.filter(l => arts.has(l.art)).map(l => ({ ...l, dirty: true })); S.layers.forEach(keepOnSkin); S.sel = Math.min(p.work.sel, S.layers.length - 1); if (S.layers.length) ph.letOld = true; }
+    if (p.work && ph) { S.age = p.work.age; S.layers = p.work.layers.filter(l => arts.has(l.art)).map(l => ({ ...l, dirty: true })); S.layers.forEach(keepOnSkin); S.sel = Math.min(p.work.sel, S.layers.length - 1); }
     lib(); ui(); draw(); if (lost) hint('Uno stencil del progetto non si apre più.'); return { done };
   },
   /** Foto di esempio. Se mentre si scarica arriva una foto vera, o si apre un progetto, l'esempio non serve piu'. */

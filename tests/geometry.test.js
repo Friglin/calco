@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fitSize, inflate, expMap, segment, toLab, autoSeed } from '../js/geometry.js';
+import * as G from '../js/geometry.js';
 
 const W = 260, H = 260, R = 80;
 const strip = ang => { // fascia di raggio R inclinata di ang
@@ -106,3 +107,8 @@ test('bordo della pelle: via lo sfondo grigio attaccato, resta il tatuaggio nero
   const o = trimEdge(mask, { L, A, B }, [65, 12, 18], w, h); assert.equal(o[50 * w + 155], 0); assert.equal(o[135 * w + 58], 1); assert.equal(o[50 * w + 148], 1);
 });
 test('i limiti di misura non deformano il disegno', () => { for (const [w, h] of [[62, 92], [.2, .3], [10, 15], [300, 2], [5, 400]]) { const [a, b] = fitSize(w, h); assert.ok(Math.abs(a / b - w / h) < 1e-9 && Math.max(a, b) <= 80 + 1e-9); } assert.deepEqual(fitSize(10, 15), [10, 15]); });
+test('mezza risoluzione allineata: il disegno non si sposta passando alla griglia intera', () => {
+  const w = 120, h = 160, H = new Float32Array(w * h), P = new Int32Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const d = (x - 60) / 40; if (Math.abs(d) < 1) { P[y * w + x] = 1; H[y * w + x] = Math.sqrt(1 - d * d) * 30; } }
+  const lo = G.half(H, P, w, h), [W, K] = lo.grid, m = lo.m.map(v => v ? 1 : 0), uv = G.tattooMap(lo.v, m, W, K, 30.25, 40, 40, 8).map(v => v * 2), f = G.finer(uv, W, K, w, h, i => P[i] === 1); let worst = 0, n = 0;
+  for (let v = .3; v < .7; v += .01) for (let u = .3; u < .7; u += .01) { const a = G.sampleUV(uv, W, K, u * W - .5, v * K - .5), b = G.sampleUV(f, w, h, u * w - .5, v * h - .5); if (a && b) { n++; worst = Math.max(worst, Math.hypot(a[0] - b[0], a[1] - b[1])); } }
+  assert.ok(n > 1000 && worst < .25, String(worst)); assert.equal(f[0], NaN); });
